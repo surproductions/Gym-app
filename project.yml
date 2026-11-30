@@ -29,6 +29,13 @@ targets:
       - Assets.xcassets
     dependencies:
       - target: GymLogWidget
+      # Ship the Watch app inside the iPhone app, so it installs and updates with it.
+      - target: GymLogWatch
+        embed: true
+        codeSign: true
+        copy:
+          destination: productsDirectory
+          subpath: "$(CONTENTS_FOLDER_PATH)/Watch"
     info:
       path: AppInfo.plist
       properties:
