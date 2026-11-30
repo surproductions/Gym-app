@@ -759,6 +759,12 @@ struct ExerciseRow: View {
                 .buttonStyle(.borderless)
                 .accessibilityLabel(isDone ? "Mark \(exercise.name) not done" : "Mark \(exercise.name) done")
 
+                Button(action: onTips) {
+                    ExerciseThumb(move: exercise.animation)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("How to do \(exercise.name)")
+
                 VStack(alignment: .leading, spacing: 2) {
                     Text(exercise.name).font(.headline).strikethrough(isDone)
                     Text(exercise.scheme).font(.subheadline).foregroundStyle(.secondary)
@@ -1002,7 +1008,8 @@ struct SwapSheet: View {
             action()
             dismiss()
         } label: {
-            HStack {
+            HStack(spacing: 12) {
+                ExerciseThumb(move: ExerciseMoves.move(named: name) ?? slot.animation, size: 40)
                 Text(name).foregroundStyle(.primary)
                 Spacer()
                 if selected { Image(systemName: "checkmark").foregroundStyle(.tint) }

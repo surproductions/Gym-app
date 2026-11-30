@@ -193,6 +193,9 @@ struct CaliTrackView: View {
             }
 
             Section {
+                ExerciseFigure(move: ExerciseMoves.move(named: step.name) ?? ExerciseMoves.move(named: track.name) ?? ExerciseMoves.holdStill)
+                    .frame(height: 190)
+                    .frame(maxWidth: .infinity)
                 VStack(alignment: .leading, spacing: 6) {
                     Text("LEVEL \(progress.level + 1) OF \(track.steps.count)").font(.caption.bold()).foregroundStyle(.secondary)
                     Text(step.name).font(.title2.bold())

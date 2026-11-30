@@ -246,6 +246,10 @@ struct LogCardioSheet: View {
     var body: some View {
         NavigationStack {
             Form {
+                ExerciseFigure(move: ExerciseMoves.gait(run: run))
+                    .frame(height: 150)
+                    .frame(maxWidth: .infinity)
+                    .listRowBackground(Color.clear)
                 Picker("Type", selection: $run) {
                     Label("Walk", systemImage: "figure.walk").tag(false)
                     Label("Run", systemImage: "figure.run").tag(true)

@@ -81,6 +81,12 @@ struct FormTipsSheet: View {
     var body: some View {
         NavigationStack {
             List {
+                Section {
+                    ExerciseFigure(move: exercise.animation)
+                        .frame(height: 210)
+                        .frame(maxWidth: .infinity)
+                        .listRowBackground(Color(.secondarySystemFill))
+                }
                 if let tip = FormTips.builtIn[exercise.id] {
                     Section("Do this") {
                         ForEach(tip.cues, id: \.self) { Label($0, systemImage: "checkmark.circle").foregroundStyle(.primary) }
