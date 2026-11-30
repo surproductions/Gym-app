@@ -51,6 +51,8 @@ targets:
         com.apple.security.application-groups:
           - group.com.surproductions.gymlog
         aps-environment: development
+        com.apple.developer.healthkit: true
+        com.apple.developer.healthkit.access: []
     scheme: {}
     settings:
       base:
@@ -68,8 +70,8 @@ targets:
         ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS: YES
         INFOPLIST_KEY_NSSupportsLiveActivities: YES
         INFOPLIST_KEY_NSCalendarsFullAccessUsageDescription: Gym Log adds your upcoming gym days to your calendar and keeps them updated.
-        INFOPLIST_KEY_NSHealthShareUsageDescription: Gym Log reads heart rate and calories from your Apple Watch workouts.
-        INFOPLIST_KEY_NSHealthUpdateUsageDescription: Gym Log saves your Apple Watch strength workouts to Apple Health.
+        INFOPLIST_KEY_NSHealthShareUsageDescription: Gym Log reads your calories burned, walks, runs and workouts to show your activity and adjust your calorie goal.
+        INFOPLIST_KEY_NSHealthUpdateUsageDescription: Gym Log saves walks and runs you log, and your gym workouts, to Apple Health.
   GymLogWidget:
     type: app-extension
     platform: iOS

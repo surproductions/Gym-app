@@ -16,6 +16,10 @@ struct FoodView: View {
     @State private var showLog = false
     @State private var showSettings = false
     @State private var showScanner = false
+    @State private var health = HealthStore.shared
+    @AppStorage(HealthSettings.onKey) private var healthOn = false
+    @AppStorage(HealthSettings.eatBackKey) private var eatBack = false
+    @AppStorage("savedMealsNonce") private var savedMealsNonce = 0
 
     private var person: Person? {
         people.first { $0.id.uuidString == activePersonID } ?? people.first
@@ -38,7 +42,10 @@ struct FoodView: View {
         return goal > (latestBodyWeight ?? goal) + 1
     }
 
-    var calorieTarget: Double { person?.calorieTarget ?? FoodTargets.suggestedCalories(bodyWeight: latestBodyWeight, goal: person?.goalWeight) }
+    var calorieTarget: Double {
+        let base = person?.calorieTarget ?? FoodTargets.suggestedCalories(bodyWeight: latestBodyWeight, goal: person?.goalWeight)
+        return base + (healthOn && eatBack ? health.activeKcalToday.rounded() : 0)
+    }
     var proteinTarget: Double { person?.proteinTarget ?? FoodTargets.suggestedProtein(goal: person?.goalWeight, bodyWeight: latestBodyWeight) }
 
     var body: some View {
@@ -58,6 +65,8 @@ struct FoodView: View {
                 }
 
                 Section { todayCard }
+
+                ActivitySection(bodyWeight: latestBodyWeight)
 
                 if let p = person, isGaining {
                     let kcalLeft = calorieTarget - today.reduce(0) { $0 + $1.calories }
@@ -81,14 +90,29 @@ struct FoodView: View {
                     .listRowInsets(EdgeInsets())
                 }
 
+                if let p = person {
+                    QuickAddSection(person: p).id(p.id)
+                }
+
                 Section("Today") {
                     if today.isEmpty {
                         Text("Nothing logged yet today. Snap a photo of your next meal to get an estimate.")
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
                     }
-                    ForEach(today) { MealRow(entry: $0) }
-                        .onDelete { idx in idx.map { today[$0] }.forEach { context.delete($0) } }
+                    ForEach(today) { e in
+                        MealRow(entry: e)
+                            .swipeActions(edge: .leading) {
+                                Button {
+                                    SavedMealStore.add(from: e)
+                                    savedMealsNonce += 1
+                                } label: {
+                                    Label("Save", systemImage: "star")
+                                }
+                                .tint(.yellow)
+                            }
+                    }
+                    .onDelete { idx in idx.map { today[$0] }.forEach { context.delete($0) } }
                 }
 
                 if !pastDays.isEmpty {
@@ -517,6 +541,8 @@ struct FoodSettingsSheet: View {
         NavigationStack {
             Form {
                 WaterSettingsSection(person: person, suggestedOz: suggestedWaterOz)
+
+                HealthSettingsSection()
 
                 Section {
                     if hasKey {

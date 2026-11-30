@@ -104,6 +104,8 @@ struct ContentView: View {
                 ingestWidgetWater()
                 syncWater()
                 Task {
+                    await HealthStore.shared.refresh()
+                    await pushFriends()
                     await FriendsSync.checkInbox(people: people)
                     await PushRegistration.upload()
                     if let r = await AppUpdate.check(), (r.build ?? 0) > dismissedUpdateBuild { update = r }

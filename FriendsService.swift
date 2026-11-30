@@ -20,7 +20,12 @@ struct FriendSnapshot: Codable {
     var targets: Targets?
     var water: [DayWater]?
     var waterGoal: Double?
+    /// The workout going on right now, if any.
+    var live: Live?
+    /// Walks, runs and other workouts from Apple Health (last 14 days).
+    var cardio: [CardioItem]?
 
+    struct Live: Codable { var day: String; var startedAt: Date; var done: Int; var total: Int }
     struct Streak: Codable { var weeks: Int; var weekDone: Int; var weekPlanned: Int }
     struct Workout: Codable, Identifiable {
         var date: Date; var day: String; var done: Int; var total: Int; var minutes: Int; var avgHR: Double?
@@ -40,7 +45,8 @@ struct FriendSnapshot: Codable {
     struct DayWater: Codable { var date: Date; var oz: Double }
 
     static func build(person: Person, sessions: [Session], sets: [SetEntry], weights: [WeightEntry],
-                      bodies: [BodyWeight], foods: [FoodEntry], water: [WaterEntry]) -> FriendSnapshot {
+                      bodies: [BodyWeight], foods: [FoodEntry], water: [WaterEntry],
+                      cardio: [CardioItem] = []) -> FriendSnapshot {
         let cal = Calendar.current
         let now = Date.now
         func since(_ days: Int) -> Date { cal.date(byAdding: .day, value: -days, to: cal.startOfDay(for: now)) ?? now }
@@ -102,12 +108,18 @@ struct FriendSnapshot: Codable {
         let kcal = person.calorieTarget ?? FoodTargets.suggestedCalories(bodyWeight: lastBW, goal: person.goalWeight)
         let protein = person.proteinTarget ?? FoodTargets.suggestedProtein(goal: person.goalWeight, bodyWeight: lastBW)
 
+        let liveSession = sessions.first { $0.personID == person.id && !$0.isFinished && now.timeIntervalSince($0.startedAt) < 4 * 3600 }
+        let live = liveSession.map {
+            Live(day: Program.day($0.dayID).title, startedAt: $0.startedAt, done: $0.completedIDs.count, total: $0.totalCount)
+        }
+
         return FriendSnapshot(
             updated: now, goalWeight: person.goalWeight,
             streak: Streak(weeks: weeks, weekDone: thisWeek, weekPlanned: planned),
             workouts: workouts, prs: Array(prs.prefix(40)), lifts: Array(lifts.prefix(25)),
             body: body, food: food, targets: Targets(kcal: kcal, protein: protein),
-            water: waterList, waterGoal: Goals.waterGoal(person: person, bodyWeight: lastBW))
+            water: waterList, waterGoal: Goals.waterGoal(person: person, bodyWeight: lastBW),
+            live: live, cardio: Array(cardio.filter { $0.kind != "Strength" }.prefix(30)))
     }
 }
 
@@ -352,8 +364,10 @@ enum FriendsSync {
                      bodies: [BodyWeight], foods: [FoodEntry], water: [WaterEntry]) async {
         for p in people {
             guard let secret = FriendsIdentity.secret(for: p.id), FriendsIdentity.cachedMe(p.id) != nil else { continue }
+            // Apple Health is per phone; only the first person here gets its walks and runs.
+            let cardio = p.id == people.first?.id ? HealthStore.shared.recent : []
             let snap = FriendSnapshot.build(person: p, sessions: sessions, sets: sets, weights: weights,
-                                            bodies: bodies, foods: foods, water: water)
+                                            bodies: bodies, foods: foods, water: water, cardio: cardio)
             guard let data = try? FriendsAPI.encoder.encode(snap),
                   let json = try? JSONSerialization.jsonObject(with: data) else { continue }
             // Skip the upload if nothing changed (ignoring the timestamp) and the last one is recent.
@@ -369,6 +383,7 @@ enum FriendsSync {
                 try await FriendsAPI.call("gl_push", ["p_secret": secret, "p_snapshot": json])
                 UserDefaults.standard.set(hash, forKey: key)
                 UserDefaults.standard.set(Date.now.timeIntervalSince1970, forKey: lastKey)
+                await announceStart(snap.live, secret: secret, person: p)
             } catch {
                 continue
             }
@@ -395,6 +410,21 @@ enum FriendsSync {
                     UNNotificationRequest(identifier: "cheer-\(c.id)", content: content, trigger: nil))
             }
         }
+    }
+
+    static let announceKey = "friendsAnnounceStart"
+
+    /// "Samad started Push day 💪" to every friend, once per workout (if turned on).
+    @MainActor
+    private static func announceStart(_ live: FriendSnapshot.Live?, secret: String, person: Person) async {
+        guard let live, UserDefaults.standard.object(forKey: announceKey) as? Bool ?? true else { return }
+        let key = "friends-announced-\(person.id.uuidString)"
+        let stamp = live.startedAt.timeIntervalSince1970
+        guard UserDefaults.standard.double(forKey: key) != stamp else { return }
+        UserDefaults.standard.set(stamp, forKey: key)
+        let name = FriendsIdentity.cachedMe(person.id)?.name ?? person.name
+        _ = try? await FriendsAPI.call("gl_broadcast", ["p_secret": secret, "p_emoji": "🏋️",
+                                                        "p_message": "\(name) is at the gym: \(live.day). Join in? 💪"])
     }
 
     private static func cheersKey(_ p: UUID) -> String { "friends-cheers-\(p.uuidString)" }

@@ -57,6 +57,26 @@ struct FriendsSection: View {
                     }
                 }
 
+                if !accepted.isEmpty {
+                    NavigationLink {
+                        FeedView(store: store)
+                    } label: {
+                        HStack {
+                            Label("Activity", systemImage: "list.bullet.rectangle.portrait")
+                            Spacer()
+                            let liveCount = accepted.filter { $0.snapshot?.liveNow != nil }.count
+                            if liveCount > 0 {
+                                Text("\(liveCount) at the gym").font(.caption.bold()).foregroundStyle(.green)
+                            }
+                        }
+                    }
+                    NavigationLink {
+                        RecapView(person: person, store: store)
+                    } label: {
+                        Label("Weekly recap", systemImage: "trophy")
+                    }
+                }
+
                 ForEach(outgoing) { f in
                     Label("Waiting for \(f.name) to accept", systemImage: "hourglass")
                         .font(.subheadline).foregroundStyle(.secondary)
@@ -154,6 +174,7 @@ struct FriendRowView: View {
             .frame(width: 40, height: 40)
             VStack(alignment: .leading, spacing: 2) {
                 Text(friend.name).font(.headline)
+                if let live = s?.liveNow { LiveBadge(live: live) }
                 if let st = s?.streak {
                     Text("\(st.weekDone)/\(st.weekPlanned) this week" + (st.weeks > 0 ? " · 🔥 \(st.weeks)-week streak" : ""))
                         .font(.caption).foregroundStyle(.secondary)
@@ -312,10 +333,16 @@ struct FriendPrivacyView: View {
     @State private var body_ = true
     @State private var food = true
     @State private var confirmLeave = false
+    @AppStorage(FriendsSync.announceKey) private var announce = true
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
         Form {
+            Section {
+                Toggle("Tell friends when I start a workout", isOn: $announce)
+            } footer: {
+                Text("Friends get a notification like \"Samad is at the gym: Push day. Join in?\" Your live status shows in their app either way, if you share workouts.")
+            }
             Section {
                 Toggle("Workouts, lifts and PRs", isOn: $workouts)
                 Toggle("Body weight and goal", isOn: $body_)

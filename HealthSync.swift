@@ -1,0 +1,327 @@
+import HealthKit
+import Observation
+import SwiftUI
+
+/// A walk, run or other workout from Apple Health (or logged here, which saves it to Health).
+struct CardioItem: Codable, Identifiable, Hashable {
+    var id: UUID
+    var kind: String
+    var start: Date
+    var minutes: Int
+    var miles: Double?
+    var kcal: Double?
+
+    var icon: String {
+        switch kind {
+        case "Run": "figure.run"
+        case "Walk": "figure.walk"
+        case "Hike": "figure.hiking"
+        case "Bike": "figure.outdoor.cycle"
+        case "Strength": "dumbbell.fill"
+        default: "figure.mixed.cardio"
+        }
+    }
+
+    var summary: String {
+        var parts = ["\(minutes) min"]
+        if let m = miles, m > 0 { parts.append(String(format: "%.2f mi", m)) }
+        if let k = kcal, k > 0 { parts.append("\(Int(k)) kcal") }
+        return parts.joined(separator: " · ")
+    }
+}
+
+enum HealthSettings {
+    static let onKey = "healthOn"
+    static let eatBackKey = "healthEatBack"
+    static let saveGymKey = "healthSaveGym"
+
+    static var on: Bool { UserDefaults.standard.bool(forKey: onKey) }
+    static var eatBack: Bool { UserDefaults.standard.bool(forKey: eatBackKey) }
+    static var saveGym: Bool { UserDefaults.standard.object(forKey: saveGymKey) as? Bool ?? true }
+}
+
+@Observable
+@MainActor
+final class HealthStore {
+    static let shared = HealthStore()
+
+    let store = HKHealthStore()
+    /// Active calories burned today (everything Apple Health counted: walking around, workouts, the Watch).
+    var activeKcalToday: Double = 0
+    /// Walks, runs and other workouts from the last 14 days, newest first.
+    var recent: [CardioItem] = []
+    var lastError: String?
+
+    var available: Bool { HKHealthStore.isHealthDataAvailable() }
+
+    private let energy = HKQuantityType(.activeEnergyBurned)
+    private let distance = HKQuantityType(.distanceWalkingRunning)
+    private let cycling = HKQuantityType(.distanceCycling)
+
+    var today: [CardioItem] { recent.filter { Calendar.current.isDateInToday($0.start) } }
+
+    func requestAccess() async -> Bool {
+        guard available else { return false }
+        do {
+            try await store.requestAuthorization(
+                toShare: [HKObjectType.workoutType(), energy, distance],
+                read: [HKObjectType.workoutType(), energy, distance, cycling, HKQuantityType(.stepCount)])
+            UserDefaults.standard.set(true, forKey: HealthSettings.onKey)
+            await refresh()
+            return true
+        } catch {
+            lastError = error.localizedDescription
+            return false
+        }
+    }
+
+    func refresh() async {
+        guard available, HealthSettings.on else { return }
+        let cal = Calendar.current
+        let startOfDay = cal.startOfDay(for: .now)
+
+        let todayPredicate = HKQuery.predicateForSamples(withStart: startOfDay, end: .now)
+        let sum = HKStatisticsQueryDescriptor(predicate: .quantitySample(type: energy, predicate: todayPredicate), options: .cumulativeSum)
+        if let r = try? await sum.result(for: store) {
+            activeKcalToday = r?.sumQuantity()?.doubleValue(for: .kilocalorie()) ?? 0
+        }
+
+        let since = cal.date(byAdding: .day, value: -14, to: startOfDay) ?? startOfDay
+        let query = HKSampleQueryDescriptor(
+            predicates: [.workout(HKQuery.predicateForSamples(withStart: since, end: .now))],
+            sortDescriptors: [SortDescriptor(\.endDate, order: .reverse)],
+            limit: 60)
+        if let workouts = try? await query.result(for: store) {
+            recent = workouts.map(item(from:))
+        }
+    }
+
+    private func item(from w: HKWorkout) -> CardioItem {
+        let kind: String
+        switch w.workoutActivityType {
+        case .walking: kind = "Walk"
+        case .running: kind = "Run"
+        case .hiking: kind = "Hike"
+        case .cycling: kind = "Bike"
+        case .traditionalStrengthTraining, .functionalStrengthTraining: kind = "Strength"
+        default: kind = "Workout"
+        }
+        let kcal = w.statistics(for: energy)?.sumQuantity()?.doubleValue(for: .kilocalorie())
+        let miles = (w.statistics(for: distance) ?? w.statistics(for: cycling))?.sumQuantity()?.doubleValue(for: .mile())
+        return CardioItem(id: w.uuid, kind: kind, start: w.startDate, minutes: Int(w.duration / 60), miles: miles, kcal: kcal)
+    }
+
+    /// Rough calories for a walk or run: MET × kg × hours (pace sets the MET when distance is known).
+    static func estimateKcal(run: Bool, minutes: Int, miles: Double?, bodyWeightLb: Double?) -> Double {
+        let kg = (bodyWeightLb ?? 150) * 0.4536
+        let hours = Double(minutes) / 60
+        var met = run ? 9.8 : 3.5
+        if let miles, miles > 0, hours > 0 {
+            let mph = miles / hours
+            met = run ? max(6, mph * 1.65) : (mph < 2.5 ? 2.8 : mph < 3.5 ? 3.5 : mph < 4.2 ? 4.3 : 5.0)
+        }
+        return (met * kg * hours).rounded()
+    }
+
+    /// Saves a workout to Apple Health (walk, run or a Gym Log strength session).
+    func save(kind: HKWorkoutActivityType, start: Date, end: Date, kcal: Double?, miles: Double?) async -> Bool {
+        guard available else { return false }
+        let config = HKWorkoutConfiguration()
+        config.activityType = kind
+        config.locationType = kind == .traditionalStrengthTraining ? .indoor : .outdoor
+        let builder = HKWorkoutBuilder(healthStore: store, configuration: config, device: .local())
+        do {
+            try await builder.beginCollection(at: start)
+            var samples: [HKSample] = []
+            if let kcal, kcal > 0 {
+                samples.append(HKQuantitySample(type: energy, quantity: HKQuantity(unit: .kilocalorie(), doubleValue: kcal), start: start, end: end))
+            }
+            if let miles, miles > 0 {
+                samples.append(HKQuantitySample(type: distance, quantity: HKQuantity(unit: .mile(), doubleValue: miles), start: start, end: end))
+            }
+            if !samples.isEmpty { try await builder.addSamples(samples) }
+            try await builder.endCollection(at: end)
+            _ = try await builder.finishWorkout()
+            await refresh()
+            return true
+        } catch {
+            lastError = error.localizedDescription
+            return false
+        }
+    }
+
+    /// Called when a gym workout is finished (skipped when the Watch already tracked it).
+    func saveGymWorkout(start: Date, end: Date, bodyWeightLb: Double?) async {
+        guard HealthSettings.on, HealthSettings.saveGym, end.timeIntervalSince(start) > 5 * 60 else { return }
+        if let t = LiveHeart.shared.updated, Date.now.timeIntervalSince(t) < 15 * 60 { return }
+        let kg = (bodyWeightLb ?? 150) * 0.4536
+        let kcal = (5.0 * kg * end.timeIntervalSince(start) / 3600).rounded()
+        _ = await save(kind: .traditionalStrengthTraining, start: start, end: end, kcal: kcal, miles: nil)
+    }
+}
+
+// MARK: - Food tab: calories burned, walks and runs
+
+struct ActivitySection: View {
+    let bodyWeight: Double?
+    @State private var health = HealthStore.shared
+    @AppStorage(HealthSettings.onKey) private var healthOn = false
+    @AppStorage(HealthSettings.eatBackKey) private var eatBack = false
+    @State private var showLog = false
+    @State private var denied = false
+
+    var body: some View {
+        Section {
+            if !healthOn {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("Connect Apple Health to see calories you burn, and log walks and runs.")
+                        .font(.subheadline).foregroundStyle(.secondary)
+                    Button {
+                        Task { if !(await health.requestAccess()) { denied = true } }
+                    } label: {
+                        Label("Connect Apple Health", systemImage: "heart.text.square.fill").frame(maxWidth: .infinity)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(.pink)
+                }
+                .padding(.vertical, 4)
+            } else {
+                HStack {
+                    Label("Burned today", systemImage: "flame.fill").foregroundStyle(.orange)
+                    Spacer()
+                    Text("\(Int(health.activeKcalToday)) kcal").font(.headline.monospacedDigit())
+                }
+                Toggle("Add it to my calorie goal", isOn: $eatBack)
+                    .font(.subheadline)
+                ForEach(health.today) { c in
+                    Label {
+                        HStack {
+                            Text(c.kind).font(.subheadline.bold())
+                            Spacer()
+                            Text(c.summary).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                        }
+                    } icon: {
+                        Image(systemName: c.icon)
+                    }
+                }
+                Button {
+                    showLog = true
+                } label: {
+                    Label("Log a walk or run", systemImage: "figure.walk")
+                }
+            }
+        } header: {
+            Text("Activity")
+        } footer: {
+            if healthOn {
+                Text(eatBack
+                     ? "Your calorie goal goes up by what you burn (active calories from Apple Health)."
+                     : "Walks and runs you log here are saved to Apple Health. Ones from the Watch or other apps show up too.")
+            }
+        }
+        .task { await health.refresh() }
+        .sheet(isPresented: $showLog) { LogCardioSheet(bodyWeight: bodyWeight) }
+        .alert("Apple Health isn't available", isPresented: $denied) {
+            Button("OK", role: .cancel) {}
+        } message: {
+            Text("Allow Gym Log in the Health app under Profile → Apps → Gym Log.")
+        }
+    }
+}
+
+struct LogCardioSheet: View {
+    let bodyWeight: Double?
+    @Environment(\.dismiss) private var dismiss
+    @State private var run = false
+    @State private var minutes = 30
+    @State private var milesText = ""
+    @State private var endTime = Date.now
+    @State private var saving = false
+    @State private var error: String?
+    @FocusState private var focused: Bool
+
+    private var miles: Double? { Double(milesText.replacingOccurrences(of: ",", with: ".")) }
+    private var kcal: Double { HealthStore.estimateKcal(run: run, minutes: minutes, miles: miles, bodyWeightLb: bodyWeight) }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Picker("Type", selection: $run) {
+                    Label("Walk", systemImage: "figure.walk").tag(false)
+                    Label("Run", systemImage: "figure.run").tag(true)
+                }
+                .pickerStyle(.segmented)
+                Stepper("\(minutes) minutes", value: $minutes, in: 5...300, step: 5)
+                HStack {
+                    Text("Distance")
+                    TextField("optional", text: $milesText)
+                        .keyboardType(.decimalPad)
+                        .multilineTextAlignment(.trailing)
+                        .focused($focused)
+                    Text("mi").foregroundStyle(.secondary)
+                    if focused {
+                        Button("Done") { focused = false }.buttonStyle(.borderedProminent).controlSize(.small)
+                    }
+                }
+                DatePicker("Finished", selection: $endTime, in: ...Date.now, displayedComponents: [.date, .hourAndMinute])
+                Section {
+                    HStack {
+                        Label("About \(Int(kcal)) kcal", systemImage: "flame.fill").foregroundStyle(.orange)
+                        Spacer()
+                        if let m = miles, m > 0 {
+                            let pace = Double(minutes) / m
+                            Text(String(format: "%d:%02d /mi", Int(pace), Int((pace - Double(Int(pace))) * 60)))
+                                .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                        }
+                    }
+                } footer: {
+                    Text("Estimated from your body weight\(miles == nil ? "" : " and pace"). It's saved to Apple Health.")
+                }
+                if let error { Text(error).foregroundStyle(.red).font(.caption) }
+            }
+            .navigationTitle("Log a \(run ? "run" : "walk")")
+            .navigationBarTitleDisplayMode(.inline)
+            .scrollDismissesKeyboard(.immediately)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(saving ? "Saving…" : "Save") {
+                        saving = true
+                        Task {
+                            let start = endTime.addingTimeInterval(-Double(minutes) * 60)
+                            if await HealthStore.shared.save(kind: run ? .running : .walking, start: start, end: endTime, kcal: kcal, miles: miles) {
+                                dismiss()
+                            } else {
+                                error = HealthStore.shared.lastError ?? "Couldn't save to Apple Health."
+                            }
+                            saving = false
+                        }
+                    }
+                    .disabled(saving)
+                }
+            }
+        }
+    }
+}
+
+struct HealthSettingsSection: View {
+    @AppStorage(HealthSettings.onKey) private var healthOn = false
+    @AppStorage(HealthSettings.saveGymKey) private var saveGym = true
+    @AppStorage(HealthSettings.eatBackKey) private var eatBack = false
+
+    var body: some View {
+        Section {
+            if healthOn {
+                Toggle("Save gym workouts to Health", isOn: $saveGym)
+                Toggle("Add calories burned to my goal", isOn: $eatBack)
+                Button("Turn off Apple Health in Gym Log", role: .destructive) { healthOn = false }
+            } else {
+                Button("Connect Apple Health") { Task { _ = await HealthStore.shared.requestAccess() } }
+            }
+        } header: {
+            Text("Apple Health")
+        } footer: {
+            Text("Reads calories burned and workouts (walks, runs, Watch workouts). Writes walks and runs you log here, plus your gym sessions.")
+        }
+    }
+}

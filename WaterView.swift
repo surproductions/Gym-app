@@ -394,7 +394,9 @@ enum WeeklyRecap {
         var parts = ["\(workouts)/\(target) workouts", "water goal \(waterDays)/7 days", "protein \(proteinDays)/7 days"]
         if prs > 0 { parts.append("\(prs) PR\(prs == 1 ? "" : "s") 🏆") }
         if let w = weightChange, abs(w) >= 0.1 { parts.append("weight \(w > 0 ? "+" : "−")\(String(format: "%.1f", abs(w))) lb") }
-        content.body = parts.joined(separator: " · ") + ". Open the app for your AI check-in."
+        let friends = UserDefaults.standard.dictionaryRepresentation().keys.contains { $0.hasPrefix("friends-me-") }
+        content.body = parts.joined(separator: " · ") + ". Open the app for your AI check-in"
+            + (friends ? " and see who won the week with your friends." : ".")
         content.sound = .default
         center.add(UNNotificationRequest(identifier: id, content: content,
                                          trigger: UNCalendarNotificationTrigger(dateMatching: comps, repeats: false)))

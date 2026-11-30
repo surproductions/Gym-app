@@ -8,6 +8,7 @@ struct WorkoutView: View {
     @Query private var sessions: [Session]
     @Query(sort: \WeightEntry.date) private var entries: [WeightEntry]
     @Query(sort: \SetEntry.date) private var allSets: [SetEntry]
+    @Query(sort: \BodyWeight.date) private var bodyWeights: [BodyWeight]
     @AppStorage("activePersonID") private var activePersonID = ""
     @AppStorage("selectedDayID") private var selectedDayID = "d1"
     @AppStorage("dayPickedOn") private var dayPickedOn = ""
@@ -131,6 +132,9 @@ struct WorkoutView: View {
                             stopRest()
                             WaterReminders.postWorkout()
                             LiveWorkout.end()
+                            let start = s.startedAt
+                            let bw = bodyWeights.last { $0.personID == s.personID }?.weight
+                            Task { await HealthStore.shared.saveGymWorkout(start: start, end: .now, bodyWeightLb: bw) }
                         } label: {
                             Label("Finish workout", systemImage: "flag.checkered")
                                 .bold()
