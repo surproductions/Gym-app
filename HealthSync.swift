@@ -18,6 +18,18 @@ struct CardioItem: Codable, Identifiable, Hashable {
         case "Hike": "figure.hiking"
         case "Bike": "figure.outdoor.cycle"
         case "Strength": "dumbbell.fill"
+        case "HIIT": "figure.highintensity.intervaltraining"
+        case "Yoga": "figure.yoga"
+        case "Swim": "figure.pool.swim"
+        case "Elliptical": "figure.elliptical"
+        case "Stairs": "figure.stair.stepper"
+        case "Rowing": "figure.rower"
+        case "Core": "figure.core.training"
+        case "Pilates": "figure.pilates"
+        case "Dance": "figure.dance"
+        case "Basketball": "figure.basketball"
+        case "Soccer": "figure.soccer"
+        case "Tennis": "figure.tennis"
         default: "figure.mixed.cardio"
         }
     }
@@ -34,10 +46,21 @@ enum HealthSettings {
     static let onKey = "healthOn"
     static let eatBackKey = "healthEatBack"
     static let saveGymKey = "healthSaveGym"
+    static let historyKey = "healthHistory"
+    /// The person whose phone this is (Health data is theirs, not everyone's on a shared phone).
+    static let personKey = "healthPersonID"
 
     static var on: Bool { UserDefaults.standard.bool(forKey: onKey) }
     static var eatBack: Bool { UserDefaults.standard.bool(forKey: eatBackKey) }
     static var saveGym: Bool { UserDefaults.standard.object(forKey: saveGymKey) as? Bool ?? true }
+    static var showHistory: Bool { UserDefaults.standard.object(forKey: historyKey) as? Bool ?? true }
+
+    /// Whether Apple Health workouts belong on this person's calendar.
+    static func historyApplies(to personID: UUID) -> Bool {
+        guard on, showHistory else { return false }
+        let owner = UserDefaults.standard.string(forKey: personKey) ?? ""
+        return owner.isEmpty || owner == personID.uuidString
+    }
 }
 
 @Observable
@@ -50,6 +73,10 @@ final class HealthStore {
     var activeKcalToday: Double = 0
     /// Walks, runs and other workouts from the last 14 days, newest first.
     var recent: [CardioItem] = []
+    /// Every workout in Apple Health (Apple Watch and other apps), all time, minus the ones Gym Log saved itself.
+    var history: [CardioItem] = []
+    /// `history` grouped by the start of each day.
+    var historyByDay: [Date: [CardioItem]] = [:]
     var lastError: String?
 
     var available: Bool { HKHealthStore.isHealthDataAvailable() }
@@ -67,6 +94,9 @@ final class HealthStore {
                 toShare: [HKObjectType.workoutType(), energy, distance],
                 read: [HKObjectType.workoutType(), energy, distance, cycling, HKQuantityType(.stepCount)])
             UserDefaults.standard.set(true, forKey: HealthSettings.onKey)
+            if (UserDefaults.standard.string(forKey: HealthSettings.personKey) ?? "").isEmpty {
+                UserDefaults.standard.set(UserDefaults.standard.string(forKey: "activePersonID") ?? "", forKey: HealthSettings.personKey)
+            }
             await refresh()
             return true
         } catch {
@@ -94,6 +124,29 @@ final class HealthStore {
         if let workouts = try? await query.result(for: store) {
             recent = workouts.map(item(from:))
         }
+        await loadHistory()
+    }
+
+    /// Pulls every past workout from Apple Health for the calendar.
+    func loadHistory() async {
+        guard available, HealthSettings.on, HealthSettings.showHistory else {
+            history = []
+            historyByDay = [:]
+            return
+        }
+        let query = HKSampleQueryDescriptor(
+            predicates: [.workout()],
+            sortDescriptors: [SortDescriptor(\.startDate)],
+            limit: nil)
+        guard let workouts = try? await query.result(for: store) else { return }
+        // Skip Gym Log's own saves (phone and Watch); those sessions are already on the calendar.
+        let mine = "com.surproductions.gymlog"
+        let items = workouts
+            .filter { !$0.sourceRevision.source.bundleIdentifier.hasPrefix(mine) && $0.duration >= 5 * 60 }
+            .map(item(from:))
+        let cal = Calendar.current
+        history = items
+        historyByDay = Dictionary(grouping: items) { cal.startOfDay(for: $0.start) }
     }
 
     private func item(from w: HKWorkout) -> CardioItem {
@@ -104,6 +157,19 @@ final class HealthStore {
         case .hiking: kind = "Hike"
         case .cycling: kind = "Bike"
         case .traditionalStrengthTraining, .functionalStrengthTraining: kind = "Strength"
+        case .highIntensityIntervalTraining: kind = "HIIT"
+        case .yoga: kind = "Yoga"
+        case .swimming: kind = "Swim"
+        case .elliptical: kind = "Elliptical"
+        case .stairClimbing, .stairs: kind = "Stairs"
+        case .rowing: kind = "Rowing"
+        case .coreTraining: kind = "Core"
+        case .pilates: kind = "Pilates"
+        case .dance, .cardioDance, .socialDance: kind = "Dance"
+        case .mixedCardio: kind = "Cardio"
+        case .basketball: kind = "Basketball"
+        case .soccer: kind = "Soccer"
+        case .tennis: kind = "Tennis"
         default: kind = "Workout"
         }
         let kcal = w.statistics(for: energy)?.sumQuantity()?.doubleValue(for: .kilocalorie())
@@ -312,11 +378,14 @@ struct HealthSettingsSection: View {
     @AppStorage(HealthSettings.onKey) private var healthOn = false
     @AppStorage(HealthSettings.saveGymKey) private var saveGym = true
     @AppStorage(HealthSettings.eatBackKey) private var eatBack = false
+    @AppStorage(HealthSettings.historyKey) private var showHistory = true
 
     var body: some View {
         Section {
             if healthOn {
                 Toggle("Save gym workouts to Health", isOn: $saveGym)
+                Toggle("Show Health workouts on the calendar", isOn: $showHistory)
+                    .onChange(of: showHistory) { Task { await HealthStore.shared.loadHistory() } }
                 Toggle("Add calories burned to my goal", isOn: $eatBack)
                 Button("Turn off Apple Health in Gym Log", role: .destructive) { healthOn = false }
             } else {
@@ -325,7 +394,7 @@ struct HealthSettingsSection: View {
         } header: {
             Text("Apple Health")
         } footer: {
-            Text("Reads calories burned and workouts (walks, runs, Watch workouts). Writes walks and runs you log here, plus your gym sessions.")
+            Text("Reads calories burned and every past workout (Apple Watch and other apps) so they show on your calendar. Writes walks and runs you log here, plus your gym sessions.")
         }
     }
 }

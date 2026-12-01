@@ -1,13 +1,15 @@
+import Charts
 import SwiftUI
 import SwiftData
 
 enum DayStatus {
-    case full, partial, missed, none
+    case full, partial, other, missed, none
 
     var color: Color {
         switch self {
         case .full: return .green
         case .partial: return .yellow
+        case .other: return .blue
         case .missed: return .red
         case .none: return .clear
         }
@@ -28,6 +30,9 @@ struct CalendarView: View {
     @AppStorage("trainingDays") private var trainingDaysRaw = "2,3,4,5,6" // Calendar weekdays: 1 = Sun … 7 = Sat
     @State private var month = Calendar.current.startOfMonth(for: .now)
     @State private var selected: DayKey?
+    @State private var health = HealthStore.shared
+    @AppStorage(HealthSettings.onKey) private var healthOn = false
+    @AppStorage(HealthSettings.historyKey) private var showHealth = true
 
     private let cal = Calendar.current
 
@@ -48,9 +53,19 @@ struct CalendarView: View {
         finished.filter { cal.isDate($0.startedAt, inSameDayAs: date) }
     }
 
+    private var healthApplies: Bool {
+        guard let p = person, healthOn, showHealth else { return false }
+        return HealthSettings.historyApplies(to: p.id)
+    }
+
+    private func healthWorkouts(on date: Date) -> [CardioItem] {
+        healthApplies ? health.historyByDay[cal.startOfDay(for: date)] ?? [] : []
+    }
+
     private func status(for date: Date) -> DayStatus {
         let s = sessions(on: date)
         if !s.isEmpty { return s.contains(where: \.isComplete) ? .full : .partial }
+        if !healthWorkouts(on: date).isEmpty { return .other }
         guard let p = person else { return .none }
         let today = cal.startOfDay(for: .now)
         let firstDay = cal.startOfDay(for: min(p.createdAt, finished.first?.startedAt ?? p.createdAt))
@@ -77,15 +92,18 @@ struct CalendarView: View {
                     monthHeader
                     grid
                     legend
+                    healthPrompt
                     stats
+                    yearChart
                 }
                 .padding()
             }
             .navigationTitle("Calendar")
             .themedBackground(fallback: Color(.systemGroupedBackground))
+            .task { await health.refresh() }
             .sheet(item: $selected) { key in
                 if let p = person {
-                    DayDetailSheet(date: key.date, person: p)
+                    DayDetailSheet(date: key.date, person: p, healthWorkouts: healthWorkouts(on: key.date))
                         .presentationDetents([.medium, .large])
                 }
             }
@@ -159,6 +177,7 @@ struct CalendarView: View {
         HStack(spacing: 16) {
             legendItem(.green, "All done")
             legendItem(.yellow, "Partial")
+            if healthApplies { legendItem(.blue, "Other") }
             legendItem(.red.opacity(0.4), "Missed")
             HStack(spacing: 6) {
                 Circle().fill(Color.cyan).frame(width: 8, height: 8)
@@ -166,6 +185,80 @@ struct CalendarView: View {
             }
         }
         .font(.caption)
+    }
+
+    @ViewBuilder
+    private var healthPrompt: some View {
+        if !healthOn, health.available {
+            VStack(alignment: .leading, spacing: 8) {
+                Text("Add your past workouts from Apple Health and Apple Watch to the calendar.")
+                    .font(.subheadline).foregroundStyle(.secondary)
+                Button {
+                    Task { _ = await health.requestAccess() }
+                } label: {
+                    Label("Connect Apple Health", systemImage: "heart.text.square.fill").frame(maxWidth: .infinity)
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(.pink)
+            }
+            .padding(12)
+            .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 12))
+        }
+    }
+
+    /// Workouts per month for the last 12 months: Gym Log sessions plus other Health workouts.
+    private var yearChart: some View {
+        struct Bar: Identifiable {
+            let month: Date
+            let source: String
+            let count: Int
+            var id: String { "\(month.timeIntervalSince1970)-\(source)" }
+        }
+        let thisMonth = cal.startOfMonth(for: .now)
+        let months = (0..<12).reversed().compactMap { cal.date(byAdding: .month, value: -$0, to: thisMonth) }
+        var bars: [Bar] = []
+        var activeDays: [Int] = []
+        for m in months {
+            let gymDays = Set(finished.filter { cal.isDate($0.startedAt, equalTo: m, toGranularity: .month) }
+                .map { cal.startOfDay(for: $0.startedAt) })
+            let otherDays = healthApplies
+                ? Set(health.historyByDay.keys.filter { cal.isDate($0, equalTo: m, toGranularity: .month) }).subtracting(gymDays)
+                : []
+            bars.append(Bar(month: m, source: "Gym Log", count: gymDays.count))
+            if healthApplies { bars.append(Bar(month: m, source: "Apple Health", count: otherDays.count)) }
+            activeDays.append(gymDays.count + otherDays.count)
+        }
+        let recent = activeDays.suffix(3).reduce(0, +)
+        let before = activeDays.dropLast(3).suffix(3).reduce(0, +)
+
+        return VStack(alignment: .leading, spacing: 10) {
+            Text("Last 12 months").font(.headline)
+            Text(trendLine(recent: recent, before: before))
+                .font(.subheadline).foregroundStyle(.secondary)
+            Chart(bars) { b in
+                BarMark(x: .value("Month", b.month, unit: .month), y: .value("Days", b.count))
+                    .foregroundStyle(by: .value("From", b.source))
+            }
+            .chartForegroundStyleScale(["Gym Log": Color.green, "Apple Health": Color.blue])
+            .chartXAxis {
+                AxisMarks(values: .stride(by: .month, count: 2)) { _ in
+                    AxisValueLabel(format: .dateTime.month(.abbreviated))
+                }
+            }
+            .frame(height: 180)
+            Text("Days you worked out each month.").font(.caption).foregroundStyle(.secondary)
+        }
+        .padding(12)
+        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 12))
+    }
+
+    private func trendLine(recent: Int, before: Int) -> String {
+        if recent == 0 && before == 0 { return "No workouts in the last 6 months yet." }
+        if before == 0 { return "\(recent) workout days in the last 3 months." }
+        let change = Double(recent - before) / Double(before)
+        if change <= -0.15 { return "\(recent) workout days in the last 3 months, down \(Int(-change * 100))% from the 3 before. Time to get back at it." }
+        if change >= 0.15 { return "\(recent) workout days in the last 3 months, up \(Int(change * 100))% from the 3 before." }
+        return "\(recent) workout days in the last 3 months, about the same as the 3 before."
     }
 
     private func legendItem(_ color: Color, _ label: String) -> some View {
@@ -182,18 +275,26 @@ struct CalendarView: View {
         let total = monthSessions.reduce(0) { $0 + $1.duration }
         let full = statuses.filter { $0 == .full }.count
         let partial = statuses.filter { $0 == .partial }.count
+        let other = statuses.filter { $0 == .other }.count
         let missed = statuses.filter { $0 == .missed }.count
         let avg = monthSessions.isEmpty ? 0 : total / Double(monthSessions.count)
+        let healthMonth = healthApplies
+            ? health.history.filter { cal.isDate($0.start, equalTo: month, toGranularity: .month) }
+            : []
 
         return VStack(alignment: .leading, spacing: 12) {
             Text("This month").font(.headline)
             LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
-                statTile("Days went", "\(full + partial)")
+                statTile("Days went", "\(full + partial + other)")
                 statTile("All done", "\(full)")
                 statTile("Partial", "\(partial)")
                 statTile("Missed", "\(missed)")
                 statTile("Time in gym", formatDuration(total))
                 statTile("Avg workout", monthSessions.isEmpty ? "–" : formatDuration(avg))
+                if healthApplies {
+                    statTile("Health workouts", "\(healthMonth.count)")
+                    statTile("Health time", formatDuration(Double(healthMonth.reduce(0) { $0 + $1.minutes }) * 60))
+                }
             }
         }
     }
@@ -223,6 +324,7 @@ struct CalendarView: View {
 struct DayDetailSheet: View {
     let date: Date
     let person: Person
+    var healthWorkouts: [CardioItem] = []
 
     @Environment(\.modelContext) private var context
     @Environment(\.dismiss) private var dismiss
@@ -264,6 +366,26 @@ struct DayDetailSheet: View {
                             }
                         }
                         .onDelete { idx in idx.map { daySessions[$0] }.forEach { context.delete($0) } }
+                    }
+                }
+
+                if !healthWorkouts.isEmpty {
+                    Section {
+                        ForEach(healthWorkouts) { c in
+                            Label {
+                                VStack(alignment: .leading) {
+                                    Text(c.kind).font(.headline)
+                                    Text("\(c.start.formatted(date: .omitted, time: .shortened)) · \(c.summary)")
+                                        .font(.caption).foregroundStyle(.secondary)
+                                }
+                            } icon: {
+                                Image(systemName: c.icon).foregroundStyle(.blue)
+                            }
+                        }
+                    } header: {
+                        Text("From Apple Health")
+                    } footer: {
+                        Text("Apple Watch and other apps. Edit or delete these in the Health app.")
                     }
                 }
 
