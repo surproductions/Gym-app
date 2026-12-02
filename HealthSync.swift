@@ -113,7 +113,7 @@ final class HealthStore {
         let todayPredicate = HKQuery.predicateForSamples(withStart: startOfDay, end: .now)
         let sum = HKStatisticsQueryDescriptor(predicate: .quantitySample(type: energy, predicate: todayPredicate), options: .cumulativeSum)
         if let r = try? await sum.result(for: store) {
-            activeKcalToday = r?.sumQuantity()?.doubleValue(for: .kilocalorie()) ?? 0
+            activeKcalToday = r.sumQuantity()?.doubleValue(for: .kilocalorie()) ?? 0
         }
 
         let since = cal.date(byAdding: .day, value: -14, to: startOfDay) ?? startOfDay
