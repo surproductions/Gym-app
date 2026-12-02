@@ -106,6 +106,10 @@ final class ProgramStore {
            !saved.isEmpty {
             days = saved
         } else {
+            // Never lose a custom program: if saved data can't be read, keep a copy before falling back.
+            if let data = d.data(forKey: Self.key) {
+                d.set(data, forKey: Self.key + "-unreadable-\(Int(Date.now.timeIntervalSince1970))")
+            }
             days = ProgramStore.defaultDays
         }
         if let data = d.data(forKey: Self.extrasKey), let saved = try? JSONDecoder().decode([Exercise].self, from: data) {
