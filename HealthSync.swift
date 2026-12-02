@@ -172,8 +172,16 @@ final class HealthStore {
         case .tennis: kind = "Tennis"
         default: kind = "Workout"
         }
-        let kcal = w.statistics(for: energy)?.sumQuantity()?.doubleValue(for: .kilocalorie())
-        let miles = (w.statistics(for: distance) ?? w.statistics(for: cycling))?.sumQuantity()?.doubleValue(for: .mile())
+        var kcal: Double?
+        if let stats = w.statistics(for: energy), let q = stats.sumQuantity() {
+            kcal = q.doubleValue(for: .kilocalorie())
+        }
+        var miles: Double?
+        for type in [distance, cycling] where miles == nil {
+            if let stats = w.statistics(for: type), let q = stats.sumQuantity() {
+                miles = q.doubleValue(for: .mile())
+            }
+        }
         return CardioItem(id: w.uuid, kind: kind, start: w.startDate, minutes: Int(w.duration / 60), miles: miles, kcal: kcal)
     }
 
