@@ -76,10 +76,10 @@ struct BackupSection: View {
         } header: {
             Text("Backup & restore")
         } footer: {
-            Text("Pick a folder in iCloud Drive for auto-backup. It saves every time you log something and stays safe even if the app gets deleted. After reinstalling, pick the same folder and the app offers to bring everything back. Backups include your friends key, so restoring on a new phone keeps your friends; keep backup files private.")
+            Text("Pick a folder in iCloud Drive for auto-backup. It saves every time you log something and stays safe even if the app gets deleted. After reinstalling, pick the same folder (go into it and tap Open, or tap the backup file in it) and the app offers to bring everything back. Backups include your friends key, so restoring on a new phone keeps your friends; keep backup files private.")
         }
         .fileImporter(isPresented: $showImporter,
-                      allowedContentTypes: importMode == .folder ? [.folder] : [.json, .commaSeparatedText, .plainText]) { result in
+                      allowedContentTypes: importMode == .folder ? [.folder, .json] : [.json, .commaSeparatedText, .plainText, .data]) { result in
             switch importMode {
             case .folder: handleFolder(result)
             case .restore: handleRestoreFile(result)
@@ -185,6 +185,11 @@ struct BackupSection: View {
         case .failure(let error):
             message = "Couldn't use that folder: \(error.localizedDescription)"
         case .success(let url):
+            // Tapped the backup file inside the folder instead of Open: offer to restore that file.
+            if !url.hasDirectoryPath && !url.pathExtension.isEmpty {
+                handleRestoreFile(.success(url))
+                return
+            }
             do {
                 try AutoBackup.setFolder(url)
                 refresh += 1
