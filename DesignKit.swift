@@ -368,15 +368,16 @@ struct BentoStat<Footer: View>: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 5) {
+            HStack(spacing: 8) {
                 if let systemImage {
-                    SymbolBox(name: systemImage, size: 12).foregroundStyle(tint)
+                    IconBadge(systemName: systemImage, tint: tint == .secondary ? .gray : tint, size: 26)
                 }
-                Text(title.uppercased())
-                    .font(.caption2.weight(.bold))
+                Text(title)
+                    .font(.caption.weight(.semibold))
                     .foregroundStyle(.secondary)
                     .lineLimit(1)
             }
+            .padding(.bottom, 2)
             Text(value)
                 .font(.title2.weight(.bold).monospacedDigit())
                 .lineLimit(1)
@@ -689,4 +690,104 @@ func compactNumber(_ v: Double) -> String {
 func percentChange(_ now: Double, _ before: Double) -> Double? {
     guard before > 0 else { return nil }
     return (now - before) / before * 100
+}
+
+// MARK: - Cards and sections (clean health-app look, shared by every tab)
+
+/// A symbol on a soft tinted rounded square.
+struct IconBadge: View {
+    let systemName: String
+    var tint: Color
+    var size: CGFloat = 32
+
+    var body: some View {
+        Image(systemName: systemName)
+            .font(.system(size: size * 0.45, weight: .semibold))
+            .foregroundStyle(tint)
+            .frame(width: size, height: size)
+            .background(tint.opacity(0.16), in: RoundedRectangle(cornerRadius: size * 0.32, style: .continuous))
+            .accessibilityHidden(true)
+    }
+}
+
+/// Settings-style row label: the icon sits in a soft badge in the app's tint.
+struct BadgeLabelStyle: LabelStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: 12) {
+            configuration.icon
+                .font(.system(size: 14, weight: .semibold))
+                .foregroundStyle(.tint)
+                .frame(width: 30, height: 30)
+                .background(.tint.opacity(0.16), in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+            configuration.title
+        }
+    }
+}
+
+/// The top line of a card: badge, title and an optional note on the right.
+struct CardHeader: View {
+    let title: String
+    let systemImage: String
+    var tint: Color
+    var trailing: String? = nil
+
+    var body: some View {
+        HStack(spacing: 10) {
+            IconBadge(systemName: systemImage, tint: tint, size: 28)
+            Text(title).font(.subheadline.weight(.semibold))
+            Spacer(minLength: 8)
+            if let trailing {
+                Text(trailing)
+                    .font(.caption.weight(.semibold).monospacedDigit())
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+        }
+    }
+}
+
+/// A rounded card for screens built from a ScrollView.
+struct CardContainer: ViewModifier {
+    var padding: CGFloat = 16
+
+    func body(content: Content) -> some View {
+        content
+            .padding(padding)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color(.secondarySystemGroupedBackground),
+                        in: RoundedRectangle(cornerRadius: Design.cardCorner, style: .continuous))
+    }
+}
+
+extension View {
+    func card(padding: CGFloat = 16) -> some View { modifier(CardContainer(padding: padding)) }
+
+    /// Lists and forms: big sentence-case section titles and roomier spacing.
+    func cleanSections() -> some View {
+        self
+            .headerProminence(.increased)
+            .listSectionSpacing(22)
+    }
+}
+
+/// A section title for ScrollView screens, matching the list titles.
+struct SectionTitle: View {
+    let text: String
+    var trailing: String? = nil
+
+    init(_ text: String, trailing: String? = nil) {
+        self.text = text
+        self.trailing = trailing
+    }
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline) {
+            Text(text).font(.title3.bold())
+            Spacer()
+            if let trailing {
+                Text(trailing).font(.subheadline).foregroundStyle(.secondary)
+            }
+        }
+        .padding(.horizontal, 4)
+    }
 }

@@ -247,9 +247,15 @@ struct ActivitySection: View {
     var body: some View {
         Section {
             if !healthOn {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("Connect Apple Health to see calories you burn, and log walks and runs.")
-                        .font(.subheadline).foregroundStyle(.secondary)
+                VStack(alignment: .leading, spacing: 14) {
+                    HStack(spacing: 12) {
+                        IconBadge(systemName: "heart.fill", tint: .pink, size: 40)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Apple Health").font(.subheadline.weight(.semibold))
+                            Text("See calories you burn, and log walks and runs.")
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
                     Button {
                         Task { if !(await health.requestAccess()) { denied = true } }
                     } label: {
@@ -257,13 +263,18 @@ struct ActivitySection: View {
                     }
                     .buttonStyle(PrimaryButtonStyle(tint: .pink, height: 46))
                 }
-                .padding(.vertical, 4)
+                .padding(.vertical, 8)
             } else {
-                HStack {
-                    Label("Burned today", systemImage: "flame.fill").foregroundStyle(.orange)
+                HStack(spacing: 12) {
+                    IconBadge(systemName: "flame.fill", tint: .orange, size: 40)
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text("Burned today").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                        (Text("\(Int(health.activeKcalToday))").font(.title2.bold().monospacedDigit())
+                         + Text(" kcal").font(.subheadline.weight(.semibold)).foregroundColor(.secondary))
+                    }
                     Spacer()
-                    Text("\(Int(health.activeKcalToday)) kcal").font(.headline.monospacedDigit())
                 }
+                .padding(.vertical, 4)
                 Toggle("Add it to my calorie goal", isOn: $eatBack)
                     .font(.subheadline)
                 ForEach(health.today) { c in
@@ -274,7 +285,7 @@ struct ActivitySection: View {
                             Text(c.summary).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
                         }
                     } icon: {
-                        Image(systemName: c.icon)
+                        IconBadge(systemName: c.icon, tint: .green, size: 30)
                     }
                 }
                 Button {

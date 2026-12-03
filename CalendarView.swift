@@ -89,9 +89,14 @@ struct CalendarView: View {
             ScrollView {
                 VStack(spacing: 20) {
                     PersonPicker()
-                    monthHeader
-                    grid
-                    legend
+                    summaryHero.staggeredAppear(0)
+                    VStack(spacing: 14) {
+                        monthHeader
+                        grid
+                        legend
+                    }
+                    .card()
+                    .staggeredAppear(1)
                     healthPrompt
                     stats
                     yearChart
@@ -112,30 +117,105 @@ struct CalendarView: View {
 
     private var monthHeader: some View {
         HStack {
-            Button { shift(-1) } label: { Image(systemName: "chevron.left").padding(8) }
-            Spacer()
             Text(month.formatted(.dateTime.month(.wide).year()))
-                .font(.title2.bold())
+                .font(.title3.bold())
+                .contentTransition(.numericText())
             Spacer()
-            Button { shift(1) } label: { Image(systemName: "chevron.right").padding(8) }
+            monthButton("chevron.left", label: "Previous month") { shift(-1) }
+            monthButton("chevron.right", label: "Next month") { shift(1) }
                 .disabled(month >= cal.startOfMonth(for: .now))
         }
+    }
+
+    private func monthButton(_ symbol: String, label: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.subheadline.weight(.bold))
+                .frame(width: 36, height: 36)
+                .background(Design.tileFill, in: Circle())
+        }
+        .buttonStyle(PressableStyle())
+        .accessibilityLabel(label)
+    }
+
+    /// Days in a row on your training days (rest days don't break it; a missed training day does).
+    private var streak: Int {
+        var count = 0
+        var day = cal.startOfDay(for: .now)
+        for _ in 0..<366 {
+            switch status(for: day) {
+            case .full, .partial, .other: count += 1
+            case .missed: return count
+            case .none: break
+            }
+            guard let prev = cal.date(byAdding: .day, value: -1, to: day) else { break }
+            day = prev
+        }
+        return count
+    }
+
+    /// Training days so far this month, and how many of them you made.
+    private var monthProgress: (went: Int, planned: Int) {
+        let today = cal.startOfDay(for: .now)
+        let thisMonth = cal.startOfMonth(for: .now)
+        guard let range = cal.range(of: .day, in: .month, for: thisMonth) else { return (0, 0) }
+        var went = 0, planned = 0
+        for d in range {
+            guard let date = cal.date(byAdding: .day, value: d - 1, to: thisMonth), date <= today else { continue }
+            let st = status(for: date)
+            let isTraining = trainingDays.contains(cal.component(.weekday, from: date))
+            if st == .full || st == .partial || st == .other { went += 1 }
+            if isTraining || st == .full || st == .partial || st == .other { planned += 1 }
+        }
+        return (went, planned)
+    }
+
+    private var summaryHero: some View {
+        let s = streak
+        let m = monthProgress
+        let ratio = m.planned > 0 ? Double(m.went) / Double(m.planned) : 0
+        return HStack(spacing: 18) {
+            ZStack {
+                ScoreRing(progress: ratio, tint: .green, lineWidth: 11)
+                VStack(spacing: 0) {
+                    Text("\(m.went)")
+                        .font(.system(size: 26, weight: .bold, design: .rounded).monospacedDigit())
+                    Text("of \(m.planned)").font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
+                }
+            }
+            .frame(width: 96, height: 96)
+            VStack(alignment: .leading, spacing: 6) {
+                Text("THIS MONTH").font(.caption2.weight(.bold)).foregroundStyle(.secondary)
+                Text(m.planned == 0 ? "Fresh start" : "\(Int((ratio * 100).rounded()))% of training days")
+                    .font(.headline)
+                HStack(spacing: 6) {
+                    Image(systemName: "flame.fill").foregroundStyle(s > 0 ? Color.orange : Color.secondary)
+                    Text(s == 1 ? "1 day streak" : "\(s) day streak")
+                        .font(.subheadline.weight(.semibold).monospacedDigit())
+                }
+                .padding(.horizontal, 10)
+                .padding(.vertical, 5)
+                .background(Color.orange.opacity(s > 0 ? 0.14 : 0.06), in: Capsule())
+            }
+            Spacer(minLength: 0)
+        }
+        .card(padding: 18)
+        .accessibilityElement(children: .combine)
     }
 
     private var grid: some View {
         let symbols = shiftedWeekdaySymbols()
         let columns = Array(repeating: GridItem(.flexible(), spacing: 6), count: 7)
         return LazyVGrid(columns: columns, spacing: 6) {
-            ForEach(Array(symbols.enumerated()), id: \.offset) { _, sym in
-                Text(sym).font(.caption.bold()).foregroundStyle(.secondary)
+            // Distinct ids per row: the header and the blank days both counting from 0 made SwiftUI drop S and M.
+            ForEach(symbols.indices.map { "head-\($0)" }, id: \.self) { key in
+                Text(symbols[Int(key.dropFirst(5)) ?? 0]).font(.caption.bold()).foregroundStyle(.secondary)
             }
-            ForEach(0..<leadingBlanks, id: \.self) { _ in Color.clear.frame(height: 44) }
+            ForEach((0..<leadingBlanks).map { "blank-\($0)" }, id: \.self) { _ in Color.clear.frame(height: 44) }
             ForEach(daysInMonth, id: \.self) { date in
                 dayCell(date)
             }
         }
-        .padding(12)
-        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: Design.cardCorner, style: .continuous))
     }
 
     private func waterHit(_ date: Date) -> Bool {
@@ -174,25 +254,32 @@ struct CalendarView: View {
     }
 
     private var legend: some View {
-        HStack(spacing: 16) {
+        HStack(spacing: 14) {
             legendItem(.green, "All done")
             legendItem(.yellow, "Partial")
             if healthApplies { legendItem(.blue, "Other") }
             legendItem(.red.opacity(0.4), "Missed")
             HStack(spacing: 6) {
-                Circle().fill(Color.cyan).frame(width: 8, height: 8)
+                Circle().fill(Color.cyan).frame(width: 9, height: 9)
                 Text("Water goal")
             }
         }
         .font(.caption)
+        .foregroundStyle(.secondary)
     }
 
     @ViewBuilder
     private var healthPrompt: some View {
         if !healthOn, health.available {
-            VStack(alignment: .leading, spacing: 8) {
-                Text("Add your past workouts from Apple Health and Apple Watch to the calendar.")
-                    .font(.subheadline).foregroundStyle(.secondary)
+            VStack(alignment: .leading, spacing: 14) {
+                HStack(spacing: 12) {
+                    IconBadge(systemName: "heart.fill", tint: .pink, size: 40)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Apple Health").font(.subheadline.weight(.semibold))
+                        Text("Add your past workouts from Apple Health and Apple Watch to the calendar.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                }
                 Button {
                     Task { _ = await health.requestAccess() }
                 } label: {
@@ -200,8 +287,7 @@ struct CalendarView: View {
                 }
                 .buttonStyle(PrimaryButtonStyle(tint: .pink, height: 46))
             }
-            .padding(16)
-            .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: Design.cardCorner, style: .continuous))
+            .card()
         }
     }
 
@@ -231,12 +317,13 @@ struct CalendarView: View {
         let before = activeDays.dropLast(3).suffix(3).reduce(0, +)
 
         return VStack(alignment: .leading, spacing: 10) {
-            Text("Last 12 months").font(.headline)
+            CardHeader(title: "Last 12 months", systemImage: "chart.bar.fill", tint: .green)
             Text(trendLine(recent: recent, before: before))
                 .font(.subheadline).foregroundStyle(.secondary)
             Chart(bars) { b in
                 BarMark(x: .value("Month", b.month, unit: .month), y: .value("Days", b.count))
                     .foregroundStyle(by: .value("From", b.source))
+                    .cornerRadius(4)
             }
             .chartForegroundStyleScale(["Gym Log": Color.green, "Apple Health": Color.blue])
             .chartXAxis {
@@ -247,8 +334,7 @@ struct CalendarView: View {
             .frame(height: 180)
             Text("Days you worked out each month.").font(.caption).foregroundStyle(.secondary)
         }
-        .padding(12)
-        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: Design.cardCorner, style: .continuous))
+        .card()
     }
 
     private func trendLine(recent: Int, before: Int) -> String {
@@ -262,7 +348,7 @@ struct CalendarView: View {
 
     private func legendItem(_ color: Color, _ label: String) -> some View {
         HStack(spacing: 6) {
-            RoundedRectangle(cornerRadius: 4).fill(color).frame(width: 14, height: 14)
+            Circle().fill(color).frame(width: 9, height: 9)
             Text(label)
         }
     }
@@ -282,30 +368,39 @@ struct CalendarView: View {
             : []
 
         return VStack(alignment: .leading, spacing: 12) {
-            Text("This month").font(.headline)
-            LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
-                statTile("Days went", "\(full + partial + other)")
-                statTile("All done", "\(full)")
-                statTile("Partial", "\(partial)")
-                statTile("Missed", "\(missed)")
-                statTile("Time in gym", formatDuration(total))
-                statTile("Avg workout", monthSessions.isEmpty ? "–" : formatDuration(avg))
+            SectionTitle(cal.isDate(month, equalTo: .now, toGranularity: .month) ? "This month"
+                         : month.formatted(.dateTime.month(.wide)))
+            LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
+                statTile("Days went", "\(full + partial + other)", "figure.strengthtraining.traditional", .green, 0)
+                statTile("All done", "\(full)", "checkmark.seal.fill", .mint, 1)
+                statTile("Partial", "\(partial)", "circle.lefthalf.filled", .yellow, 2)
+                statTile("Missed", "\(missed)", "xmark.circle.fill", .red, 3)
+                statTile("Time in gym", formatDuration(total), "clock.fill", .blue, 4)
+                statTile("Avg workout", monthSessions.isEmpty ? "–" : formatDuration(avg), "timer", .purple, 5)
                 if healthApplies {
-                    statTile("Health workouts", "\(healthMonth.count)")
-                    statTile("Health time", formatDuration(Double(healthMonth.reduce(0) { $0 + $1.minutes }) * 60))
+                    statTile("Health workouts", "\(healthMonth.count)", "heart.fill", .pink, 6)
+                    statTile("Health time", formatDuration(Double(healthMonth.reduce(0) { $0 + $1.minutes }) * 60),
+                             "heart.circle.fill", .pink, 7)
                 }
             }
         }
     }
 
-    private func statTile(_ label: String, _ value: String) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(label).font(.caption).foregroundStyle(.secondary)
-            Text(value).font(.title2.bold().monospacedDigit())
+    private func statTile(_ label: String, _ value: String, _ symbol: String, _ tint: Color, _ index: Int) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            IconBadge(systemName: symbol, tint: tint, size: 30)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(value)
+                    .font(.title2.bold().monospacedDigit())
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
+                Text(label).font(.caption.weight(.medium)).foregroundStyle(.secondary)
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(16)
-        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: Design.tileCorner, style: .continuous))
+        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: Design.cardCorner, style: .continuous))
+        .staggeredAppear(index)
     }
 
     private func shift(_ months: Int) {

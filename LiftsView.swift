@@ -85,6 +85,7 @@ struct LiftsView: View {
                     }
                 }
             }
+            .cleanSections()
             .navigationTitle("Progress")
             .themedBackground()
         }
@@ -148,9 +149,13 @@ struct BodyWeightProgress: View {
     var body: some View {
         Section {
             if points.isEmpty {
-                Text("Log your body weight on the People tab to see your progress toward \(formatWeight(person.goalWeight ?? 160)) lb here.")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                HStack(spacing: 12) {
+                    IconBadge(systemName: "scalemass.fill", tint: .pink, size: 40)
+                    Text("Log your body weight on the People tab to see your progress toward \(formatWeight(person.goalWeight ?? 160)) lb here.")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
+                .padding(.vertical, 4)
             } else {
                 summary
                 chart
@@ -173,13 +178,13 @@ struct BodyWeightProgress: View {
     private var summary: some View {
         HStack(alignment: .firstTextBaseline) {
             VStack(alignment: .leading, spacing: 2) {
-                Text("NOW").font(.caption).foregroundStyle(.secondary)
+                Text("Now").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
                 Text("\(formatWeight(points.last?.weight)) lb").font(.title2.bold().monospacedDigit())
             }
             Spacer()
             if let t = trend {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("PER WEEK").font(.caption).foregroundStyle(.secondary)
+                    Text("Per week").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
                     Text("\(t.slope >= 0 ? "+" : "−")\(String(format: "%.1f", abs(t.slope * 7))) lb")
                         .font(.title3.bold().monospacedDigit())
                         .foregroundStyle(((person.goalWeight ?? 0) >= (points.last?.weight ?? 0)) == (t.slope > 0)
@@ -188,7 +193,7 @@ struct BodyWeightProgress: View {
                 Spacer()
             }
             VStack(alignment: .trailing, spacing: 2) {
-                Text("GOAL \(formatWeight(person.goalWeight ?? 160)) LB").font(.caption).foregroundStyle(.secondary)
+                Text("Goal \(formatWeight(person.goalWeight ?? 160)) lb").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
                 if let d = projectedDate {
                     Text(d.formatted(.dateTime.month(.abbreviated).day().year()))
                         .font(.title3.bold())
@@ -266,8 +271,8 @@ struct PRSection: View {
         if !records.isEmpty {
             Section {
                 ForEach(records.prefix(8)) { r in
-                    HStack {
-                        Text("🏆")
+                    HStack(spacing: 12) {
+                        IconBadge(systemName: "trophy.fill", tint: .yellow, size: 36)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(r.exercise.name).font(.subheadline.weight(.semibold)).lineLimit(1)
                             Text(r.best.date.formatted(.dateTime.month(.abbreviated).day()))
@@ -304,6 +309,7 @@ struct LiftRow: View {
 
     var body: some View {
         HStack(spacing: 12) {
+            IconBadge(systemName: exercise.isTimed ? "stopwatch.fill" : "dumbbell.fill", tint: color, size: 36)
             VStack(alignment: .leading, spacing: 2) {
                 Text(exercise.name).font(.subheadline.weight(.semibold)).lineLimit(1)
                 if let last = points.last {

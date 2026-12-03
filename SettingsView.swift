@@ -20,6 +20,10 @@ struct SettingsView: View {
     var body: some View {
         NavigationStack {
             Form {
+                if let p = person {
+                    Section { ProfileHero(person: p, sessions: sessions, bodyWeights: bodyWeights) }
+                }
+
                 Section {
                     ForEach(people) { p in
                         PersonRow(person: p, isActive: p.id.uuidString == activePersonID) {
@@ -74,6 +78,8 @@ struct SettingsView: View {
 
                 BackupSection()
             }
+            .labelStyle(BadgeLabelStyle())
+            .cleanSections()
             .scrollDismissesKeyboard(.immediately)
             .navigationTitle("People")
             .themedBackground()
@@ -102,6 +108,61 @@ struct SettingsView: View {
         bodyWeights.filter { $0.personID == p.id }.forEach { context.delete($0) }
         context.delete(p)
         personToDelete = nil
+    }
+}
+
+/// Top of the People tab: who you're logging for, with this week at a glance.
+struct ProfileHero: View {
+    let person: Person
+    let sessions: [Session]
+    let bodyWeights: [BodyWeight]
+    @AppStorage(ThemeSettings.key) private var themeID = Theme.classic.id
+
+    private var initials: String {
+        let parts = person.name.split(separator: " ").prefix(2)
+        let s = parts.compactMap { $0.first }.map(String.init).joined()
+        return s.isEmpty ? "?" : s.uppercased()
+    }
+
+    var body: some View {
+        let accent = Theme.named(themeID).accent == .primary ? Color.blue : Theme.named(themeID).accent
+        let cal = Calendar.current
+        let mine = sessions.filter { $0.personID == person.id && $0.endedAt != nil }
+        let week = mine.filter { cal.isDate($0.startedAt, equalTo: .now, toGranularity: .weekOfYear) }.count
+        let total = mine.count
+        let weight = bodyWeights.last { $0.personID == person.id }?.weight
+        VStack(spacing: 16) {
+            HStack(spacing: 14) {
+                Text(initials)
+                    .font(.system(size: 22, weight: .bold, design: .rounded))
+                    .foregroundStyle(.white)
+                    .frame(width: 58, height: 58)
+                    .background(LinearGradient(colors: [accent, accent.opacity(0.65)], startPoint: .topLeading, endPoint: .bottomTrailing),
+                                in: Circle())
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(person.name.isEmpty ? "You" : person.name).font(.title3.bold()).lineLimit(1)
+                    Text("Logging for this person").font(.caption).foregroundStyle(.secondary)
+                }
+                Spacer()
+            }
+            HStack(spacing: 10) {
+                heroStat("\(week)", "This week", "flame.fill", .orange)
+                heroStat("\(total)", "Workouts", "figure.strengthtraining.traditional", .green)
+                heroStat(weight.map { "\(formatWeight($0))" } ?? "–", "lb", "scalemass.fill", .pink)
+            }
+        }
+        .padding(.vertical, 8)
+    }
+
+    private func heroStat(_ value: String, _ label: String, _ symbol: String, _ tint: Color) -> some View {
+        VStack(spacing: 6) {
+            IconBadge(systemName: symbol, tint: tint, size: 28)
+            Text(value).font(.headline.monospacedDigit()).lineLimit(1).minimumScaleFactor(0.7)
+            Text(label).font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 12)
+        .background(Design.tileFill, in: RoundedRectangle(cornerRadius: Design.tileCorner, style: .continuous))
     }
 }
 

@@ -163,6 +163,7 @@ struct WorkoutView: View {
                     }
                 }
             }
+            .cleanSections()
             .navigationTitle(person.map { "\($0.name)'s workout" } ?? "Workout")
             .themedBackground()
             .scrollDismissesKeyboard(.immediately)

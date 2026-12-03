@@ -1,3 +1,4 @@
+import Charts
 import SwiftUI
 import SwiftData
 import PhotosUI
@@ -99,9 +100,15 @@ struct FoodView: View {
 
                 Section("Today") {
                     if today.isEmpty {
-                        Text("Nothing logged yet today. Snap a photo of your next meal to get an estimate.")
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
+                        HStack(spacing: 14) {
+                            IconBadge(systemName: "fork.knife", tint: .orange, size: 44)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Nothing logged yet").font(.subheadline.weight(.semibold))
+                                Text("Snap a photo of your next meal to get an estimate.")
+                                    .font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
+                        .padding(.vertical, 6)
                     }
                     ForEach(today) { e in
                         MealRow(entry: e)
@@ -119,21 +126,10 @@ struct FoodView: View {
                 }
 
                 if !pastDays.isEmpty {
-                    Section("Last 7 days") {
-                        ForEach(pastDays, id: \.day) { d in
-                            HStack {
-                                Text(d.day.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day()))
-                                Spacer()
-                                Text("\(Int(d.kcal)) kcal · \(Int(d.protein)) g protein")
-                                    .font(.subheadline.monospacedDigit())
-                                    .foregroundStyle(.secondary)
-                                Image(systemName: d.kcal >= calorieTarget * 0.95 ? "checkmark.circle.fill" : "circle")
-                                    .foregroundStyle(d.kcal >= calorieTarget * 0.95 ? Color.green : Color.secondary)
-                            }
-                        }
-                    }
+                    Section("Last 7 days") { weekChart }
                 }
             }
+            .cleanSections()
             .navigationTitle("Food & Water")
             .themedBackground()
             .toolbar {
@@ -155,59 +151,101 @@ struct FoodView: View {
         }
     }
 
-    /// Bento: a big calories tile, then protein, carbs and fat.
+    /// Today at a glance: a calorie ring with what's left, and protein, carbs and fat beside it.
     private var todayCard: some View {
         let kcal = today.reduce(0) { $0 + $1.calories }
         let protein = today.reduce(0) { $0 + $1.protein }
         let carbs = today.reduce(0) { $0 + $1.carbs }
         let fat = today.reduce(0) { $0 + $1.fat }
         let left = calorieTarget - kcal
-        return VStack(spacing: 10) {
-            VStack(alignment: .leading, spacing: 10) {
-                HStack(alignment: .firstTextBaseline) {
-                    HStack(spacing: 5) {
-                        SymbolBox(name: "flame.fill", size: 12).foregroundStyle(.orange)
-                        Text("CALORIES").font(.caption2.weight(.bold)).foregroundStyle(.secondary)
+        return VStack(alignment: .leading, spacing: 16) {
+            CardHeader(title: "Calories", systemImage: "flame.fill", tint: .orange,
+                       trailing: "\(Int(kcal)) / \(Int(calorieTarget)) kcal")
+            HStack(spacing: 20) {
+                ZStack {
+                    ScoreRing(progress: kcal / max(1, calorieTarget), tint: left > 0 ? .orange : .green, lineWidth: 12)
+                    VStack(spacing: 0) {
+                        Text("\(Int(abs(left)))")
+                            .font(.system(size: 28, weight: .bold, design: .rounded).monospacedDigit())
+                            .contentTransition(.numericText(value: left))
+                            .animation(.snappy, value: left)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.6)
+                        Text(left > 0 ? "kcal left" : "kcal over")
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(.secondary)
                     }
-                    Spacer()
-                    Text(left > 0 ? "\(Int(left)) to go" : "Target hit ✓")
-                        .font(.caption.weight(.bold))
-                        .foregroundStyle(left > 0 ? Color.secondary : Color.green)
+                    .padding(.horizontal, 14)
                 }
-                (Text("\(Int(kcal))").font(.system(size: 36, weight: .bold, design: .rounded).monospacedDigit())
-                 + Text(" / \(Int(calorieTarget)) kcal").font(.subheadline.weight(.semibold)).foregroundColor(.secondary))
-                    .contentTransition(.numericText(value: kcal))
-                    .animation(.snappy, value: kcal)
-                ProgressCapsule(value: kcal / max(1, calorieTarget), tint: .orange, height: 10)
-            }
-            .padding(14)
-            .background(Design.tileFill, in: RoundedRectangle(cornerRadius: Design.tileCorner, style: .continuous))
-            .staggeredAppear(0)
+                .frame(width: 124, height: 124)
+                .staggeredAppear(0)
 
-            HStack(spacing: 10) {
-                macroTile("Protein", "\(Int(protein))/\(Int(proteinTarget)) g", progress: protein / max(1, proteinTarget),
-                          color: .red, index: 1)
-                // Carbs and fat: the bar shows their share of today's calories.
-                macroTile("Carbs", "\(Int(carbs)) g", progress: kcal > 0 ? carbs * 4 / kcal : 0, color: .blue, index: 2)
-                macroTile("Fat", "\(Int(fat)) g", progress: kcal > 0 ? fat * 9 / kcal : 0, color: .yellow, index: 3)
+                VStack(alignment: .leading, spacing: 14) {
+                    macroLine("Protein", "\(Int(protein)) / \(Int(proteinTarget)) g",
+                              progress: protein / max(1, proteinTarget), color: .red, index: 1)
+                    // Carbs and fat: the bar shows their share of today's calories.
+                    macroLine("Carbs", "\(Int(carbs)) g", progress: kcal > 0 ? carbs * 4 / kcal : 0, color: .blue, index: 2)
+                    macroLine("Fat", "\(Int(fat)) g", progress: kcal > 0 ? fat * 9 / kcal : 0, color: .yellow, index: 3)
+                }
             }
         }
-        .padding(.vertical, 4)
+        .padding(.vertical, 8)
+        .accessibilityElement(children: .combine)
     }
 
-    private func macroTile(_ label: String, _ value: String, progress: Double, color: Color, index: Int) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(label.uppercased()).font(.caption2.weight(.bold)).foregroundStyle(.secondary)
-            Text(value)
-                .font(.subheadline.weight(.bold).monospacedDigit())
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
+    private func macroLine(_ label: String, _ value: String, progress: Double, color: Color, index: Int) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            HStack {
+                Circle().fill(color).frame(width: 7, height: 7)
+                Text(label).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                Spacer(minLength: 4)
+                Text(value)
+                    .font(.caption.weight(.bold).monospacedDigit())
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+            }
             ProgressCapsule(value: progress, tint: color, height: 6)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(12)
-        .background(Design.tileFill, in: RoundedRectangle(cornerRadius: Design.tileCorner, style: .continuous))
         .staggeredAppear(index)
+    }
+
+    /// Calories for the last 7 days against the target line.
+    private var weekChart: some View {
+        let days = pastDays
+        let onTarget = days.filter { $0.kcal >= calorieTarget * 0.95 }.count
+        let count = Double(max(1, days.count))
+        let avgKcal = Int(days.reduce(0.0) { $0 + $1.kcal } / count)
+        let avgProtein = Int(days.reduce(0.0) { $0 + $1.protein } / count)
+        return VStack(alignment: .leading, spacing: 12) {
+            CardHeader(title: "Calories", systemImage: "chart.bar.fill", tint: .green,
+                       trailing: "\(onTarget) of \(days.count) days on target")
+            Chart {
+                ForEach(days, id: \.day) { d in
+                    BarMark(x: .value("Day", d.day, unit: .day), y: .value("kcal", d.kcal), width: .ratio(0.55))
+                        .foregroundStyle(d.kcal >= calorieTarget * 0.95 ? Color.green : Color.orange)
+                        .cornerRadius(6)
+                }
+                RuleMark(y: .value("Target", calorieTarget))
+                    .lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 4]))
+                    .foregroundStyle(Color.secondary)
+            }
+            .chartXAxis {
+                AxisMarks(values: .stride(by: .day)) { _ in
+                    AxisValueLabel(format: .dateTime.weekday(.narrow))
+                }
+            }
+            .chartYAxis {
+                AxisMarks(position: .leading, values: .automatic(desiredCount: 3)) { _ in
+                    AxisGridLine().foregroundStyle(Color.secondary.opacity(0.2))
+                    AxisValueLabel()
+                }
+            }
+            .frame(height: 150)
+            Text("Average \(avgKcal) kcal · \(avgProtein) g protein a day")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+        .padding(.vertical, 8)
     }
 
     private var pastDays: [(day: Date, kcal: Double, protein: Double)] {
