@@ -41,7 +41,7 @@ struct SymbolBox: View {
     }
 }
 
-/// Icon and title for wide buttons. A hidden copy of the icon on the right keeps the title itself centered.
+/// Icon and title for wide buttons, centered together as one group.
 struct CenteredLabel: View {
     let title: String
     let systemImage: String
@@ -57,7 +57,6 @@ struct CenteredLabel: View {
             Text(title)
                 .lineLimit(1)
                 .minimumScaleFactor(0.85)
-            Image(systemName: systemImage).hidden()
         }
         .frame(maxWidth: .infinity, alignment: .center)
         .multilineTextAlignment(.center)
