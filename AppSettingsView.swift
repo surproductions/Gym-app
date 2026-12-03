@@ -5,6 +5,13 @@ import SwiftUI
 struct AppSettingsView: View {
     @State private var pickers = BackupPickers()
 
+    /// The CI build number, to tell test builds apart ("dev" when built locally).
+    static var buildStamp: String? {
+        guard let s = Bundle.main.object(forInfoDictionaryKey: "GymLogBuildStamp") as? String, !s.isEmpty,
+              !s.hasPrefix("$(") else { return nil }
+        return s
+    }
+
     var body: some View {
         Form {
             UnitsSection()
@@ -16,7 +23,7 @@ struct AppSettingsView: View {
             BackupSection(pickers: pickers)
             Section {
             } footer: {
-                Text("Gym Log \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "") (\(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? ""))")
+                Text("Gym Log \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "") (\(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? ""))" + (Self.buildStamp.map { " · build \($0)" } ?? ""))
                     .frame(maxWidth: .infinity)
                     .multilineTextAlignment(.center)
             }

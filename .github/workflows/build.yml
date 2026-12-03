@@ -32,6 +32,7 @@ jobs:
             -destination 'generic/platform=iOS' \
             -derivedDataPath build \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            GYMLOG_BUILD_STAMP="${{ github.run_number }}" \
             build
 
       - name: Ad-hoc sign with entitlements

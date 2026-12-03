@@ -43,6 +43,8 @@ targets:
       properties:
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        # Which CI build this is (shown at the bottom of Settings), so test builds can be told apart.
+        GymLogBuildStamp: $(GYMLOG_BUILD_STAMP)
         UIBackgroundModes:
           - fetch
         BGTaskSchedulerPermittedIdentifiers:
@@ -71,6 +73,7 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.surproductions.gymlog
+        GYMLOG_BUILD_STAMP: dev
         PRODUCT_NAME: GymLog
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_CFBundleDisplayName: Gym Log
