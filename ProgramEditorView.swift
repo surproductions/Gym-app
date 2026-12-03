@@ -57,6 +57,9 @@ struct ProgramEditorView: View {
 struct DayEditorView: View {
     @Binding var day: WorkoutDay
     @State private var newName = ""
+    /// The names when the screen opened: a name left blank goes back to these.
+    @State private var savedTitle = ""
+    @State private var savedShort = ""
 
     var body: some View {
         Form {
@@ -94,6 +97,17 @@ struct DayEditorView: View {
             }
         }
         .navigationTitle(day.title.isEmpty ? "Day" : day.title)
+        .onAppear {
+            savedTitle = day.title
+            savedShort = day.short
+        }
+        .onDisappear {
+            // Never leave a day without a name.
+            if day.title.trimmingCharacters(in: .whitespaces).isEmpty { day.title = savedTitle }
+            if day.short.trimmingCharacters(in: .whitespaces).isEmpty {
+                day.short = savedShort.isEmpty ? String(day.title.prefix(8)) : savedShort
+            }
+        }
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { EditButton() }
     }
@@ -114,6 +128,9 @@ struct DayEditorView: View {
 
 struct ExerciseEditorView: View {
     @Binding var exercise: Exercise
+    /// The name and reps when the screen opened: blanks go back to these.
+    @State private var savedName = ""
+    @State private var savedReps = ""
 
     var body: some View {
         Form {
@@ -162,6 +179,14 @@ struct ExerciseEditorView: View {
             }
         }
         .navigationTitle(exercise.name.isEmpty ? "Exercise" : exercise.name)
+        .onAppear {
+            savedName = exercise.name
+            savedReps = exercise.reps
+        }
+        .onDisappear {
+            if exercise.name.trimmingCharacters(in: .whitespaces).isEmpty { exercise.name = savedName }
+            if exercise.reps.trimmingCharacters(in: .whitespaces).isEmpty { exercise.reps = savedReps }
+        }
         .navigationBarTitleDisplayMode(.inline)
     }
 }

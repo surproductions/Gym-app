@@ -279,29 +279,52 @@ struct WorkoutView: View {
     }
 
     /// Day chips. The quick toggles under the hero card use the same chip size.
+    /// Up to five days share the row; six or more scroll sideways with full-size buttons, so nothing gets squeezed.
     private var dayPicker: some View {
-        HStack(spacing: 8) {
-            ForEach(Array(Program.days.enumerated()), id: \.element.id) { index, d in
-                let selected = d.id == day.id
-                Button {
-                    withAnimation(Design.spring) {
-                        selectedDayID = d.id
-                        dayPickedOn = Self.todayKey
+        let days = Program.days
+        let scrolls = days.count > 5
+        return Group {
+            if scrolls {
+                ScrollViewReader { proxy in
+                    ScrollView(.horizontal) {
+                        HStack(spacing: 8) {
+                            ForEach(Array(days.enumerated()), id: \.element.id) { index, d in
+                                dayChip(index, d).frame(width: 78).id(d.id)
+                            }
+                        }
+                        .padding(.horizontal, 2)
                     }
-                } label: {
-                    VStack(spacing: 2) {
-                        Text(d.short).font(.headline).lineLimit(1).minimumScaleFactor(0.7)
-                        Text("Day \(index + 1)").font(.caption2.weight(.medium)).opacity(0.8)
-                    }
-                    .padding(.horizontal, 4)
-                    .chipStyle(active: selected, tint: d.color)
+                    .scrollIndicators(.hidden)
+                    .onAppear { proxy.scrollTo(day.id, anchor: .center) }
+                    .onChange(of: day.id) { _, id in withAnimation(Design.spring) { proxy.scrollTo(id, anchor: .center) } }
                 }
-                .buttonStyle(PressableStyle())
-                .disabled(activeSession != nil && !selected)
-                .opacity(activeSession != nil && !selected ? 0.4 : 1)
+            } else {
+                HStack(spacing: 8) {
+                    ForEach(Array(days.enumerated()), id: \.element.id) { index, d in dayChip(index, d) }
+                }
             }
         }
         .sensoryFeedback(.selection, trigger: selectedDayID)
+    }
+
+    private func dayChip(_ index: Int, _ d: WorkoutDay) -> some View {
+        let selected = d.id == day.id
+        return Button {
+            withAnimation(Design.spring) {
+                selectedDayID = d.id
+                dayPickedOn = Self.todayKey
+            }
+        } label: {
+            VStack(spacing: 2) {
+                Text(d.short).font(.headline).lineLimit(1).minimumScaleFactor(0.7)
+                Text("Day \(index + 1)").font(.caption2.weight(.medium)).opacity(0.8)
+            }
+            .padding(.horizontal, 4)
+            .chipStyle(active: selected, tint: d.color)
+        }
+        .buttonStyle(PressableStyle())
+        .disabled(activeSession != nil && !selected)
+        .opacity(activeSession != nil && !selected ? 0.4 : 1)
     }
 
     @ViewBuilder

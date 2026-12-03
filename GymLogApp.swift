@@ -75,6 +75,10 @@ struct ContentView: View {
             .tint(Theme.named(themeID).accent)
             .fontDesign(Theme.named(themeID).font)
             .preferredColorScheme(Theme.named(themeID).scheme)
+            // Sheets that are already open (like Settings, where the theme is picked) don't follow
+            // preferredColorScheme going back to "system", so set the look on the windows themselves too.
+            .onAppear { AppAppearance.apply(Theme.named(themeID).scheme) }
+            .onChange(of: themeID) { _, id in AppAppearance.apply(Theme.named(id).scheme) }
         let started = themed
             .task {
                 #if DEBUG
@@ -409,6 +413,24 @@ struct PersonPicker: View {
                 }
             }
             .pickerStyle(.segmented)
+        }
+    }
+}
+
+/// Sets light, dark or the system look on every window of the app at once, open sheets included.
+enum AppAppearance {
+    @MainActor
+    static func apply(_ scheme: ColorScheme?) {
+        let style: UIUserInterfaceStyle = switch scheme {
+        case .light: .light
+        case .dark: .dark
+        default: .unspecified
+        }
+        for scene in UIApplication.shared.connectedScenes {
+            guard let windows = (scene as? UIWindowScene)?.windows else { continue }
+            for w in windows where w.overrideUserInterfaceStyle != style {
+                w.overrideUserInterfaceStyle = style
+            }
         }
     }
 }
