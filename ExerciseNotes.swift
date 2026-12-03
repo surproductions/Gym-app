@@ -70,18 +70,18 @@ enum Effort: Int, CaseIterable, Identifiable {
 
 /// A small chip on a logged set to rate how hard it was (or change the rating).
 struct EffortMenu: View {
-    @Bindable var set: SetEntry
+    @Bindable var entry: SetEntry
     var tint: Color = .accentColor
 
-    private var effort: Effort? { set.effort.flatMap(Effort.init(rawValue:)) }
+    private var effort: Effort? { entry.effort.flatMap(Effort.init(rawValue:)) }
 
     var body: some View {
         Menu {
             ForEach(Effort.allCases.reversed()) { e in
-                Button { set.effort = e.rawValue } label: { Label("\(e.label) · \(e.detail)", systemImage: e.symbol) }
+                Button { entry.effort = e.rawValue } label: { Label("\(e.label) · \(e.detail)", systemImage: e.symbol) }
             }
-            if set.effort != nil {
-                Button("Clear", role: .destructive) { set.effort = nil }
+            if entry.effort != nil {
+                Button("Clear", role: .destructive) { entry.effort = nil }
             }
         } label: {
             Text(effort?.label ?? "Rate")
@@ -107,16 +107,16 @@ extension Effort {
 
 /// "How hard was that?" right after a set: four quick buttons.
 struct EffortPicker: View {
-    @Bindable var set: SetEntry
+    @Bindable var entry: SetEntry
 
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text("How hard was set \(set.setIndex)?").font(.subheadline.weight(.semibold))
+            Text("How hard was set \(entry.setIndex)?").font(.subheadline.weight(.semibold))
             HStack(spacing: 8) {
                 ForEach(Effort.allCases.reversed()) { e in
-                    let on = set.effort == e.rawValue
+                    let on = entry.effort == e.rawValue
                     Button {
-                        set.effort = on ? nil : e.rawValue
+                        entry.effort = on ? nil : e.rawValue
                         UIImpactFeedbackGenerator(style: .light).impactOccurred()
                     } label: {
                         VStack(spacing: 2) {

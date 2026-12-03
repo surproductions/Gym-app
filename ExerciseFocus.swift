@@ -349,7 +349,7 @@ struct ExerciseFocusView: View {
             }
             .frame(maxWidth: 280)
             if let last = todaySets.last {
-                EffortPicker(set: last).card(padding: 14)
+                EffortPicker(entry: last).card(padding: 14)
             }
             HStack(spacing: 12) {
                 IconBadge(systemName: restKind == "done" ? "flag.checkered" : "arrow.right.circle.fill", tint: tint, size: 40)
@@ -429,7 +429,7 @@ struct ExerciseFocusView: View {
                                  : "\(formatWeight(s.weight)) \(Units.unit) × \(s.reps)")
                                 .font(.subheadline.monospacedDigit())
                             if isPR(s) { Image(systemName: "trophy.fill").foregroundStyle(.yellow).font(.caption) }
-                            if !exercise.isTimed { EffortMenu(set: s, tint: tint) }
+                            if !exercise.isTimed { EffortMenu(entry: s, tint: tint) }
                             Button { onDeleteSet(s) } label: {
                                 Image(systemName: "xmark.circle.fill").foregroundStyle(.tertiary)
                             }

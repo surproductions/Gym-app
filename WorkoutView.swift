@@ -1286,7 +1286,7 @@ struct ExerciseRow: View {
                                 .font(.subheadline.monospacedDigit())
                             if isTodaysPR(s) { Text("🏆").font(.caption) }
                             Spacer()
-                            EffortMenu(set: s, tint: tint)
+                            EffortMenu(entry: s, tint: tint)
                             Button {
                                 onDeleteSet(s)
                             } label: {
