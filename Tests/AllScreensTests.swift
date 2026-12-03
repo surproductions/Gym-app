@@ -23,8 +23,15 @@ final class AllScreensTests: XCTestCase {
     }
 
     override func tearDown() async throws {
-        windows.forEach { $0.isHidden = true }
+        // Take the screens down completely. A hidden window keeps its views alive, and they'd keep reacting to
+        // settings (like the active person) after this test's data is gone, crashing a later test.
+        windows.forEach {
+            $0.isHidden = true
+            $0.rootViewController?.dismiss(animated: false)
+            $0.rootViewController = nil
+        }
         windows = []
+        RunLoop.main.run(until: Date().addingTimeInterval(0.3))
     }
 
     // MARK: Helpers

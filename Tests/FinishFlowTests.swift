@@ -23,7 +23,11 @@ final class FinishFlowTests: XCTestCase {
         let start = Date()
         RunLoop.main.run(until: Date().addingTimeInterval(seconds))
         let took = Date().timeIntervalSince(start)
+        // Take the screen down completely so it can't react to later tests' changes.
         window.isHidden = true
+        host.dismiss(animated: false)
+        window.rootViewController = nil
+        RunLoop.main.run(until: Date().addingTimeInterval(0.2))
         return took
     }
 
