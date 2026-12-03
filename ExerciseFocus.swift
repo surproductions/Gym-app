@@ -46,7 +46,9 @@ struct ExerciseFocusView: View {
     @State private var weightText = ""
     @State private var reps = 8
     @State private var loggedPulse = 0
-    @FocusState private var weightFocused: Bool
+    /// The number being typed: weight, reps, or a hold's seconds.
+    enum Field: Hashable { case weight, reps, seconds }
+    @FocusState private var focus: Field?
 
     // Stopwatch (timed moves).
     @State private var startedAt: Date?
@@ -74,6 +76,7 @@ struct ExerciseFocusView: View {
             let restLeft = max(0, restEnd - ctx.date.timeIntervalSince1970)
             VStack(spacing: 0) {
                 topBar
+                ScrollViewReader { proxy in
                 ScrollView {
                     VStack(spacing: 18) {
                         if restLeft > 0 {
@@ -99,7 +102,19 @@ struct ExerciseFocusView: View {
                     .animation(Design.spring, value: restLeft > 0)
                     .animation(Design.spring, value: exerciseComplete)
                 }
-                .scrollDismissesKeyboard(.immediately)
+                .scrollDismissesKeyboard(.interactively)
+                // Keep the number being typed in full view above the keyboard.
+                .onChange(of: focus) { _, field in
+                    guard let field else { return }
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                        withAnimation(Design.spring) { proxy.scrollTo(field, anchor: .center) }
+                    }
+                }
+                }
+            }
+            // A bar above the keyboard: what you're typing, Next, and Done to put the keyboard away.
+            .safeAreaInset(edge: .bottom) {
+                if let focus { keyboardBar(focus) }
             }
         }
         .background {
@@ -113,7 +128,66 @@ struct ExerciseFocusView: View {
         .onAppear(perform: resetInputs)
         .onChange(of: exercise.id) { _, _ in resetInputs() }
         // The weight set on the Workout tab (or by the last set) shows here unless you're typing.
-        .onChange(of: current) { _, new in if !weightFocused { weightText = formatWeight(new) } }
+        .onChange(of: current) { _, new in if focus != .weight { weightText = formatWeight(new) } }
+        .onChange(of: focus) { old, _ in finishTyping(old) }
+    }
+
+    private func keyboardBar(_ field: Field) -> some View {
+        let next: Field? = switch field {
+        case .weight: exercise.isTimed ? (timedManual ? .seconds : nil) : .reps
+        case .reps, .seconds: nil
+        }
+        let title: String = switch field {
+        case .weight: "Weight (\(weightUnit))"
+        case .reps: "Reps"
+        case .seconds: "Seconds"
+        }
+        return HStack(spacing: 10) {
+            Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+            Spacer()
+            if let next {
+                Button("Next") { focus = next }
+                    .font(.subheadline.weight(.semibold))
+                    .padding(.horizontal, 14).frame(height: 36)
+                    .background(Design.tileFill, in: Capsule())
+            }
+            Button {
+                focus = nil
+            } label: {
+                Label("Done", systemImage: "keyboard.chevron.compact.down")
+                    .font(.subheadline.weight(.bold))
+                    .padding(.horizontal, 14).frame(height: 36)
+                    .background(tint.opacity(0.2), in: Capsule())
+                    .foregroundStyle(tint)
+            }
+            .accessibilityLabel("Done, hide keyboard")
+        }
+        .buttonStyle(PressableStyle(scale: 0.95))
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
+        .background(.bar)
+    }
+
+    /// A typed number, kept in range when you finish typing it.
+    private func finishTyping(_ field: Field?) {
+        switch field {
+        case .weight: if let lb = Units.parse(weightText) { onSetWeight(max(0, lb)) } else { weightText = formatWeight(current) }
+        case .reps: reps = min(100, max(1, reps))
+        case .seconds: manualSeconds = min(900, max(1, manualSeconds))
+        case nil: break
+        }
+    }
+
+    /// A whole-number field that edits `value` as you type.
+    private func numberField(_ value: Binding<Int>, _ field: Field, size: CGFloat) -> some View {
+        TextField("0", text: Binding(
+            get: { value.wrappedValue > 0 ? "\(value.wrappedValue)" : "" },
+            set: { text in value.wrappedValue = min(999, Int(text.filter(\.isNumber).prefix(3)) ?? 0) }))
+            .keyboardType(.numberPad)
+            .multilineTextAlignment(.center)
+            .font(.system(size: size, weight: .bold, design: .rounded).monospacedDigit())
+            .focused($focus, equals: field)
+            .accessibilityHint("Tap to type")
     }
 
     // MARK: Pieces
@@ -185,15 +259,14 @@ struct ExerciseFocusView: View {
                         .keyboardType(.decimalPad)
                         .multilineTextAlignment(.center)
                         .font(.system(size: 34, weight: .bold, design: .rounded).monospacedDigit())
-                        .focused($weightFocused)
+                        .focused($focus, equals: .weight)
                 }
+                .id(Field.weight)
                 MetricStepperCard(label: "Reps", minusLabel: "Fewer reps", plusLabel: "More reps",
                                   onMinus: { reps = max(1, reps - 1) }, onPlus: { reps = min(100, reps + 1) }) {
-                    Text("\(reps)")
-                        .font(.system(size: 34, weight: .bold, design: .rounded).monospacedDigit())
-                        .contentTransition(.numericText(value: Double(reps)))
-                        .animation(.snappy, value: reps)
+                    numberField($reps, .reps, size: 34)
                 }
+                .id(Field.reps)
             }
             toolsRow
             Button(action: logRepsSet) {
@@ -254,8 +327,9 @@ struct ExerciseFocusView: View {
                 .keyboardType(.decimalPad)
                 .multilineTextAlignment(.center)
                 .font(.system(size: 28, weight: .bold, design: .rounded).monospacedDigit())
-                .focused($weightFocused)
+                .focused($focus, equals: .weight)
         }
+        .id(Field.weight)
     }
 
     // Planks and other holds: a stopwatch that records the exact time, or type the time in.
@@ -276,14 +350,13 @@ struct ExerciseFocusView: View {
                     MetricStepperCard(label: "Seconds", minusLabel: "Shorter", plusLabel: "Longer",
                                       onMinus: { manualSeconds = max(1, manualSeconds - 5) },
                                       onPlus: { manualSeconds = min(900, manualSeconds + 5) }) {
-                        Text("\(manualSeconds)")
-                            .font(.system(size: 28, weight: .bold, design: .rounded).monospacedDigit())
-                            .contentTransition(.numericText(value: Double(manualSeconds)))
-                            .animation(.snappy, value: manualSeconds)
+                        numberField($manualSeconds, .seconds, size: 28)
                     }
+                    .id(Field.seconds)
                 }
                 Button {
                     commitWeight()
+                    manualSeconds = min(900, max(1, manualSeconds))
                     onLogSet(weightValue, manualSeconds)
                     loggedPulse += 1
                 } label: {
@@ -462,12 +535,13 @@ struct ExerciseFocusView: View {
     }
 
     private func commitWeight() {
-        weightFocused = false
+        focus = nil
         if let lb = Units.parse(weightText) { onSetWeight(max(0, lb)) }
     }
 
     private func logRepsSet() {
         commitWeight()
+        reps = min(100, max(1, reps))
         onLogSet(weightValue, reps)
         loggedPulse += 1
     }
