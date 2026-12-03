@@ -35,6 +35,10 @@ struct CalendarView: View {
     @AppStorage(HealthSettings.historyKey) private var showHealth = true
 
     private let cal = Calendar.current
+    /// A bright water blue that reads in light and dark mode.
+    static let waterDot = Color(UIColor { $0.userInterfaceStyle == .dark
+        ? UIColor(red: 0.35, green: 0.85, blue: 1.0, alpha: 1)
+        : UIColor(red: 0.10, green: 0.72, blue: 1.0, alpha: 1) })
 
     private var person: Person? {
         people.first { $0.id.uuidString == activePersonID } ?? people.first
@@ -250,7 +254,12 @@ struct CalendarView: View {
                 )
                 .overlay(alignment: .topTrailing) {
                     if drank {
-                        Circle().fill(Color.cyan).frame(width: 7, height: 7).padding(4)
+                        // Tucked in from the corner so it sits inside the day's rounded square, with a thin ring so
+                        // it stays crisp on green and in light mode.
+                        Circle().fill(Self.waterDot)
+                            .frame(width: 8, height: 8)
+                            .overlay(Circle().strokeBorder(.white.opacity(0.85), lineWidth: 1))
+                            .padding(.top, 7).padding(.trailing, 8)
                             .accessibilityLabel("Water goal hit")
                     }
                 }
@@ -267,7 +276,7 @@ struct CalendarView: View {
             if healthApplies { legendItem(.blue, "Other") }
             legendItem(.red.opacity(0.4), "Missed")
             HStack(spacing: 6) {
-                Circle().fill(Color.cyan).frame(width: 9, height: 9)
+                Circle().fill(Self.waterDot).frame(width: 9, height: 9)
                 Text("Water goal")
             }
         }
