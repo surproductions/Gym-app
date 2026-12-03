@@ -135,7 +135,7 @@ enum ExerciseMoves {
     static let pullThrough: Move = {
         let top = P(60, 54, 0, arm: ik(60, 58, 0, 12), leg: feet, gear: .handle)
         let s = shoulder(52, 57, 70)
-        let bottom = P(52, 57, 70, arm: ik(s.x - 18, 84, 0, 12), leg: ik(64, G, 10, 0), gear: .handle)
+        let bottom = P(52, 57, 70, arm: ik(s.x - 8, s.y + 25, 0, 12), leg: ik(64, G, 10, 0), gear: .handle)
         return Move(frames: [top, bottom], props: [], cable: CGPoint(x: 6, y: 88), seconds: 2.8)
     }()
 
@@ -192,8 +192,8 @@ enum ExerciseMoves {
 
     static let legPress: Move = {
         let bent = P(40, 72, -60, arm: fk(30, 40), leg: ik(62, 52, 6, -14))
-        let straight = P(40, 72, -60, arm: fk(30, 40), leg: ik(76, 42, 6, -14))
-        return Move(frames: [bent, straight], props: [.incline(CGPoint(x: 18, y: 58), CGPoint(x: 46, y: 76)), .pad(CGPoint(x: 70, y: 34), CGPoint(x: 86, y: 54))], seconds: 2.6)
+        let straight = P(40, 72, -60, arm: fk(30, 40), leg: ik(70, 46, 6, -14))
+        return Move(frames: [bent, straight], props: [.incline(CGPoint(x: 18, y: 58), CGPoint(x: 46, y: 76)), .pad(CGPoint(x: 64, y: 39), CGPoint(x: 76, y: 53))], seconds: 2.6)
     }()
 
     static func legCurl(seated: Bool) -> Move {
@@ -271,36 +271,55 @@ enum ExerciseMoves {
 
     // MARK: Push-ups, planks, dips
 
+    /// Body length from the feet to the shoulders when the body is one straight line.
+    static let bodyLine: CGFloat = 26 + 39
+
+    /// Where the shoulders are for a straight body pivoting on the feet, at a given shoulder height.
+    static func straightBodyShoulder(feet f: CGPoint, y sy: CGFloat) -> CGPoint {
+        let dy = f.y - sy
+        return CGPoint(x: f.x + sqrt(max(0, bodyLine * bodyLine - dy * dy)), y: sy)
+    }
+
+    /// A straight leg from the hip toward the feet (planks and push-ups never bend the knees).
+    static func straightLeg(hip: CGPoint, to f: CGPoint) -> LimbSpec {
+        let a = FigureRenderer.angle(f.x - hip.x, f.y - hip.y)
+        return fk(a, a)
+    }
+
+    /// The body stays one straight line from the feet; the shoulders travel forward as you lower, the hands stay put.
     static func pushUp(hands: CGPoint = CGPoint(x: 80, y: 91), feet f: CGPoint = CGPoint(x: 22, y: 91),
                        top: CGFloat = 63, bottom: CGFloat = 80, hint: CGVector = CGVector(dx: -10, dy: 6),
                        props: [Prop] = []) -> Move {
         func frame(_ sy: CGFloat) -> Pose {
-            let (hx, hy, lean) = plank(shoulder: CGPoint(x: hands.x, y: sy), feet: f)
-            return P(hx, hy, lean, arm: .ik(hands, hint), leg: ik(f.x, f.y, 0, -4))
+            let (hx, hy, lean) = plank(shoulder: straightBodyShoulder(feet: f, y: sy), feet: f)
+            return P(hx, hy, lean, arm: .ik(hands, hint), leg: straightLeg(hip: CGPoint(x: hx, y: hy), to: f))
         }
         return Move(frames: [frame(top), frame(bottom)], props: props, seconds: 2.2)
     }
 
     static let pikePushUp: Move = {
         let hands = ik(76, 91, -8, 6)
-        let up = P(50, 46, 128, arm: hands, leg: ik(34, 91, 6, -4))
-        let down = P(52, 52, 142, arm: hands, leg: ik(34, 91, 6, -4))
+        let up = P(48, 54, 128, arm: hands, leg: ik(34, 91, 6, -4))
+        let down = P(50, 58, 142, arm: hands, leg: ik(34, 91, 6, -4))
         return Move(frames: [up, down], seconds: 2.4)
     }()
 
     static func plankHold(side: Bool = false, taps: Bool = false) -> Move {
         let f = CGPoint(x: 22, y: 91)
         if taps {
-            let (hx, hy, lean) = plank(shoulder: CGPoint(x: 80, y: 63), feet: f)
-            let base = P(hx, hy, lean, arm: ik(80, 91, -10, 6), leg: ik(f.x, f.y, 0, -4))
+            let (hx, hy, lean) = plank(shoulder: straightBodyShoulder(feet: f, y: 63), feet: f)
+            let base = P(hx, hy, lean, arm: ik(80, 91, -10, 6), leg: straightLeg(hip: CGPoint(x: hx, y: hy), to: f))
             var tap = base
             tap.na = ik(76, 66, -2, 10)
             var tap2 = base
             tap2.fa = ik(74, 65, -2, 10)
             return Move(frames: [base, tap, base, tap2], seconds: 2.4, cycle: true)
         }
-        let (hx, hy, lean) = plank(shoulder: CGPoint(x: 78, y: side ? 70 : 75), feet: f)
-        let a = P(hx, hy, lean, arm: ik(92, 90, 0, 16), farArm: side ? fk(170, 170) : nil, leg: ik(f.x, f.y, 0, -4))
+        // Forearm plank: elbows on the floor under the shoulders, body one straight line from the feet.
+        let s = straightBodyShoulder(feet: f, y: side ? 70 : 75)
+        let (hx, hy, lean) = plank(shoulder: s, feet: f)
+        let a = P(hx, hy, lean, arm: ik(s.x + 13, 89, 0, 16), farArm: side ? fk(170, 170) : nil,
+                  leg: straightLeg(hip: CGPoint(x: hx, y: hy), to: f))
         var b = a
         b.hip.y -= 1.2
         return Move(frames: [a, b], seconds: 3.2)
@@ -316,8 +335,8 @@ enum ExerciseMoves {
 
     static let benchDips: Move = {
         let hands = ik(44, 62, -10, 2)
-        let up = P(50, 62, -8, arm: hands, leg: ik(92, G, 0, -6))
-        let down = P(51, 76, -8, arm: hands, leg: ik(92, G, 0, -6))
+        let up = P(50, 62, -8, arm: hands, leg: ik(72, G, 8, -6))
+        let down = P(51, 76, -8, arm: hands, leg: ik(72, G, 8, -6))
         return Move(frames: [up, down], props: [.bench(20, 44, 62)], seconds: 2.4)
     }()
 
@@ -352,9 +371,10 @@ enum ExerciseMoves {
 
     static let invertedRow: Move = {
         let edge = CGPoint(x: 76, y: 52)
+        let heels = CGPoint(x: 14, y: 91)
         func frame(_ sy: CGFloat) -> Pose {
-            let (hx, hy, lean) = plank(shoulder: CGPoint(x: 72, y: sy), feet: CGPoint(x: 14, y: 91))
-            return P(hx, hy, lean, arm: .ik(edge, CGVector(dx: -6, dy: 8)), leg: ik(14, 91, 0, -4))
+            let (hx, hy, lean) = plank(shoulder: straightBodyShoulder(feet: heels, y: sy), feet: heels)
+            return P(hx, hy, lean, arm: .ik(edge, CGVector(dx: -6, dy: 8)), leg: straightLeg(hip: CGPoint(x: hx, y: hy), to: heels))
         }
         return Move(frames: [frame(78), frame(62)], props: [.bench(54, 100, 50)], seconds: 2.4)
     }()
@@ -380,9 +400,9 @@ enum ExerciseMoves {
 
     static let seatedRow: Move = {
         let legs = ik(88, 84, 2, -10)
-        let a = P(40, 76, 10, arm: ik(82, 62, -6, 8), leg: legs, gear: .handle)
-        let b = P(40, 76, -10, arm: ik(52, 60, -14, 6), leg: legs, gear: .handle)
-        return Move(frames: [a, b], props: [.bench(20, 52, 78), .pad(CGPoint(x: 94, y: 72), CGPoint(x: 94, y: 92))], cable: CGPoint(x: 112, y: 64), seconds: 2.4)
+        let a = P(52, 76, 10, arm: ik(82, 62, -6, 8), leg: legs, gear: .handle)
+        let b = P(52, 76, -10, arm: ik(64, 62, -14, 6), leg: legs, gear: .handle)
+        return Move(frames: [a, b], props: [.bench(34, 64, 78), .pad(CGPoint(x: 94, y: 72), CGPoint(x: 94, y: 92))], cable: CGPoint(x: 112, y: 64), seconds: 2.4)
     }()
 
     /// Seen from the front: arms reach forward, then pull apart to the "goalpost" finish, elbows high and wide
@@ -440,7 +460,8 @@ enum ExerciseMoves {
     static func overheadExtension(cable: Bool, oneArm: Bool = false) -> Move {
         let farA: LimbSpec? = oneArm ? fk(2, 4) : nil
         let a = stand(fk(170, -22), gear: cable ? .handle : .kettle, lean: cable ? 18 : 0)
-        let b = stand(fk(170, 175), gear: cable ? .handle : .kettle, lean: cable ? 18 : 0)
+        // −185 is straight up the long way round, so the forearm swings down behind the head (the natural way).
+        let b = stand(fk(170, -185), gear: cable ? .handle : .kettle, lean: cable ? 18 : 0)
         var fa = a, fb = b
         if let farA { fa.fa = farA; fb.fa = farA }
         return Move(frames: [fa, fb], cable: cable ? CGPoint(x: 10, y: 86) : nil, seconds: 2.4)
@@ -464,7 +485,8 @@ enum ExerciseMoves {
         let bar = CGPoint(x: 60, y: -8)
         let hands = LimbSpec.ik(bar, CGVector(dx: 8, dy: 4))
         let a = P(60, 46, -2, arm: hands, leg: fk(4, 2))
-        let b = P(60, 46, toes ? -18 : -6, arm: hands, leg: knees ? fk(100, 8) : (toes ? fk(150, 152) : fk(92, 92)))
+        // Hips swing forward under the bar so the hands stay on it.
+        let b = P(toes ? 68 : 60, toes ? 44 : 46, toes ? -18 : -6, arm: hands, leg: knees ? fk(100, 8) : (toes ? fk(150, 152) : fk(92, 92)))
         return Move(frames: [a, b], props: [.pullBar(bar)], seconds: 2.6)
     }
 
@@ -522,9 +544,10 @@ enum ExerciseMoves {
     }()
 
     static let abWheel: Move = {
-        let legs = ik(24, G, 0, 22)
-        let a = P(46, 66, 35, arm: ik(62, 85, 4, 8), leg: legs, gear: .wheel)
-        let b = P(54, 78, 78, arm: ik(98, 85, 4, 8), leg: legs, gear: .wheel)
+        // Kneeling: knees planted, hands on the wheel the whole way out and back.
+        let legs = ik(21, 90, 0, 10)
+        let a = P(40, 70, 58, arm: ik(63, 83, 4, 8), leg: legs, gear: .wheel)
+        let b = P(52, 74.6, 82, arm: ik(101.5, 85, 4, 8), leg: legs, gear: .wheel)
         return Move(frames: [a, b], seconds: 3)
     }()
 
@@ -564,7 +587,7 @@ enum ExerciseMoves {
         let a = P(55, 39, 180, arm: hands, leg: ik(wall ? 52 : 55, 1, -4, 0))
         var b = a
         if taps {
-            b.na = ik(54, 64, 6, 4)
+            b.na = ik(51, 71, 6, 4)
         } else {
             b.hip.x += wall ? 0 : 1.2
             b.hip.y -= 0.6
@@ -580,8 +603,9 @@ enum ExerciseMoves {
     }()
 
     static let kickUp: Move = {
-        let pike = P(66, 46, 156, arm: ik(76, 91, 6, 0), leg: ik(54, G, 4, -8), farLeg: ik(40, 60, 0, -8))
-        let up = P(74, 40, 180, arm: ik(76, 91, 6, 0), leg: ik(72, 2, -4, 0))
+        // Hands stay planted; from a pike with the feet on the floor, one leg kicks and the hips stack over the hands.
+        let pike = P(40, 56, 129, arm: ik(82, 91, 6, 0), leg: ik(23, 91, 4, -8), farLeg: ik(20, 60, 0, -8))
+        let up = P(80, 40, 180, arm: ik(82, 91, 6, 0), leg: ik(78, 2, -4, 0))
         return Move(frames: [pike, up], seconds: 2.6)
     }()
 
@@ -1366,7 +1390,8 @@ enum MoveCheck {
                 ("far knee", pose.fl, pose.hip, FigureRenderer.thigh, FigureRenderer.shin, .knee),
             ]
             for (name, spec, root, l1, l2, joint) in limbs {
-                if case .ik(let target, _) = spec, hypot(target.x - root.x, target.y - root.y) > (l1 + l2) * 1.1 {
+                // Only real key poses (a blend between two of them naturally cuts corners), and only a visible gap.
+                if label.hasPrefix("frame"), case .ik(let target, _) = spec, hypot(target.x - root.x, target.y - root.y) > l1 + l2 + 3 {
                     note("\(name.replacingOccurrences(of: joint == .elbow ? "elbow" : "knee", with: joint == .elbow ? "hand" : "foot")) can't reach its point in \(label)")
                 }
                 let (j, end) = FigureRenderer.solve(spec, root: root, l1: l1, l2: l2, joint: joint)

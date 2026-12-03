@@ -349,6 +349,10 @@ final class BackupCompatibilityTests: XCTestCase {
     func testFriendsKeyRestoresOnANewPhone() throws {
         let person = UUID(uuidString: Self.personID)!
         let account = "friends-secret-\(person.uuidString)"
+        // Unsigned test builds can't use the Keychain; the file part is still checked below.
+        Keychain.set("probe", for: "keychain-probe")
+        let keychainWorks = Keychain.get("keychain-probe") == "probe"
+        Keychain.set(nil, for: "keychain-probe")
         let before = Keychain.get(account)
         Keychain.set(nil, for: account)
         defer { Keychain.set(before, for: account) }
@@ -358,6 +362,7 @@ final class BackupCompatibilityTests: XCTestCase {
         file.friends = [.init(personID: person, secret: "test-secret-123", me: nil)]
         let reread = try Backup.read(try Backup.encoder.encode(file))
         XCTAssertEqual(reread.friends?.first?.secret, "test-secret-123")
+        guard keychainWorks else { throw XCTSkip("Keychain isn't available in this test build") }
 
         _ = try Backup.restore(reread, into: try emptyStore())
         XCTAssertEqual(Keychain.get(account), "test-secret-123")
