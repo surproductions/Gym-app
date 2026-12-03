@@ -202,9 +202,10 @@ enum ExerciseMoves {
             let b = P(50, 66, -4, arm: fk(30, 60), leg: fk(90, -5))
             return Move(frames: [a, b], props: [.bench(36, 66, 68), .pad(CGPoint(x: 40, y: 30), CGPoint(x: 40, y: 66))], seconds: 2.4)
         }
-        let a = P(62, 66, -90, arm: ik(28, 72, 0, 6), leg: fk(90, 90))
-        let b = P(62, 66, -90, arm: ik(28, 72, 0, 6), leg: fk(90, 185))
-        return Move(frames: [a, b], props: [.bench(20, 84, 70)], seconds: 2.4)
+        // Face down, head toward +x: the shin curls up toward the glutes.
+        let a = P(54, 66, 90, arm: ik(92, 76, 4, 10), leg: fk(-90, -90))
+        let b = P(54, 66, 90, arm: ik(92, 76, 4, 10), leg: fk(-90, -178))
+        return Move(frames: [a, b], props: [.bench(28, 100, 70)], seconds: 2.4)
     }
 
     static let legExtension: Move = {
@@ -323,20 +324,23 @@ enum ExerciseMoves {
     // MARK: Pulls
 
     static func pullUp(slow: Bool = false, scap: Bool = false, hangOnly: Bool = false) -> Move {
-        let bar = CGPoint(x: 60, y: -8)
-        let hands = LimbSpec.ik(bar, CGVector(dx: 8, dy: 4))
-        let hang = P(60, 46, -2, arm: hands, leg: ik(59, 84, -6, 0))
+        // Hands stay locked on the bar. From a straight-arm hang the body rises until the chest meets the bar and the
+        // head is above it, elbows driving down in front of the ribs. Knees bend a little with the feet behind.
+        let bar = CGPoint(x: 60, y: 1)
+        let hands = LimbSpec.ik(bar, CGVector(dx: 3, dy: 12))
+        let hang = P(60, 55, -2, arm: hands, leg: ik(52, 85, 8, 0))
         if hangOnly {
             var b = hang
             b.hip.y -= 1
             return Move(frames: [hang, b], props: [.pullBar(bar)], seconds: 3.2)
         }
         if scap {
-            let up = P(60, 42, -4, arm: hands, leg: ik(59, 80, -6, 0))
+            let up = P(60, 51, -4, arm: hands, leg: ik(52, 81, 8, 0))
             return Move(frames: [hang, up], props: [.pullBar(bar)], seconds: 2)
         }
-        let top = P(61, 30, -6, arm: hands, leg: ik(57, 66, -8, 0))
-        return Move(frames: [hang, top], props: [.pullBar(bar)], seconds: slow ? 4 : 2.6, slowDown: slow)
+        let mid = P(58.8, 41.9, -4, arm: hands, leg: ik(52, 75, 8, 0))
+        let top = P(57.7, 28.4, -6, arm: hands, leg: ik(51, 63, 8, 0))
+        return Move(frames: [hang, mid, top], props: [.pullBar(bar)], seconds: slow ? 4 : 2.6, slowDown: slow)
     }
 
     static func latPulldown(oneArm: Bool = false) -> Move {
@@ -381,10 +385,11 @@ enum ExerciseMoves {
         return Move(frames: [a, b], props: [.bench(20, 52, 78), .pad(CGPoint(x: 94, y: 72), CGPoint(x: 94, y: 92))], cable: CGPoint(x: 112, y: 64), seconds: 2.4)
     }()
 
+    /// Seen from the front: arms reach forward, then pull apart to the "goalpost" finish, elbows high and wide
+    /// at shoulder height with the hands by the ears (a side view can't show the elbows flaring out).
     static let facePull: Move = {
-        let a = stand(ik(86, 26, 0, 8), gear: .handle, lean: -4)
-        let b = stand(ik(66, 20, -6, -8), gear: .handle, lean: -4)
-        return Move(frames: [a, b], cable: CGPoint(x: 112, y: 20), seconds: 2.4)
+        Move(front: [FrontPose(abduct: 60, elbow: 22, gear: .handle), FrontPose(abduct: 88, elbow: 96, gear: .handle)],
+             seconds: 2.4)
     }()
 
     static let rearDelt: Move = {
@@ -434,7 +439,7 @@ enum ExerciseMoves {
 
     static func overheadExtension(cable: Bool, oneArm: Bool = false) -> Move {
         let farA: LimbSpec? = oneArm ? fk(2, 4) : nil
-        let a = stand(fk(170, -10), gear: cable ? .handle : .kettle, lean: cable ? 18 : 0)
+        let a = stand(fk(170, -22), gear: cable ? .handle : .kettle, lean: cable ? 18 : 0)
         let b = stand(fk(170, 175), gear: cable ? .handle : .kettle, lean: cable ? 18 : 0)
         var fa = a, fb = b
         if let farA { fa.fa = farA; fb.fa = farA }
@@ -503,15 +508,16 @@ enum ExerciseMoves {
 
     static let crunch: Move = {
         let legs = ik(84, 92, 0, -14)
-        let a = P(62, 88, -90, arm: fk(250, 140), leg: legs)
-        let b = P(62, 88, -52, arm: fk(250, 140), leg: legs)
+        // Hands behind the head: elbows up and out, forearms folding back to the head.
+        let a = P(62, 88, -90, arm: fk(250, 29), leg: legs)
+        let b = P(62, 88, -52, arm: fk(250, 29), leg: legs)
         return Move(frames: [a, b], seconds: 2.2)
     }()
 
     static let cableCrunch: Move = {
         let legs = ik(38, G, 0, 24)
         let a = P(60, 66, 14, arm: fk(170, 330), leg: legs, gear: .handle)
-        let b = P(60, 66, 78, arm: fk(115, 300), leg: legs, gear: .handle)
+        let b = P(60, 66, 78, arm: fk(115, 245), leg: legs, gear: .handle)
         return Move(frames: [a, b], cable: CGPoint(x: 80, y: -12), seconds: 2.4)
     }()
 
@@ -793,7 +799,36 @@ enum FigureRenderer {
 
     static func add(_ p: CGPoint, _ v: CGVector, _ s: CGFloat) -> CGPoint { CGPoint(x: p.x + v.dx * s, y: p.y + v.dy * s) }
 
-    static func solve(_ spec: LimbSpec, root: CGPoint, l1: CGFloat, l2: CGFloat) -> (CGPoint, CGPoint) {
+    /// Which joint a limb bends at, for natural movement.
+    enum Joint { case elbow, knee }
+
+    /// Angle of a vector in the figure's degrees (0 down, 90 forward, 180 up).
+    static func angle(_ dx: CGFloat, _ dy: CGFloat) -> Double { atan2(Double(dx), Double(dy)) * 180 / .pi }
+
+    /// Wraps an angle into −180…180.
+    static func wrap(_ a: Double) -> Double {
+        var x = a.truncatingRemainder(dividingBy: 360)
+        if x > 180 { x -= 360 }
+        if x <= -180 { x += 360 }
+        return x
+    }
+
+    /// How far the joint is bent: the lower segment's angle minus the upper one's. Elbows fold the forearm
+    /// forward and up (positive), knees fold the shin back (negative); neither bends the other way.
+    static func bendAngle(root: CGPoint, joint: CGPoint, end: CGPoint) -> Double {
+        wrap(angle(end.x - joint.x, end.y - joint.y) - angle(joint.x - root.x, joint.y - root.y))
+    }
+
+    /// The range a real elbow or knee can bend through (a few degrees of slack for straight limbs).
+    static func allowed(_ j: Joint) -> ClosedRange<Double> { j == .elbow ? -8...165 : -165...8 }
+
+    /// How far outside the natural range a bend is (0 = fine).
+    static func violation(_ bend: Double, _ j: Joint) -> Double {
+        let r = allowed(j)
+        return bend < r.lowerBound ? r.lowerBound - bend : (bend > r.upperBound ? bend - r.upperBound : 0)
+    }
+
+    static func solve(_ spec: LimbSpec, root: CGPoint, l1: CGFloat, l2: CGFloat, joint: Joint? = nil) -> (CGPoint, CGPoint) {
         switch spec {
         case .fk(let a, let b):
             let j = add(root, dir(a), l1)
@@ -811,8 +846,13 @@ enum FigureRenderer {
             let j1 = CGPoint(x: root.x + l1 * (ux * cos(a) + px * sin(a)), y: root.y + l1 * (uy * cos(a) + py * sin(a)))
             let j2 = CGPoint(x: root.x + l1 * (ux * cos(a) - px * sin(a)), y: root.y + l1 * (uy * cos(a) - py * sin(a)))
             let h = CGPoint(x: root.x + hint.dx, y: root.y + hint.dy)
-            let pick = hypot(j1.x - h.x, j1.y - h.y) <= hypot(j2.x - h.x, j2.y - h.y) ? j1 : j2
-            return (pick, end)
+            let byHint = hypot(j1.x - h.x, j1.y - h.y) <= hypot(j2.x - h.x, j2.y - h.y) ? j1 : j2
+            // Anatomy first: an elbow or knee only bends one way. The hint only decides for a nearly straight limb.
+            guard let joint else { return (byHint, end) }
+            let v1 = violation(bendAngle(root: root, joint: j1, end: end), joint)
+            let v2 = violation(bendAngle(root: root, joint: j2, end: end), joint)
+            if v1 == 0 && v2 == 0 { return (byHint, end) }
+            return (v1 <= v2 ? j1 : j2, end)
         }
     }
 
@@ -1034,10 +1074,10 @@ enum FigureRenderer {
         let depth = CGVector(dx: -1.4, dy: -0.9)
         let fShoulder = add(shoulder, depth, 1), fHip = add(hip, depth, 1)
 
-        let (fe, fh) = solve(pose.fa, root: fShoulder, l1: upperArm, l2: foreArm)
-        let (fk_, ff) = solve(pose.fl, root: fHip, l1: thigh, l2: shin)
-        let (ne, nh) = solve(pose.na, root: shoulder, l1: upperArm, l2: foreArm)
-        let (nk, nf) = solve(pose.nl, root: hip, l1: thigh, l2: shin)
+        let (fe, fh) = solve(pose.fa, root: fShoulder, l1: upperArm, l2: foreArm, joint: .elbow)
+        let (fk_, ff) = solve(pose.fl, root: fHip, l1: thigh, l2: shin, joint: .knee)
+        let (ne, nh) = solve(pose.na, root: shoulder, l1: upperArm, l2: foreArm, joint: .elbow)
+        let (nk, nf) = solve(pose.nl, root: hip, l1: thigh, l2: shin, joint: .knee)
 
         // Cables and landmine behind the body
         if let anchor = m.cable {
@@ -1294,4 +1334,76 @@ struct ExerciseThumb: View {
 
 extension Exercise {
     var animation: Move { ExerciseMoves.move(for: self) }
+}
+
+// MARK: - Natural movement checks
+
+/// Checks a move for things a real body can't do: elbows or knees bending the wrong way or past their range,
+/// hands or feet asked to reach farther than the limb is long, and the body sinking through the floor.
+enum MoveCheck {
+    static func issues(_ m: Move) -> [String] {
+        guard m.frames.count >= 1 else { return [] }
+        var out: [String] = []
+        func note(_ s: String) { if !out.contains(s) { out.append(s) } }
+        var poses: [(String, Pose)] = []
+        for i in m.frames.indices {
+            poses.append(("frame \(i + 1)", m.frames[i]))
+            if i + 1 < m.frames.count {
+                for t in [0.25, 0.5, 0.75] {
+                    poses.append(("between frames \(i + 1) and \(i + 2)", FigureRenderer.lerp(m.frames[i], m.frames[i + 1], t)))
+                }
+            }
+        }
+        for (label, pose) in poses {
+            let r = pose.lean * .pi / 180
+            let up = CGVector(dx: sin(r), dy: -cos(r))
+            let shoulder = FigureRenderer.add(pose.hip, up, FigureRenderer.torso)
+            let head = FigureRenderer.add(shoulder, up, 10.5)
+            let limbs: [(String, LimbSpec, CGPoint, CGFloat, CGFloat, FigureRenderer.Joint)] = [
+                ("near elbow", pose.na, shoulder, FigureRenderer.upperArm, FigureRenderer.foreArm, .elbow),
+                ("far elbow", pose.fa, shoulder, FigureRenderer.upperArm, FigureRenderer.foreArm, .elbow),
+                ("near knee", pose.nl, pose.hip, FigureRenderer.thigh, FigureRenderer.shin, .knee),
+                ("far knee", pose.fl, pose.hip, FigureRenderer.thigh, FigureRenderer.shin, .knee),
+            ]
+            for (name, spec, root, l1, l2, joint) in limbs {
+                if case .ik(let target, _) = spec, hypot(target.x - root.x, target.y - root.y) > (l1 + l2) * 1.1 {
+                    note("\(name.replacingOccurrences(of: joint == .elbow ? "elbow" : "knee", with: joint == .elbow ? "hand" : "foot")) can't reach its point in \(label)")
+                }
+                let (j, end) = FigureRenderer.solve(spec, root: root, l1: l1, l2: l2, joint: joint)
+                let bend = FigureRenderer.bendAngle(root: root, joint: j, end: end)
+                if FigureRenderer.violation(bend, joint) > 3 {
+                    let way = joint == .knee ? (bend > 0 ? "bends backwards" : "folds too far")
+                                             : (bend < 0 ? "bends backwards" : "folds too far")
+                    note("\(name) \(way) (\(Int(bend.rounded()))°) in \(label)")
+                }
+                if end.y > 95 || j.y > 95 { note("\(joint == .elbow ? "hand" : "foot") goes through the floor in \(label)") }
+            }
+            if pose.hip.y > 95 || head.y > 95 { note("body goes through the floor in \(label)") }
+        }
+        return out
+    }
+}
+
+extension ExerciseMoves {
+    /// Bends any fixed-angle elbow or knee back into its natural range (an AI pose might fold one the wrong way).
+    /// Reach-for-a-point limbs are already solved the natural way when drawn.
+    static func repaired(_ m: Move) -> Move {
+        var m = m
+        func fix(_ l: LimbSpec, _ joint: FigureRenderer.Joint) -> LimbSpec {
+            guard case .fk(let a, let b) = l else { return l }
+            let bend = FigureRenderer.wrap(b - a)
+            let range = FigureRenderer.allowed(joint)
+            if range.contains(bend) { return l }
+            // Folded the wrong way: mirror it into the natural direction, within the joint's range.
+            let size = min(abs(bend), joint == .elbow ? range.upperBound : -range.lowerBound)
+            return .fk(a, joint == .elbow ? a + size : a - size)
+        }
+        m.frames = m.frames.map { p in
+            var p = p
+            p.na = fix(p.na, .elbow); p.fa = fix(p.fa, .elbow)
+            p.nl = fix(p.nl, .knee); p.fl = fix(p.fl, .knee)
+            return p
+        }
+        return m
+    }
 }

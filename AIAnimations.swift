@@ -62,6 +62,11 @@ struct MoveSpec: Codable, Hashable {
 
     /// The drawable move, or nil if the numbers don't make a usable animation.
     func move() -> Move? {
+        moveUnrepaired().map(ExerciseMoves.repaired)
+    }
+
+    /// The move exactly as written (used to check it before repairs).
+    func moveUnrepaired() -> Move? {
         var m = Move()
         m.seconds = Self.clamp(seconds ?? 2.6, 0.8, 6)
         m.cycle = cycle ?? false
@@ -288,13 +293,36 @@ final class AIMoves {
 // MARK: - Asking Claude
 
 enum AIAnimator {
+    /// Asks Claude for the move, checks it for unnatural joints, reach and floor problems, and if there are any,
+    /// asks once more with the problems listed. Keeps whichever answer has fewer problems.
     static func generate(for ex: Exercise) async throws -> MoveSpec {
-        let text = try await NutritionService.askClaude(content: [["type": "text", "text": prompt(for: ex)]], maxTokens: 3000)
+        let first = try await ask(prompt(for: ex))
+        let problems = check(first)
+        guard !problems.isEmpty else { return first }
+        let retry = prompt(for: ex) + """
+
+
+        Your last answer had these problems with natural human movement:
+        \(problems.prefix(8).map { "- " + $0 }.joined(separator: "\n"))
+        Fix every one of them and reply with ONLY the corrected JSON.
+        """
+        guard let second = try? await ask(retry) else { return first }
+        return check(second).count <= problems.count ? second : first
+    }
+
+    private static func ask(_ prompt: String) async throws -> MoveSpec {
+        let text = try await NutritionService.askClaude(content: [["type": "text", "text": prompt]], maxTokens: 3000)
         guard let start = text.firstIndex(of: "{"), let end = text.lastIndex(of: "}"),
               let data = String(text[start...end]).data(using: .utf8),
               let spec = try? JSONDecoder().decode(MoveSpec.self, from: data),
               spec.move() != nil else { throw AIAnimationError.unreadable }
         return spec
+    }
+
+    /// Problems in the move as Claude wrote it (before the app's automatic joint repair).
+    static func check(_ spec: MoveSpec) -> [String] {
+        guard let m = spec.moveUnrepaired() else { return ["the move couldn't be read"] }
+        return MoveCheck.issues(m)
     }
 
     static func prompt(for ex: Exercise) -> String {
@@ -321,6 +349,16 @@ enum AIAnimator {
         - "frames": 2 to 6 key poses. It plays first to last and back again for one rep; "seconds" is the time for one rep (1.5 to 4).
         - "cycle": true loops through the frames in order instead (walking, alternating sides). "slowDown": true for quick up, slow down.
         - Keep the body, hands and feet inside the canvas, standing or lying on the floor or on the props, and limbs within reach.
+
+        NATURAL HUMAN MOVEMENT (the app checks every frame and the motion between them):
+        - Knees only bend one way: the shin folds BACK under the thigh. With "angles", the lower angle must be equal to or SMALLER than the upper one (by 0 to 160). A standing leg is straight or slightly bent with the knee in front of the hip-ankle line.
+        - Elbows only bend one way: the forearm folds FORWARD and up toward the upper arm's front. With "angles", the lower angle must be equal to or LARGER than the upper one (by 0 to 160). Never bend an elbow backwards.
+        - Anything gripping something fixed stays fixed: hands on a pull-up or dip bar, the floor in push-ups and planks, a bench or a machine handle path. Use the SAME "reach" point for that hand in every frame and move the hip/torso instead.
+        - Feet stay planted on the floor (y 92) in standing moves: same foot point in every frame.
+        - Pull-ups and chin-ups: hang with straight arms, then pull until the chin clears the bar (head above the bar); elbows drive down in front of the torso; knees slightly bent with the feet behind.
+        - Rows and pulls: the elbow travels back past the torso, close to the body. Presses: the elbow stays under the hand.
+        - Moves where the elbows flare out to the sides (face pulls, rear-delt flyes standing upright, upright rows, external rotations) read best from the FRONT view.
+        - Joints move smoothly between frames; add a middle frame when a limb travels in an arc (like the bar path in a pull-up or a squat).
 
         MUSCLES: "muscles" lists the muscles it works, the main one first, using only these names: Chest, Back, Shoulders, Biceps, Triceps, Quads, Hamstrings, Glutes, Core, Forearms. The app highlights them on the figure.
 
