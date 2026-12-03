@@ -1,4 +1,5 @@
 import SwiftUI
+import SwiftData
 
 /// App-wide settings, reached from the profile picture: Claude (used by meal photos, the coach, check-ins, plan
 /// picks and animations), Apple Health, reminders, calendar, look and backups.
@@ -102,9 +103,36 @@ struct ClaudeKeySection: View {
 /// Training days and the program, as their own page.
 struct TrainingSettingsView: View {
     @AppStorage("trainingDays") private var trainingDaysRaw = "2,3,4,5,6"
+    @AppStorage(PlanLibrary.currentKey) private var planIDRaw = PlanLibrary.split5.id
+    @AppStorage("activePersonID") private var activePersonID = ""
+    @Query(sort: \Person.createdAt) private var people: [Person]
+    @Query(sort: \Session.startedAt) private var sessions: [Session]
+    @Query(sort: \BodyWeight.date) private var bodyWeights: [BodyWeight]
+    @State private var planSheet: PlanSheet?
+    @State private var program = ProgramStore.shared
+
+    private enum PlanSheet: String, Identifiable {
+        case browse, ask
+        var id: String { rawValue }
+    }
+
+    private var person: Person? { people.first { $0.id.uuidString == activePersonID } ?? people.first }
 
     var body: some View {
         Form {
+            Section {
+                planSummary
+                Button { planSheet = .browse } label: {
+                    Label("Switch plan", systemImage: "arrow.triangle.2.circlepath")
+                }
+                Button { planSheet = .ask } label: {
+                    Label("Ask AI to pick a plan", systemImage: "sparkles")
+                }
+            } header: {
+                Text("Training plan")
+            } footer: {
+                Text("Switching keeps your history, charts and PRs. You can switch back any time.")
+            }
             Section {
                 WeekdayPicker(raw: $trainingDaysRaw)
             } header: {
@@ -119,7 +147,12 @@ struct TrainingSettingsView: View {
                     Label("Edit program", systemImage: "list.bullet.rectangle")
                 }
             } footer: {
-                Text("Change days, exercises, sets, reps and rest times. To switch to a different plan, use Training plan on the Home tab.")
+                Text("Change days, exercises, sets, reps and rest times.")
+            }
+        }
+        .sheet(item: $planSheet) { mode in
+            if let p = person {
+                PlanPickerSheet(context: planContext(p), autoAsk: mode == .ask)
             }
         }
         .labelStyle(BadgeLabelStyle())
@@ -127,6 +160,44 @@ struct TrainingSettingsView: View {
         .navigationTitle("Training")
         .navigationBarTitleDisplayMode(.inline)
         .themedBackground()
+    }
+    /// The plan you're on and its days.
+    private var planSummary: some View {
+        let _ = (planIDRaw, program.days.count)
+        let plan = PlanLibrary.plan(PlanLibrary.currentID)
+        let colors = plan?.colors ?? [Color(hex: 0x8E8E93), Color(hex: 0x636366)]
+        return VStack(alignment: .leading, spacing: 10) {
+            HStack(spacing: 12) {
+                Image(systemName: plan?.symbol ?? "list.bullet.rectangle")
+                    .font(.system(size: 16, weight: .semibold))
+                    .foregroundStyle(.white)
+                    .frame(width: 40, height: 40)
+                    .background(LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing),
+                                in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(PlanLibrary.currentName).font(.headline)
+                    Text("\(Program.days.count) workouts · \(Goals.trainingDays.count) days a week")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            FlowLayout(spacing: 6) {
+                ForEach(Program.days) { d in
+                    Text(d.short)
+                        .font(.caption.weight(.semibold))
+                        .padding(.horizontal, 10).padding(.vertical, 5)
+                        .background(Design.tileFill, in: Capsule())
+                }
+            }
+        }
+        .padding(.vertical, 4)
+    }
+
+    private func planContext(_ p: Person) -> PlanContext {
+        let data = HomeData(person: p,
+                            sessions: sessions.filter { $0.personID == p.id },
+                            sets: [], foods: [], water: [],
+                            bodyWeights: bodyWeights.filter { $0.personID == p.id })
+        return PlanContext.from(person: p, data: data)
     }
 }
 

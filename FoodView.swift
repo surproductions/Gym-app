@@ -60,10 +60,6 @@ struct FoodView: View {
                     let myWater = allWater.filter { $0.personID == p.id }
                     let mySessions = sessions.filter { $0.personID == p.id }
                     Section {
-                        WeekScoreCard(person: p, water: myWater, foods: mine, sessions: mySessions,
-                                      bodyWeight: latestBodyWeight, calorieTarget: calorieTarget, proteinTarget: proteinTarget)
-                    }
-                    Section {
                         GoalsCard(person: p, water: myWater, foods: mine, sessions: mySessions, bodyWeight: latestBodyWeight,
                                   calorieTarget: calorieTarget, proteinTarget: proteinTarget)
                     }

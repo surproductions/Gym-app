@@ -14,13 +14,7 @@ struct HomeView: View {
     @AppStorage("activePersonID") private var activePersonID = ""
     @AppStorage("trainingDays") private var trainingDaysRaw = "2,3,4,5,6"
     @AppStorage(PlanLibrary.currentKey) private var planIDRaw = PlanLibrary.split5.id
-    @State private var planSheet: PlanSheetMode?
     @State private var store = ProgramStore.shared
-
-    enum PlanSheetMode: String, Identifiable {
-        case browse, ask
-        var id: String { rawValue }
-    }
 
     private let cal = Calendar.current
 
@@ -32,18 +26,13 @@ struct HomeView: View {
                 if DebugSwitch.on("dbgNoHome") {
                     Text("Home")
                 } else if let p = person {
-                    HomeContent(person: p, data: data(for: p), tab: $tab, planSheet: $planSheet)
+                    HomeContent(person: p, data: data(for: p), tab: $tab)
                         .id("\(p.id)-\(planIDRaw)-\(trainingDaysRaw)-\(store.days.count)")
                 }
             }
             .themedBackground()
             .navigationTitle("Home")
             .profileToolbar()
-            .sheet(item: $planSheet) { mode in
-                if let p = person {
-                    PlanPickerSheet(context: planContext(p), autoAsk: mode == .ask)
-                }
-            }
         }
     }
 
@@ -56,8 +45,12 @@ struct HomeView: View {
                  bodyWeights: bodyWeights.filter { $0.personID == p.id })
     }
 
-    private func planContext(_ p: Person) -> PlanContext {
-        let d = data(for: p)
+}
+
+extension PlanContext {
+    /// What Claude gets to pick a plan: recent workouts, missed days, weights. (Switch plan is in Settings → Training.)
+    static func from(person p: Person, data d: HomeData) -> PlanContext {
+        let cal = Calendar.current
         let start = cal.date(byAdding: .day, value: -28, to: .now) ?? .now
         let recent = d.finished.filter { $0.startedAt >= start }
         let avg = recent.isEmpty ? 0 : recent.reduce(0) { $0 + $1.duration } / Double(recent.count) / 60
@@ -203,7 +196,6 @@ private struct HomeContent: View {
     let person: Person
     let data: HomeData
     @Binding var tab: AppTab
-    @Binding var planSheet: HomeView.PlanSheetMode?
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
@@ -214,7 +206,6 @@ private struct HomeContent: View {
             // Friends right under Up next, so their progress and activity are the first thing after your own plan.
             FriendsHomeCard(person: person).id(person.id).staggeredAppear(3)
             WeekStrip(data: data) { tab = .calendar }.staggeredAppear(4)
-            HomeBento(data: data)
             HStack(spacing: 12) {
                 GradientTile(title: "Volume", value: "\(compactNumber(Units.show(data.volumeThisWeek))) \(Units.unit)", subtitle: "Lifted this week",
                              systemImage: "chart.bar.fill", colors: [Color(hex: 0x4F6BFF), Color(hex: 0x7B4DEB)],
@@ -223,8 +214,7 @@ private struct HomeContent: View {
                              systemImage: "trophy.fill", colors: [Color(hex: 0xFF8A4C), Color(hex: 0xE5487F)],
                              numeric: Double(data.prsThisMonth))
             }
-            .staggeredAppear(8)
-            PlanCard(data: data, planSheet: $planSheet)
+            .staggeredAppear(5)
             ProgressPreview(data: data) { tab = .progress }
         }
         .padding()
@@ -397,97 +387,12 @@ private struct WeekStrip: View {
     }
 }
 
-private struct HomeBento: View {
-    let data: HomeData
-
-    var body: some View {
-        let planned = Goals.trainingDays.count
-        let toGo = max(0, planned - data.workoutsThisWeek)
-        let waterLeft = max(0, data.waterGoal - data.waterToday)
-        let proteinLeft = max(0, data.proteinTarget - data.proteinToday)
-        LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
-            DashTile(value: "\(data.workoutsThisWeek)", label: "Workouts this week",
-                     systemImage: "figure.strengthtraining.traditional", tint: .green,
-                     note: toGo == 0 ? "Week complete" : "\(toGo) to go", noteColor: toGo == 0 ? .green : .orange)
-                .staggeredAppear(4)
-            DashTile(value: "\(data.streak)", label: "Day streak", systemImage: "flame.fill", tint: .orange,
-                     note: data.streak > 0 ? "Keep it going" : "Start one today", noteColor: .secondary)
-                .staggeredAppear(5)
-            DashTile(value: WaterShared.format(data.waterToday, ml: false), label: "Water today",
-                     systemImage: "drop.fill", tint: .cyan,
-                     note: waterLeft <= 0 ? "Goal hit" : "\(WaterShared.format(waterLeft, ml: false)) to go",
-                     noteColor: waterLeft <= 0 ? .green : .cyan)
-                .staggeredAppear(6)
-            DashTile(value: "\(Int(data.proteinToday)) g", label: "Protein today",
-                     systemImage: "bolt.heart.fill", tint: .red,
-                     note: proteinLeft <= 0 ? "Goal hit" : "\(Int(proteinLeft)) g to go",
-                     noteColor: proteinLeft <= 0 ? .green : .red)
-                .staggeredAppear(7)
-        }
-    }
-}
-
-/// Current plan, its days, and quick ways to switch or ask AI.
-private struct PlanCard: View {
-    let data: HomeData
-    @Binding var planSheet: HomeView.PlanSheetMode?
-
-    var body: some View {
-        let plan = PlanLibrary.plan(PlanLibrary.currentID)
-        let colors = plan?.colors ?? [Color(hex: 0x8E8E93), Color(hex: 0x636366)]
-        let next = data.live.map(\.dayID) ?? data.nextDay.id
-        VStack(alignment: .leading, spacing: 10) {
-            SectionTitle("Training plan")
-            VStack(alignment: .leading, spacing: 14) {
-                HStack(spacing: 12) {
-                    Image(systemName: plan?.symbol ?? "list.bullet.rectangle")
-                        .font(.system(size: 17, weight: .semibold))
-                        .foregroundStyle(.white)
-                        .frame(width: 44, height: 44)
-                        .background(LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing),
-                                    in: RoundedRectangle(cornerRadius: 13, style: .continuous))
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text(PlanLibrary.currentName).font(.headline)
-                        Text("\(Program.days.count) workouts · \(Goals.trainingDays.count) days a week")
-                            .font(.caption).foregroundStyle(.secondary)
-                    }
-                    Spacer()
-                }
-                FlowLayout(spacing: 6) {
-                    ForEach(Program.days) { d in
-                        let isNext = d.id == next
-                        Text(isNext ? "Next: \(d.short)" : d.short)
-                            .font(.caption.weight(.semibold))
-                            .padding(.horizontal, 10).padding(.vertical, 6)
-                            .background(isNext ? AnyShapeStyle(LinearGradient(colors: colors, startPoint: .leading, endPoint: .trailing))
-                                               : AnyShapeStyle(Design.tileFill), in: Capsule())
-                            .foregroundStyle(isNext ? Color.white : Color.primary)
-                    }
-                }
-                HStack(spacing: 10) {
-                    Button { planSheet = .browse } label: {
-                        CenteredLabel("Switch plan", systemImage: "arrow.triangle.2.circlepath")
-                    }
-                    .buttonStyle(SecondaryButtonStyle(height: 44))
-                    Button { planSheet = .ask } label: {
-                        CenteredLabel("Ask AI", systemImage: "sparkles")
-                    }
-                    .buttonStyle(PrimaryButtonStyle(tint: Color(hex: 0x6D5DF6), height: 44))
-                }
-            }
-            .card()
-        }
-        .staggeredAppear(9)
-    }
-}
-
-/// Body weight trend and your latest lifts, with a link to the Progress tab.
+/// Body weight trend, with a link to the Progress tab for everything else.
 private struct ProgressPreview: View {
     let data: HomeData
     let open: () -> Void
 
     var body: some View {
-        let lifts = data.recentLifts
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .firstTextBaseline) {
                 Text("Progress").font(.title3.bold())
@@ -497,24 +402,6 @@ private struct ProgressPreview: View {
             .padding(.horizontal, 4)
             VStack(alignment: .leading, spacing: 14) {
                 weightRow
-                if !lifts.isEmpty {
-                    Divider()
-                    ForEach(lifts) { l in
-                        HStack(spacing: 12) {
-                            IconBadge(systemName: "dumbbell.fill", tint: .blue, size: 34)
-                            Text(l.name).font(.subheadline.weight(.semibold)).lineLimit(1)
-                            Spacer(minLength: 6)
-                            Text("\(formatWeight(l.weight)) \(Units.unit)").font(.subheadline.bold().monospacedDigit())
-                            if l.change != 0 {
-                                DeltaChip(text: "\(formatWeight(abs(l.change)))", up: l.change > 0,
-                                          good: isImprovement(l.change, for: l.exercise))
-                            }
-                        }
-                    }
-                } else {
-                    Text("Log a workout to see your lifts climb here.")
-                        .font(.subheadline).foregroundStyle(.secondary)
-                }
             }
             .card()
         }
@@ -635,7 +522,7 @@ struct FriendsHomeCard: View {
                 if !incoming.isEmpty { requestsCard }
                 if accepted.isEmpty {
                     invite(title: "Add your first friend",
-                           detail: "Share your code or add theirs to see who trains most this week.",
+                           detail: "Add a friend's code to see who trains most this week. Yours is in Profile → Friends.",
                            button: "Add a friend", systemImage: "person.badge.plus") { code = ""; showAdd = true }
                 } else {
                     leaderboard
@@ -867,25 +754,10 @@ struct FriendsHomeCard: View {
         .card()
     }
 
-    // MARK: Code, add, privacy, invite
+    // MARK: Add, privacy, invite (your own code is in Profile → Friends)
 
     private var actionsCard: some View {
         VStack(alignment: .leading, spacing: 12) {
-            if let me = store.me {
-                HStack(spacing: 12) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("Your friend code").font(.caption).foregroundStyle(.secondary)
-                        Text(me.invite_code).font(.title3.bold().monospaced())
-                    }
-                    Spacer()
-                    ShareLink(item: "Add me on Gym Log! My friend code is \(me.invite_code)") {
-                        Label("Share", systemImage: "square.and.arrow.up")
-                            .font(.subheadline.weight(.semibold))
-                            .padding(.horizontal, 12).frame(height: 34)
-                            .background(Design.tileFill, in: Capsule())
-                    }
-                }
-            }
             ForEach(outgoing) { f in
                 Label("Waiting for \(f.name) to accept", systemImage: "hourglass")
                     .font(.caption).foregroundStyle(.secondary)
