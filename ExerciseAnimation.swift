@@ -320,10 +320,11 @@ enum ExerciseMoves {
             return Move(frames: [base, tap, base, tap2], seconds: 2.4, cycle: true)
         }
         // Forearm plank: elbows on the floor under the shoulders, body one straight line from the feet.
-        // Elbow on the floor right under the shoulder, forearm flat; for a side plank the top hand rests on the hip.
+        // Elbow on the floor right under the shoulder, forearm flat; for a side plank the top hand rests on the hip
+        // with the elbow bent up above the body, feet stacked.
         let s = straightBodyShoulder(feet: f, y: 75)
         let (hx, hy, lean) = plank(shoulder: s, feet: f)
-        let a = P(hx, hy, lean, arm: ik(s.x + 13, 89, 0, 16), farArm: side ? ik(hx, hy - 2, -4, 8) : nil,
+        let a = P(hx, hy, lean, arm: ik(s.x + 13, 89, 0, 16), farArm: side ? ik(hx + 5, hy - 4, 0, -12) : nil,
                   leg: straightLeg(hip: CGPoint(x: hx, y: hy), to: f))
         var b = a
         b.hip.y -= 1.2
