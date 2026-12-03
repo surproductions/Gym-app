@@ -29,6 +29,7 @@ struct ExerciseFocusView: View {
     let onSkipRest: () -> Void
     let onNext: () -> Void
     let onClose: () -> Void
+    var onFinishWorkout: (() -> Void)? = nil
 
     @AppStorage("restEnd") private var restEnd: Double = 0
     @AppStorage("restTotal") private var restTotal: Double = 90
@@ -286,8 +287,13 @@ struct ExerciseFocusView: View {
                 Button(action: onNext) { CenteredLabel("Next: \(nextName)", systemImage: "arrow.right") }
                     .buttonStyle(PrimaryButtonStyle(tint: tint, height: 56))
             } else {
-                Button(action: onClose) { CenteredLabel("All exercises done", systemImage: "flag.checkered") }
-                    .buttonStyle(PrimaryButtonStyle(tint: .green, height: 56))
+                Text("That's every exercise for today.").font(.subheadline).foregroundStyle(.secondary)
+                Button { (onFinishWorkout ?? onClose)() } label: {
+                    CenteredLabel("Complete workout", systemImage: "flag.checkered")
+                }
+                .buttonStyle(PrimaryButtonStyle(tint: .green, height: 58))
+                Button("Back to the list", action: onClose)
+                    .font(.subheadline.weight(.semibold))
             }
             Button {
                 // One more set than planned.

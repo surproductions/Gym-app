@@ -41,6 +41,13 @@ struct WorkoutView: View {
     @AppStorage("restFullScreen") private var restFullScreen = true
     @AppStorage("exerciseFullScreen") private var exerciseFullScreen = true
     @State private var focus: FocusTarget?
+    @State private var showAllDone = false
+
+    /// Every exercise of today's workout is ticked off.
+    private var allDoneNow: Bool {
+        guard let s = activeSession, !slots.isEmpty else { return false }
+        return slots.allSatisfy { s.completedIDs.contains($0.id) }
+    }
 
     private var person: Person? {
         people.first { $0.id.uuidString == activePersonID } ?? people.first
@@ -214,6 +221,11 @@ struct WorkoutView: View {
             .modifier(WorkoutMoments(showRest: $showRestSheet, summary: $summary, tint: day.color,
                                      onAddRest: { addRest(30) }, onSkipRest: { stopRest() }))
             .fullScreenCover(item: $focus) { t in focusScreen(t) }
+            .sheet(isPresented: $showAllDone) { allDoneSheet }
+            .onChange(of: allDoneNow) { _, done in
+                // The full-screen mode shows its own "Complete workout" button.
+                if done && focus == nil && summary == nil { showAllDone = true }
+            }
             .sheet(isPresented: $showCoach) {
                 CoachView()
             }
@@ -835,6 +847,22 @@ struct WorkoutView: View {
         }
     }
 
+    private var allDoneSheet: some View {
+        let s = activeSession
+        let setCount = slots.map(effective).reduce(0) { $0 + todaySets(for: $1).count }
+        return AllDoneSheet(title: day.title, started: s?.startedAt ?? .now, sets: setCount, exercises: slots.count,
+                            tint: day.color) { completeAfterSheet() }
+    }
+
+    /// Finishes once the sheet in front has slid away, so the Workout Complete screen can come up.
+    private func completeAfterSheet() {
+        showAllDone = false
+        focus = nil
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
+            if let s = activeSession { finish(s) }
+        }
+    }
+
     /// The full-screen mode for one exercise, wired to the same logging, rest and swap logic as the list.
     private func focusScreen(_ t: FocusTarget) -> AnyView {
         guard let slot = slots.first(where: { $0.id == t.slotID }) else {
@@ -859,7 +887,8 @@ struct WorkoutView: View {
             onNext: {
                 if let n = nextSlot { withAnimation(Design.spring) { focus = FocusTarget(slotID: n.id) } } else { focus = nil }
             },
-            onClose: { focus = nil })
+            onClose: { focus = nil },
+            onFinishWorkout: { completeAfterSheet() })
         return AnyView(view)
     }
 
@@ -926,7 +955,23 @@ struct WorkoutView: View {
         let worked = exercises.filter { !todaySets(for: $0).isEmpty }.count
         return WorkoutSummary(title: day.title, date: s.startedAt, duration: Date.now.timeIntervalSince(s.startedAt),
                               volume: volume, exercises: max(min(s.completedIDs.count, slots.count), worked),
-                              sets: setCount, records: records)
+                              sets: setCount, records: records, personID: s.personID,
+                              previousVolume: previousVolume(before: s))
+    }
+
+    /// Volume from the last time this same workout day was done.
+    private func previousVolume(before s: Session) -> Double? {
+        let cal = Calendar.current
+        guard let prev = sessions
+            .filter({ $0.personID == s.personID && $0.dayID == s.dayID && $0.isFinished && $0.startedAt < s.startedAt
+                      && !cal.isDate($0.startedAt, inSameDayAs: s.startedAt) })
+            .max(by: { $0.startedAt < $1.startedAt }) else { return nil }
+        let daySets = allSets.filter { $0.personID == s.personID && cal.isDate($0.date, inSameDayAs: prev.startedAt) }
+        let total = daySets.reduce(0.0) { sum, set in
+            guard let ex = Program.exercise(set.exerciseID), !ex.isTimed, !ex.isAssisted else { return sum }
+            return sum + set.weight * Double(set.reps)
+        }
+        return total > 0 ? total : nil
     }
 
     /// Ends a workout left open on an earlier day at its last logged set (or an hour after it started).

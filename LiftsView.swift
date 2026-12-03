@@ -152,7 +152,7 @@ struct BodyWeightProgress: View {
             if points.isEmpty {
                 HStack(spacing: 12) {
                     IconBadge(systemName: "scalemass.fill", tint: .pink, size: 40)
-                    Text("Log your body weight on the People tab to see your progress toward \(formatWeight(person.goalWeight ?? 160)) lb here.")
+                    Text("Log your body weight to see your progress toward \(formatWeight(person.goalWeight ?? 160)) lb here.")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                 }
@@ -163,6 +163,8 @@ struct BodyWeightProgress: View {
                     .frame(height: 200)
                     .padding(.vertical, 4)
             }
+            LogWeightButton(person: person)
+                .listRowSeparator(.hidden)
         } header: {
             Text("Body weight")
         } footer: {

@@ -528,9 +528,10 @@ private struct ProgressPreview: View {
                 .chartXAxis(.hidden)
                 .chartYAxis(.hidden)
                 .chartYScale(domain: weightDomain(Array(pts)))
-                .frame(width: 110, height: 44)
+                .frame(width: 96, height: 44)
                 .accessibilityHidden(true)
             }
+            LogWeightButton(person: data.person, compact: true)
         }
     }
 

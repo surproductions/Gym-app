@@ -1,4 +1,5 @@
 import SwiftUI
+import SwiftData
 import UIKit
 
 // Full-screen moments in a workout: the rest timer (a ring of ticks counting down, with what's up next) and the
@@ -135,6 +136,10 @@ struct WorkoutSummary: Identifiable {
     let exercises: Int
     let sets: Int
     let records: [WorkoutRecord]
+    /// Who did it, for the body weight step.
+    var personID: UUID? = nil
+    /// Volume the last time this same day was done, for "vs last time".
+    var previousVolume: Double? = nil
 
     var shareText: String {
         var lines = ["Workout complete: \(title) (\(date.formatted(date: .abbreviated, time: .omitted)))",
@@ -176,6 +181,16 @@ struct WorkoutCompleteSheet: View {
     @State private var shownTiles = 0
     @State private var recordShown = false
     @State private var stickerShown = false
+    @State private var weightShown = false
+    @State private var weightValue: Double = 0
+    @State private var weightSaved = false
+    @State private var weightSkipped = false
+    @Environment(\.modelContext) private var context
+    @Query(sort: \Person.createdAt) private var people: [Person]
+    @Query(sort: \BodyWeight.date) private var bodyWeights: [BodyWeight]
+
+    private var person: Person? { people.first { $0.id == summary.personID } }
+    private var myWeights: [BodyWeight] { bodyWeights.filter { $0.personID == summary.personID } }
 
     private let warm = [Color(hex: 0xFF9A3D), Color(hex: 0xE8432E)]
 
@@ -204,10 +219,21 @@ struct WorkoutCompleteSheet: View {
                     }
                 }
 
+                if let prev = summary.previousVolume, prev > 0, summary.volume > 0 {
+                    volumeCompare(prev)
+                        .opacity(counted ? 1 : 0)
+                }
+
                 if let record = summary.records.first {
                     recordCard(record)
                         .opacity(recordShown ? 1 : 0)
                         .offset(y: recordShown ? 0 : 24)
+                }
+
+                if person != nil {
+                    weightStep
+                        .opacity(weightShown ? 1 : 0)
+                        .offset(y: weightShown ? 0 : 24)
                 }
 
                 HStack(spacing: 10) {
@@ -234,12 +260,77 @@ struct WorkoutCompleteSheet: View {
         .environment(\.colorScheme, .dark)
         .presentationDetents([.large])
         .presentationCornerRadius(32)
-        .task { await play() }
+        .task {
+            // Already weighed in today: go straight to the progress card.
+            if let p = person, BodyWeightLog.loggedToday(bodyWeights, person: p) { weightSaved = true }
+            await play()
+        }
         .sensoryFeedback(.success, trigger: badge)
         .sensoryFeedback(.impact(weight: .heavy), trigger: stickerShown)
     }
 
     // MARK: Pieces
+
+    private func volumeCompare(_ prev: Double) -> some View {
+        let change = (summary.volume - prev) / prev
+        return HStack(spacing: 10) {
+            Image(systemName: change >= 0 ? "arrow.up.right.circle.fill" : "arrow.down.right.circle.fill")
+                .font(.title2)
+                .foregroundStyle(change >= 0 ? Color.green : Color.orange)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(change >= 0 ? "More volume than last time" : "Less volume than last time")
+                    .font(.subheadline.weight(.semibold))
+                Text("\(compactNumber(summary.volume)) lb vs \(compactNumber(prev)) lb last \(summary.title)")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 0)
+            Text("\(change >= 0 ? "+" : "−")\(Int((abs(change) * 100).rounded()))%")
+                .font(.headline.monospacedDigit())
+                .foregroundStyle(change >= 0 ? Color.green : Color.orange)
+        }
+        .padding(16)
+        .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+    }
+
+    /// After the stats: log today's weight, then see how it's moving.
+    @ViewBuilder
+    private var weightStep: some View {
+        if weightSaved {
+            WeightProgressCard(entries: myWeights, goal: person?.goalWeight, tint: Color(hex: 0xFF6A8A))
+                .padding(16)
+                .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                .transition(.opacity.combined(with: .scale(scale: 0.97)))
+        } else if !weightSkipped {
+            VStack(spacing: 14) {
+                HStack(spacing: 12) {
+                    IconBadge(systemName: "scalemass.fill", tint: Color(hex: 0xFF6A8A), size: 40)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Log today's weight").font(.headline)
+                        Text("Takes a second and keeps your progress on track.")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                    Spacer(minLength: 0)
+                }
+                WeightInput(value: $weightValue, tint: Color(hex: 0xFF6A8A))
+                HStack(spacing: 10) {
+                    Button("Skip") { withAnimation(Design.spring) { weightSkipped = true } }
+                        .buttonStyle(SecondaryButtonStyle(height: 48))
+                    Button {
+                        if let p = person { BodyWeightLog.save(weightValue, person: p, entries: bodyWeights, context: context) }
+                        withAnimation(Design.spring) { weightSaved = true }
+                    } label: {
+                        CenteredLabel("Save & see progress", systemImage: "chart.line.uptrend.xyaxis")
+                    }
+                    .buttonStyle(PrimaryButtonStyle(tint: Color(hex: 0xFF6A8A), height: 48))
+                }
+            }
+            .padding(16)
+            .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .onAppear {
+                if weightValue == 0 { weightValue = myWeights.last?.weight ?? person?.goalWeight ?? 150 }
+            }
+        }
+    }
 
     private var badgeView: some View {
         ZStack {
@@ -314,7 +405,7 @@ struct WorkoutCompleteSheet: View {
     @MainActor
     private func play() async {
         if reduceMotion {
-            badge = true; counted = true; shownTiles = 4; recordShown = true; stickerShown = true
+            badge = true; counted = true; shownTiles = 4; recordShown = true; stickerShown = true; weightShown = true
             return
         }
         try? await Task.sleep(nanoseconds: 150_000_000)
@@ -326,10 +417,13 @@ struct WorkoutCompleteSheet: View {
             try? await Task.sleep(nanoseconds: 220_000_000)
         }
         try? await Task.sleep(nanoseconds: 500_000_000)
-        guard !summary.records.isEmpty else { return }
-        withAnimation(.spring(response: 0.5, dampingFraction: 0.85)) { recordShown = true }
-        try? await Task.sleep(nanoseconds: 300_000_000)
-        withAnimation(.spring(response: 0.45, dampingFraction: 0.5)) { stickerShown = true }
+        if !summary.records.isEmpty {
+            withAnimation(.spring(response: 0.5, dampingFraction: 0.85)) { recordShown = true }
+            try? await Task.sleep(nanoseconds: 300_000_000)
+            withAnimation(.spring(response: 0.45, dampingFraction: 0.5)) { stickerShown = true }
+            try? await Task.sleep(nanoseconds: 500_000_000)
+        }
+        withAnimation(.spring(response: 0.5, dampingFraction: 0.85)) { weightShown = true }
     }
 }
 
@@ -407,5 +501,90 @@ struct RecordSticker: View {
                 .offset(x: -44, y: 28)
         }
         .accessibilityLabel("New record")
+    }
+}
+
+// MARK: - All exercises done
+
+/// Shown when the last exercise of the day is ticked off: a clean nudge to complete the workout.
+struct AllDoneSheet: View {
+    let title: String
+    let started: Date
+    let sets: Int
+    let exercises: Int
+    let tint: Color
+    let onComplete: () -> Void
+    @Environment(\.dismiss) private var dismiss
+    @State private var pop = false
+
+    var body: some View {
+        VStack(spacing: 22) {
+            Spacer(minLength: 10)
+            ZStack {
+                Circle().fill(Color.green.opacity(0.14)).frame(width: 170, height: 170)
+                Circle().strokeBorder(Color.green.opacity(0.35), lineWidth: 2).frame(width: 200, height: 200)
+                    .scaleEffect(pop ? 1 : 0.8)
+                    .opacity(pop ? 1 : 0)
+                Image(systemName: "checkmark")
+                    .font(.system(size: 70, weight: .heavy))
+                    .foregroundStyle(.green)
+                    .symbolEffect(.bounce, value: pop)
+            }
+            .scaleEffect(pop ? 1 : 0.4)
+            .opacity(pop ? 1 : 0)
+
+            VStack(spacing: 6) {
+                Text("All exercises done").font(.title.bold())
+                Text("\(title) · great work").font(.subheadline).foregroundStyle(.secondary)
+            }
+
+            HStack(spacing: 10) {
+                TimelineView(.periodic(from: .now, by: 1)) { ctx in
+                    stat(clock(ctx.date.timeIntervalSince(started)), "Time", "clock.fill", .blue)
+                }
+                stat("\(sets)", "Sets", "flame.fill", .orange)
+                stat("\(exercises)", "Exercises", "figure.strengthtraining.traditional", .green)
+            }
+
+            Spacer(minLength: 10)
+
+            VStack(spacing: 10) {
+                Button {
+                    dismiss()
+                    onComplete()
+                } label: {
+                    CenteredLabel("Complete workout", systemImage: "flag.checkered")
+                }
+                .buttonStyle(PrimaryButtonStyle(tint: .green, height: 58))
+                Button("Not yet, keep going") { dismiss() }
+                    .buttonStyle(SecondaryButtonStyle(height: 50))
+            }
+            Text("Completing saves today to your calendar, shows your summary and lets you log your weight.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+        }
+        .padding(24)
+        .background {
+            ZStack {
+                Design.canvas
+                RadialGradient(colors: [Color.green.opacity(0.25), .clear], center: .top, startRadius: 10, endRadius: 420)
+            }
+            .ignoresSafeArea()
+        }
+        .presentationDetents([.large])
+        .presentationCornerRadius(32)
+        .onAppear { withAnimation(.spring(response: 0.6, dampingFraction: 0.6).delay(0.1)) { pop = true } }
+        .sensoryFeedback(.success, trigger: pop)
+    }
+
+    private func stat(_ value: String, _ label: String, _ symbol: String, _ color: Color) -> some View {
+        VStack(spacing: 6) {
+            IconBadge(systemName: symbol, tint: color, size: 30)
+            Text(value).font(.headline.monospacedDigit()).lineLimit(1).minimumScaleFactor(0.7)
+            Text(label).font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity)
+        .card(padding: 14)
     }
 }
