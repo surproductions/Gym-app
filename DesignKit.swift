@@ -86,14 +86,43 @@ struct PrimaryButtonStyle: ButtonStyle {
             .foregroundStyle(.white)
             .frame(maxWidth: .infinity)
             .frame(minHeight: height)
-            .background {
-                RoundedRectangle(cornerRadius: 16, style: .continuous)
-                    .fill(tint.map { AnyShapeStyle($0) } ?? AnyShapeStyle(.tint))
-            }
+            .modifier(PrimaryFill(tint: tint))
             .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
             .scaleEffect(configuration.isPressed ? 0.97 : 1)
             .opacity(configuration.isPressed ? 0.9 : 1)
             .animation(.spring(response: 0.25, dampingFraction: 0.7), value: configuration.isPressed)
+    }
+}
+
+/// Tinted Liquid Glass on iOS 26; a solid rounded fill on older systems.
+struct PrimaryFill: ViewModifier {
+    var tint: Color?
+    @AppStorage(ThemeSettings.key) private var themeID = Theme.classic.id
+
+    private var glassTint: Color {
+        if let tint { return tint }
+        let accent = Theme.named(themeID).accent
+        return accent == .primary ? Color.blue : accent
+    }
+
+    func body(content: Content) -> some View {
+        #if compiler(>=6.2)
+        if #available(iOS 26.0, *) {
+            content.glassEffect(.regular.tint(glassTint).interactive(),
+                                in: .rect(cornerRadius: 16, style: .continuous))
+        } else {
+            solid(content)
+        }
+        #else
+        solid(content)
+        #endif
+    }
+
+    private func solid(_ content: Content) -> some View {
+        content.background {
+            RoundedRectangle(cornerRadius: 16, style: .continuous)
+                .fill(tint.map { AnyShapeStyle($0) } ?? AnyShapeStyle(.tint))
+        }
     }
 }
 
