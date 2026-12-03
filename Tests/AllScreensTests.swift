@@ -120,6 +120,11 @@ final class AllScreensTests: XCTestCase {
         show("Settings", NavigationStack { AppSettingsView() })
         show("Training settings", NavigationStack { TrainingSettingsView() })
         show("Friends page", NavigationStack { FriendsPage(person: person) })
+        if let data = try? Backup.data(context: container.mainContext) {
+            let url = FileManager.default.temporaryDirectory.appendingPathComponent("GymLog-Backup.json")
+            try? data.write(to: url)
+            show("Backup opened from Files", BackupImportSheet(url: url), asSheet: true, seconds: 2.5)
+        }
         show("Themes", NavigationStack { ThemePickerView() })
         show("App icons", NavigationStack { AppIconPickerView() })
     }

@@ -61,6 +61,8 @@ struct ContentView: View {
     @State private var drawnInKg = UserDefaults.standard.bool(forKey: Units.key)
     /// First-time setup, drawn over the app (decided before the first frame, so the tabs never flash first).
     @State private var showOnboarding = Onboarding.shouldShow
+    /// A backup opened from the Files app (Share → Gym Log).
+    @State private var incoming: IncomingBackup?
 
     // Split into a few steps: as one long chain this was too much for the compiler to type-check in time.
     var body: some View {
@@ -95,7 +97,21 @@ struct ContentView: View {
                     .zIndex(1)
                 }
             }
-        let started = themed
+        let opened = themed
+            .onOpenURL { url in
+                guard url.isFileURL else { return }
+                incoming = IncomingBackup(url: url)
+            }
+            .sheet(item: $incoming) { item in
+                BackupImportSheet(url: item.url) {
+                    // Restored during first-time setup: skip the rest of it.
+                    if showOnboarding {
+                        Onboarding.markDone()
+                        withAnimation { showOnboarding = false }
+                    }
+                }
+            }
+        let started = opened
             .task {
                 #if DEBUG
                 // UI tests start from an empty app.

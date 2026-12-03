@@ -3,6 +3,8 @@ import SwiftUI
 /// App-wide settings, reached from the profile picture: Claude (used by meal photos, the coach, check-ins, plan
 /// picks and animations), Apple Health, reminders, calendar, look and backups.
 struct AppSettingsView: View {
+    @State private var pickers = BackupPickers()
+
     var body: some View {
         Form {
             UnitsSection()
@@ -11,7 +13,7 @@ struct AppSettingsView: View {
             ReminderSection()
             CalendarSyncSection()
             ThemeSection()
-            BackupSection()
+            BackupSection(pickers: pickers)
             Section {
             } footer: {
                 Text("Gym Log \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "") (\(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? ""))")
@@ -19,6 +21,7 @@ struct AppSettingsView: View {
                     .multilineTextAlignment(.center)
             }
         }
+        .backupPickers(pickers)
         .labelStyle(BadgeLabelStyle())
         .cleanSections()
         .scrollDismissesKeyboard(.immediately)

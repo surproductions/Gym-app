@@ -11,10 +11,45 @@ struct ExportDocument: FileDocument {
     func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper { FileWrapper(regularFileWithContents: data) }
 }
 
-/// "Backup & restore" section on the People tab.
+/// The backup file pickers. They're attached to the whole Settings screen, not to the Backup section: inside a
+/// list, a picker can end up on a row that's gone by the time a file is picked, and then nothing happens.
+@Observable
+final class BackupPickers {
+    var importing = false
+    var exporting = false
+    var exportDoc = ExportDocument(data: Data())
+    var exportType: UTType = .json
+    var exportName = "GymLog-Backup"
+    @ObservationIgnored var onImport: ((Result<URL, Error>) -> Void)?
+    @ObservationIgnored var onExport: ((Result<URL, Error>) -> Void)?
+}
+
+extension View {
+    /// Attach outside any List or Form section.
+    func backupPickers(_ pickers: BackupPickers) -> some View { modifier(BackupPickersModifier(pickers: pickers)) }
+}
+
+private struct BackupPickersModifier: ViewModifier {
+    @Bindable var pickers: BackupPickers
+
+    func body(content: Content) -> some View {
+        content
+            // Folders and files both: SwiftUI can keep the first allowed types, so a folder-only picker would grey
+            // out the backup file later. What was picked decides what happens.
+            .fileImporter(isPresented: $pickers.importing, allowedContentTypes: Backup.pickerTypes) { result in
+                pickers.onImport?(result)
+            }
+            .fileExporter(isPresented: $pickers.exporting, document: pickers.exportDoc, contentType: pickers.exportType,
+                          defaultFilename: pickers.exportName) { result in
+                pickers.onExport?(result)
+            }
+    }
+}
+
+/// "Backup & restore" section in Settings.
 ///
 /// SwiftUI only reliably presents ONE .fileImporter and ONE .fileExporter per screen, so both pickers
-/// share a single importer (switched by `importMode`) and both exports share a single exporter.
+/// share a single importer and both exports share a single exporter, held by BackupPickers.
 struct BackupSection: View {
     private enum ImportMode { case folder, restore }
     private enum ExportKind { case backup, spreadsheet }
@@ -25,10 +60,8 @@ struct BackupSection: View {
     @Query private var bodies: [BodyWeight]
 
     @State private var importMode: ImportMode = .folder
-    @State private var showImporter = false
-    @State private var exportKind: ExportKind = .backup
-    @State private var showExporter = false
-    @State private var exportDoc = ExportDocument(data: Data())
+    /// The screen's file pickers (see BackupPickers).
+    let pickers: BackupPickers
     @State private var pending: BackupFile?
     @State private var message: String?
     @State private var refresh = 0   // bumps the status text after a backup
@@ -124,26 +157,6 @@ struct BackupSection: View {
         } footer: {
             Text("Pick a folder in iCloud Drive for auto-backup. It saves every time you log something and stays safe even if the app gets deleted. After reinstalling, pick the same folder (go into it and tap Open, or tap the backup file in it) and the app offers to bring everything back. Backups include your friends key, so restoring on a new phone keeps your friends; keep backup files private.")
         }
-        .fileImporter(isPresented: $showImporter,
-                      allowedContentTypes: Backup.pickerTypes) { result in
-            // One picker for both: SwiftUI can keep the first allowed types, so a folder-only picker would grey
-            // out the backup file the next time. What was picked decides what happens.
-            if case .success(let url) = result {
-                if Backup.isFolder(url) { handleFolder(result) } else { handleRestoreFile(result) }
-            } else {
-                switch importMode {
-                case .folder: handleFolder(result)
-                case .restore: handleRestoreFile(result)
-                }
-            }
-        }
-        .fileExporter(isPresented: $showExporter, document: exportDoc,
-                      contentType: exportKind == .backup ? .json : .commaSeparatedText,
-                      defaultFilename: exportKind == .backup ? "GymLog-Backup-\(Self.stamp)" : "GymLog-\(Self.stamp)") { result in
-            if case .success = result {
-                message = exportKind == .backup ? "Backup file saved." : "Spreadsheet saved."
-            }
-        }
         .sensoryFeedback(.success, trigger: restoredCount)
         .animation(.default, value: pending == nil)
         .animation(.default, value: message)
@@ -214,18 +227,33 @@ struct BackupSection: View {
         message = nil
         pending = nil
         importMode = mode
-        // Let SwiftUI apply the new content type before the picker opens.
-        DispatchQueue.main.async { showImporter = true }
+        pickers.onImport = { result in
+            if case .success(let url) = result {
+                if Backup.isFolder(url) { handleFolder(result) } else { handleRestoreFile(result) }
+            } else {
+                switch mode {
+                case .folder: handleFolder(result)
+                case .restore: handleRestoreFile(result)
+                }
+            }
+        }
+        pickers.importing = true
     }
 
     private func export(_ kind: ExportKind) {
         do {
             switch kind {
-            case .backup: exportDoc = ExportDocument(data: try Backup.data(context: context))
-            case .spreadsheet: exportDoc = ExportDocument(data: Data(try Backup.csv(context: context).utf8))
+            case .backup: pickers.exportDoc = ExportDocument(data: try Backup.data(context: context))
+            case .spreadsheet: pickers.exportDoc = ExportDocument(data: Data(try Backup.csv(context: context).utf8))
             }
-            exportKind = kind
-            DispatchQueue.main.async { showExporter = true }
+            pickers.exportType = kind == .backup ? .json : .commaSeparatedText
+            pickers.exportName = kind == .backup ? "GymLog-Backup-\(Self.stamp)" : "GymLog-\(Self.stamp)"
+            pickers.onExport = { result in
+                if case .success = result {
+                    message = kind == .backup ? "Backup file saved." : "Spreadsheet saved."
+                }
+            }
+            pickers.exporting = true
         } catch {
             message = "Couldn't make the file: \(error.localizedDescription)"
         }
@@ -281,6 +309,110 @@ struct BackupSection: View {
                     message = error.localizedDescription
                 }
             }
+        }
+    }
+}
+
+// MARK: - Opening a backup from the Files app
+
+struct IncomingBackup: Identifiable {
+    let id = UUID()
+    let url: URL
+}
+
+/// Shown when a backup is opened in Gym Log from the Files app (Share → Gym Log): what's in it, and Restore.
+struct BackupImportSheet: View {
+    let url: URL
+    var onRestored: () -> Void = {}
+    @Environment(\.modelContext) private var context
+    @Environment(\.dismiss) private var dismiss
+    @State private var file: BackupFile?
+    @State private var error: String?
+    @State private var done: String?
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(spacing: 18) {
+                    Image(systemName: done != nil ? "checkmark.icloud.fill" : "arrow.counterclockwise.icloud.fill")
+                        .font(.system(size: 30, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .frame(width: 68, height: 68)
+                        .background((done != nil ? Color.green : Color.blue).gradient,
+                                    in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                        .contentTransition(.symbolEffect(.replace))
+                    if let done {
+                        Text("Everything's back").font(.title2.bold())
+                        Text(done).font(.body).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                    } else if let file {
+                        Text("Restore this backup?").font(.title2.bold())
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("From \(file.exportedAt.formatted(date: .abbreviated, time: .shortened))")
+                                .font(.headline)
+                            Text(file.summary.prefix(1).uppercased() + file.summary.dropFirst())
+                                .font(.subheadline).foregroundStyle(.secondary)
+                            Text("Anything already in the app is kept; nothing gets duplicated.")
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .card()
+                    } else if let error {
+                        Text("Couldn't read that file").font(.title2.bold())
+                        Text(error).font(.body).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                    } else {
+                        ProgressView("Reading \(url.lastPathComponent)…")
+                    }
+                }
+                .padding(24)
+                .frame(maxWidth: .infinity)
+            }
+            .safeAreaInset(edge: .bottom) {
+                VStack(spacing: 10) {
+                    if done != nil || error != nil {
+                        Button { dismiss() } label: { Text(done != nil ? "Open Gym Log" : "Close") }
+                            .buttonStyle(PrimaryButtonStyle())
+                    } else if let file {
+                        Button { restore(file) } label: { Text("Restore") }
+                            .buttonStyle(PrimaryButtonStyle(tint: .green))
+                        Button("Cancel") { dismiss() }
+                            .font(.subheadline.weight(.semibold))
+                            .frame(height: 36)
+                    }
+                }
+                .padding(.horizontal, 24)
+                .padding(.bottom, 8)
+            }
+            .background(Design.canvas.ignoresSafeArea())
+            .navigationTitle("Gym Log backup")
+            .navigationBarTitleDisplayMode(.inline)
+            .task { await load() }
+            .sensoryFeedback(.success, trigger: done != nil)
+        }
+        .presentationDetents([.medium, .large])
+    }
+
+    private func load() async {
+        do {
+            let data = try await Backup.loadPicked(url)
+            if url.pathExtension.lowercased() == "json" || data.first == UInt8(ascii: "{") {
+                file = try Backup.read(data)
+            } else {
+                file = try Backup.readCSV(String(decoding: data, as: UTF8.self), context: context)
+            }
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+
+    private func restore(_ f: BackupFile) {
+        do {
+            let message = try Backup.restore(f, into: context)
+            try? context.save()
+            AutoBackup.run(context: context)
+            withAnimation { done = message }
+            onRestored()
+        } catch {
+            self.error = "Restore failed: \(error.localizedDescription)"
         }
     }
 }

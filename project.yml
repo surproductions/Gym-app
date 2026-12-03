@@ -47,6 +47,15 @@ targets:
           - fetch
         BGTaskSchedulerPermittedIdentifiers:
           - com.surproductions.gymlog.friends
+        # Lets you open a backup from the Files app (Share → Gym Log) to restore it.
+        CFBundleDocumentTypes:
+          - CFBundleTypeName: Gym Log backup
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: Alternate
+            LSItemContentTypes:
+              - public.json
+              - public.comma-separated-values-text
+        LSSupportsOpeningDocumentsInPlace: false
     entitlements:
       path: GymLog.entitlements
       properties:
