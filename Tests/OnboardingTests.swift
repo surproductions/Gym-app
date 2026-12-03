@@ -68,7 +68,8 @@ final class OnboardingTests: XCTestCase {
     }
 
     func testBlankNameKeepsTheDefault() throws {
-        let container = try ModelContainer(for: Person.self, BodyWeight.self,
+        let container = try ModelContainer(for: Person.self, Session.self, WeightEntry.self, BodyWeight.self, SetEntry.self,
+                                           FoodEntry.self, WaterEntry.self,
                                            configurations: ModelConfiguration(isStoredInMemoryOnly: true))
         let ctx = container.mainContext
         Onboarding.save(name: "   ", weightLb: nil, goalLb: nil, heightIn: nil, planID: nil, context: ctx)
