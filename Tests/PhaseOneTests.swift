@@ -6,6 +6,7 @@ import XCTest
 final class PhaseOneTests: XCTestCase {
     override func tearDown() {
         UserDefaults.standard.removeObject(forKey: Units.key)
+        stores = []
         super.tearDown()
     }
 
@@ -48,11 +49,16 @@ final class PhaseOneTests: XCTestCase {
         XCTAssertTrue(Warmups.plan(for: plank, working: 25).isEmpty)
     }
 
+    /// Kept for the whole test: a model context doesn't keep its container alive.
+    private var stores: [ModelContainer] = []
+
     @MainActor
     private func memoryStore() throws -> ModelContainer {
-        try ModelContainer(for: Person.self, Session.self, WeightEntry.self, BodyWeight.self, SetEntry.self,
-                           FoodEntry.self, WaterEntry.self,
-                           configurations: ModelConfiguration(isStoredInMemoryOnly: true))
+        let c = try ModelContainer(for: Person.self, Session.self, WeightEntry.self, BodyWeight.self, SetEntry.self,
+                                   FoodEntry.self, WaterEntry.self,
+                                   configurations: ModelConfiguration(isStoredInMemoryOnly: true))
+        stores.append(c)
+        return c
     }
 
     @MainActor

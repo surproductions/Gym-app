@@ -9,6 +9,17 @@ final class OnboardingTests: XCTestCase {
                         "trainingDays", "selectedDayID", Units.key]
     private var saved: [String: Any] = [:]
     private var savedDays: [WorkoutDay] = []
+    /// Kept for the whole test: a model context doesn't keep its container alive, and using it after the
+    /// container is freed crashes.
+    private var stores: [ModelContainer] = []
+
+    private func makeStore() throws -> ModelContainer {
+        let c = try ModelContainer(for: Person.self, Session.self, WeightEntry.self, BodyWeight.self, SetEntry.self,
+                                   FoodEntry.self, WaterEntry.self,
+                                   configurations: ModelConfiguration(isStoredInMemoryOnly: true))
+        stores.append(c)
+        return c
+    }
 
     override func setUp() async throws {
         let d = UserDefaults.standard
@@ -22,6 +33,7 @@ final class OnboardingTests: XCTestCase {
             if let v = saved[k] { d.set(v, forKey: k) } else { d.removeObject(forKey: k) }
         }
         ProgramStore.shared.days = savedDays
+        stores = []
     }
 
     func testOnlyNewInstallsSeeSetup() {
@@ -40,9 +52,7 @@ final class OnboardingTests: XCTestCase {
     }
 
     func testSetupSavesEverything() throws {
-        let container = try ModelContainer(for: Person.self, Session.self, WeightEntry.self, BodyWeight.self, SetEntry.self,
-                                           FoodEntry.self, WaterEntry.self,
-                                           configurations: ModelConfiguration(isStoredInMemoryOnly: true))
+        let container = try makeStore()
         let ctx = container.mainContext
         let me = Person(name: "Me", goalWeight: 160)
         ctx.insert(me)
@@ -68,9 +78,7 @@ final class OnboardingTests: XCTestCase {
     }
 
     func testBlankNameKeepsTheDefault() throws {
-        let container = try ModelContainer(for: Person.self, Session.self, WeightEntry.self, BodyWeight.self, SetEntry.self,
-                                           FoodEntry.self, WaterEntry.self,
-                                           configurations: ModelConfiguration(isStoredInMemoryOnly: true))
+        let container = try makeStore()
         let ctx = container.mainContext
         Onboarding.save(name: "   ", weightLb: nil, goalLb: nil, heightIn: nil, planID: nil, context: ctx)
         let people = try ctx.fetch(FetchDescriptor<Person>())
