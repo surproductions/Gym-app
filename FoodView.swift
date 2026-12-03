@@ -275,7 +275,7 @@ enum FoodTargets {
 
     static func suggestedProtein(person: Person? = nil, goal: Double?, bodyWeight: Double?) -> Double {
         if let person, person.height != nil, let bw = bodyWeight { return TargetMath.protein(weightLb: bw, goalLb: goal) }
-        ((goal ?? bodyWeight ?? 150) * 0.8 / 5).rounded() * 5
+        return ((goal ?? bodyWeight ?? 150) * 0.8 / 5).rounded() * 5
     }
 }
 
