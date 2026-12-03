@@ -15,6 +15,7 @@ struct WorkoutOptionsSheet: View {
     @AppStorage("autoRest") private var autoRest = true
     @AppStorage("restFullScreen") private var restFullScreen = true
     @AppStorage("exerciseFullScreen") private var exerciseFullScreen = true
+    @AppStorage(Warmups.key) private var warmups = true
     @AppStorage(AIMoves.autoKey) private var aiAnimations = true
     @FocusState private var linkFocused: Bool
 
@@ -39,6 +40,7 @@ struct WorkoutOptionsSheet: View {
                         }
                     }
                     Toggle("Full-screen exercise mode", isOn: $exerciseFullScreen)
+                    Toggle("Suggest warm-up sets", isOn: $warmups)
                     Toggle("Start rest timer after each set", isOn: $autoRest)
                     if autoRest {
                         Toggle("Show it full screen", isOn: $restFullScreen)

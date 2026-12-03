@@ -214,7 +214,7 @@ private struct HomeContent: View {
             WeekStrip(data: data) { tab = .calendar }.staggeredAppear(3)
             HomeBento(data: data)
             HStack(spacing: 12) {
-                GradientTile(title: "Volume", value: "\(compactNumber(data.volumeThisWeek)) lb", subtitle: "Lifted this week",
+                GradientTile(title: "Volume", value: "\(compactNumber(Units.show(data.volumeThisWeek))) \(Units.unit)", subtitle: "Lifted this week",
                              systemImage: "chart.bar.fill", colors: [Color(hex: 0x4F6BFF), Color(hex: 0x7B4DEB)],
                              numeric: data.volumeThisWeek)
                 GradientTile(title: "Records", value: "\(data.prsThisMonth)", subtitle: "PRs this month",
@@ -503,7 +503,7 @@ private struct ProgressPreview: View {
                             IconBadge(systemName: "dumbbell.fill", tint: .blue, size: 34)
                             Text(l.name).font(.subheadline.weight(.semibold)).lineLimit(1)
                             Spacer(minLength: 6)
-                            Text("\(formatWeight(l.weight)) lb").font(.subheadline.bold().monospacedDigit())
+                            Text("\(formatWeight(l.weight)) \(Units.unit)").font(.subheadline.bold().monospacedDigit())
                             if l.change != 0 {
                                 DeltaChip(text: "\(formatWeight(abs(l.change)))", up: l.change > 0,
                                           good: isImprovement(l.change, for: l.exercise))
@@ -527,20 +527,20 @@ private struct ProgressPreview: View {
             IconBadge(systemName: "scalemass.fill", tint: .pink, size: 34)
             VStack(alignment: .leading, spacing: 1) {
                 Text("Body weight").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                Text(pts.last.map { "\(formatWeight($0.weight)) lb" } ?? "Not logged")
+                Text(pts.last.map { "\(formatWeight($0.weight)) \(Units.unit)" } ?? "Not logged")
                     .font(.headline.monospacedDigit())
                 if let goal = data.person.goalWeight, let last = pts.last?.weight {
-                    Text(abs(goal - last) < 1 ? "At your goal" : "\(formatWeight(abs(goal - last))) lb to \(formatWeight(goal))")
+                    Text(abs(goal - last) < 1 ? "At your goal" : "\(formatWeight(abs(goal - last))) \(Units.unit) to \(formatWeight(goal))")
                         .font(.caption).foregroundStyle(.secondary)
                 }
             }
             Spacer(minLength: 8)
             if pts.count >= 2 {
                 Chart(Array(pts)) { b in
-                    LineMark(x: .value("Date", b.date), y: .value("lb", b.weight))
+                    LineMark(x: .value("Date", b.date), y: .value("lb", Units.show(b.weight)))
                         .interpolationMethod(.monotone)
                         .foregroundStyle(Color.pink)
-                    AreaMark(x: .value("Date", b.date), y: .value("lb", b.weight))
+                    AreaMark(x: .value("Date", b.date), y: .value("lb", Units.show(b.weight)))
                         .interpolationMethod(.monotone)
                         .foregroundStyle(LinearGradient(colors: [Color.pink.opacity(0.3), .clear], startPoint: .top, endPoint: .bottom))
                 }
@@ -555,7 +555,7 @@ private struct ProgressPreview: View {
     }
 
     private func weightDomain(_ pts: [BodyWeight]) -> ClosedRange<Double> {
-        let ws = pts.map(\.weight)
+        let ws = pts.map { Units.show($0.weight) }
         let lo = ws.min() ?? 0, hi = ws.max() ?? 1
         let pad = max(1, (hi - lo) * 0.2)
         return (lo - pad)...(hi + pad)

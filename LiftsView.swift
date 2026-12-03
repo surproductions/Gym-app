@@ -152,7 +152,7 @@ struct BodyWeightProgress: View {
             if points.isEmpty {
                 HStack(spacing: 12) {
                     IconBadge(systemName: "scalemass.fill", tint: .pink, size: 40)
-                    Text("Log your body weight to see your progress toward \(formatWeight(person.goalWeight ?? 160)) lb here.")
+                    Text("Log your body weight to see your progress toward \(formatWeight(person.goalWeight ?? 160)) \(Units.unit) here.")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                 }
@@ -182,13 +182,13 @@ struct BodyWeightProgress: View {
         HStack(alignment: .firstTextBaseline) {
             VStack(alignment: .leading, spacing: 2) {
                 Text("Now").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                Text("\(formatWeight(points.last?.weight)) lb").font(.title2.bold().monospacedDigit())
+                Text("\(formatWeight(points.last?.weight)) \(Units.unit)").font(.title2.bold().monospacedDigit())
             }
             Spacer()
             if let t = trend {
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Per week").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                    Text("\(t.slope >= 0 ? "+" : "−")\(String(format: "%.1f", abs(t.slope * 7))) lb")
+                    Text("\(t.slope >= 0 ? "+" : "−")\(String(format: "%.1f", Units.show(abs(t.slope * 7)))) \(Units.unit)")
                         .font(.title3.bold().monospacedDigit())
                         .foregroundStyle(((person.goalWeight ?? 0) >= (points.last?.weight ?? 0)) == (t.slope > 0)
                                          ? Color.green : Color.secondary)
@@ -196,7 +196,7 @@ struct BodyWeightProgress: View {
                 Spacer()
             }
             VStack(alignment: .trailing, spacing: 2) {
-                Text("Goal \(formatWeight(person.goalWeight ?? 160)) lb").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                Text("Goal \(formatWeight(person.goalWeight ?? 160)) \(Units.unit)").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
                 if let d = projectedDate {
                     Text(d.formatted(.dateTime.month(.abbreviated).day().year()))
                         .font(.title3.bold())
@@ -211,23 +211,23 @@ struct BodyWeightProgress: View {
     private var chart: some View {
         Chart {
             ForEach(points) { p in
-                LineMark(x: .value("Date", p.date), y: .value("Weight", p.weight), series: .value("Series", "Logged"))
+                LineMark(x: .value("Date", p.date), y: .value("Weight", Units.show(p.weight)), series: .value("Series", "Logged"))
                     .interpolationMethod(.monotone)
                     .foregroundStyle(.blue)
-                PointMark(x: .value("Date", p.date), y: .value("Weight", p.weight))
+                PointMark(x: .value("Date", p.date), y: .value("Weight", Units.show(p.weight)))
                     .foregroundStyle(.blue)
                     .symbolSize(p.id == points.last?.id ? 80 : 20)
             }
             if let d = projectedDate, let t = trend, let last = points.last {
-                LineMark(x: .value("Date", last.date), y: .value("Weight", t.intercept), series: .value("Series", "Projection"))
+                LineMark(x: .value("Date", last.date), y: .value("Weight", Units.show(t.intercept)), series: .value("Series", "Projection"))
                     .foregroundStyle(.green)
                     .lineStyle(StrokeStyle(lineWidth: 2, dash: [5, 4]))
-                LineMark(x: .value("Date", d), y: .value("Weight", person.goalWeight ?? 160), series: .value("Series", "Projection"))
+                LineMark(x: .value("Date", d), y: .value("Weight", Units.show(person.goalWeight ?? 160)), series: .value("Series", "Projection"))
                     .foregroundStyle(.green)
                     .lineStyle(StrokeStyle(lineWidth: 2, dash: [5, 4]))
             }
             if let goal = person.goalWeight {
-                RuleMark(y: .value("Goal", goal))
+                RuleMark(y: .value("Goal", Units.show(goal)))
                     .foregroundStyle(.green.opacity(0.5))
                     .annotation(position: .top, alignment: .leading) {
                         Text("Goal").font(.caption2).foregroundStyle(.green)
@@ -235,11 +235,11 @@ struct BodyWeightProgress: View {
             }
         }
         .chartYScale(domain: bodyDomain)
-        .chartYAxisLabel("lb")
+        .chartYAxisLabel(Units.unit)
     }
 
     private var bodyDomain: ClosedRange<Double> {
-        let ws = points.map(\.weight) + [person.goalWeight].compactMap { $0 }
+        let ws = (points.map(\.weight) + [person.goalWeight].compactMap { $0 }).map(Units.show)
         let lo = (ws.min() ?? 0) - 3, hi = (ws.max() ?? 0) + 3
         return max(0, lo)...hi
     }
@@ -290,7 +290,7 @@ struct PRSection: View {
                             if r.exercise.isAssisted {
                                 Text("assisted").font(.caption).foregroundStyle(.secondary)
                             } else if !r.exercise.isTimed && r.best.weight > 0 && r.best.reps > 1 {
-                                Text("≈ \(formatWeight(estimatedMax(weight: r.best.weight, reps: r.best.reps).rounded())) lb max")
+                                Text("≈ \(formatWeight(estimatedMax(weight: r.best.weight, reps: r.best.reps).rounded())) \(Units.unit) max")
                                     .font(.caption).foregroundStyle(.secondary)
                             }
                         }
@@ -317,7 +317,7 @@ struct LiftRow: View {
                 Text(exercise.name).font(.subheadline.weight(.semibold)).lineLimit(1)
                 if let last = points.last {
                     HStack(spacing: 6) {
-                        Text("\(formatWeight(last.weight)) lb")
+                        Text("\(formatWeight(last.weight)) \(Units.unit)")
                             .font(.caption.monospacedDigit())
                             .foregroundStyle(.secondary)
                         if let first = points.first, last.weight != first.weight {
@@ -334,7 +334,7 @@ struct LiftRow: View {
             Spacer(minLength: 8)
             if points.count >= 2 {
                 Chart(points) { p in
-                    LineMark(x: .value("Date", p.date), y: .value("Weight", p.weight))
+                    LineMark(x: .value("Date", p.date), y: .value("Weight", Units.show(p.weight)))
                         .interpolationMethod(.monotone)
                         .foregroundStyle(color)
                 }
@@ -363,19 +363,19 @@ struct LiftDetailView: View {
             } else {
                 Section {
                     Chart(points) { p in
-                        AreaMark(x: .value("Date", p.date), y: .value("Weight", p.weight))
+                        AreaMark(x: .value("Date", p.date), y: .value("Weight", Units.show(p.weight)))
                             .interpolationMethod(.monotone)
                             .foregroundStyle(color.opacity(0.15))
-                        LineMark(x: .value("Date", p.date), y: .value("Weight", p.weight))
+                        LineMark(x: .value("Date", p.date), y: .value("Weight", Units.show(p.weight)))
                             .interpolationMethod(.monotone)
                             .foregroundStyle(color)
                             .lineStyle(StrokeStyle(lineWidth: 3))
-                        PointMark(x: .value("Date", p.date), y: .value("Weight", p.weight))
+                        PointMark(x: .value("Date", p.date), y: .value("Weight", Units.show(p.weight)))
                             .foregroundStyle(color)
                             .symbolSize(p.id == points.last?.id ? 90 : 30)
                     }
                     .chartYScale(domain: yDomain(points, pad: 0.25))
-                    .chartYAxisLabel("lb")
+                    .chartYAxisLabel(Units.unit)
                     .frame(height: 240)
                     .padding(.vertical, 8)
                 }
@@ -396,7 +396,7 @@ struct LiftDetailView: View {
                                     .font(.caption.bold())
                                     .foregroundStyle(isImprovement(d, for: exercise) ? Color.green : Color.red)
                             }
-                            Text("\(formatWeight(p.weight)) lb")
+                            Text("\(formatWeight(p.weight)) \(Units.unit)")
                                 .monospacedDigit()
                                 .bold()
                         }
@@ -416,10 +416,10 @@ struct LiftDetailView: View {
         let best = (exercise.isAssisted ? points.map(\.weight).min() : points.map(\.weight).max()) ?? 0
         let change = now - start
         return LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
-            stat("Started", "\(formatWeight(start)) lb")
-            stat("Now", "\(formatWeight(now)) lb")
-            stat("Best", "\(formatWeight(best)) lb")
-            stat("Change", change == 0 ? "0 lb" : "\(change > 0 ? "+" : "−")\(formatWeight(abs(change))) lb",
+            stat("Started", "\(formatWeight(start)) \(Units.unit)")
+            stat("Now", "\(formatWeight(now)) \(Units.unit)")
+            stat("Best", "\(formatWeight(best)) \(Units.unit)")
+            stat("Change", change == 0 ? "0 \(Units.unit)" : "\(change > 0 ? "+" : "−")\(formatWeight(abs(change))) \(Units.unit)",
                  tint: change == 0 ? .primary : (isImprovement(change, for: exercise) ? .green : .red))
         }
         .padding(.vertical, 4)
@@ -436,7 +436,7 @@ struct LiftDetailView: View {
 
 /// Y range with some breathing room so a flat line isn't stuck to an edge.
 func yDomain(_ points: [LiftPoint], pad: Double) -> ClosedRange<Double> {
-    let ws = points.map(\.weight)
+    let ws = points.map { Units.show($0.weight) }
     let lo = ws.min() ?? 0, hi = ws.max() ?? 0
     let span = max(hi - lo, max(10, hi * 0.1))
     return max(0, lo - span * pad)...(hi + span * pad)

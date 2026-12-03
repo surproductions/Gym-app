@@ -269,7 +269,43 @@ extension Calendar {
     }
 }
 
+/// Weights are always stored in pounds; this shows and reads them in the unit picked in Settings.
+enum Units {
+    static let key = "useKilograms"
+    static let lbPerKg = 2.2046226218
+
+    static var isKg: Bool { UserDefaults.standard.bool(forKey: key) }
+    /// "lb" or "kg".
+    static var unit: String { isKg ? "kg" : "lb" }
+    /// A stored pound value in the display unit.
+    static func show(_ lb: Double) -> Double { isKg ? lb / lbPerKg : lb }
+    /// A value typed in the display unit, back to pounds for storage.
+    static func toLb(_ shown: Double) -> Double { isKg ? shown * lbPerKg : shown }
+    /// The −/+ step on weight controls, in the display unit.
+    static func stepShown(forLbStep lb: Double) -> Double {
+        isKg ? kgStep(lb) : (lb < 5 ? lb : 5)
+    }
+    /// The step auto-progression adds, in pounds (2.5 kg rather than 5 lb when using kilograms).
+    static func progressionStepLb(_ lb: Double) -> Double {
+        isKg ? toLb(kgStep(lb)) : lb
+    }
+    /// 2.5 lb → 1.25 kg, 5 lb → 2.5 kg, 10 lb → 5 kg.
+    private static func kgStep(_ lb: Double) -> Double { lb < 5 ? 1.25 : (lb < 10 ? 2.5 : 5) }
+    /// Text typed in the display unit, as pounds (nil if it isn't a number).
+    static func parse(_ text: String) -> Double? {
+        Double(text.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: ",", with: ".")).map(toLb)
+    }
+}
+
+/// A stored (pound) weight as text in the display unit: "135" or "61.2".
 func formatWeight(_ value: Double?) -> String {
+    guard let lb = value else { return "" }
+    let v = Units.isKg ? (Units.show(lb) * 10).rounded() / 10 : lb
+    return v == v.rounded() ? String(Int(v)) : String(format: "%.1f", v)
+}
+
+/// A weight in pounds, whatever the display unit (for text sent to Claude and spreadsheet exports, which say "lb").
+func formatPounds(_ value: Double?) -> String {
     guard let v = value else { return "" }
     return v == v.rounded() ? String(Int(v)) : String(format: "%.1f", v)
 }

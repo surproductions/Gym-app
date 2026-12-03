@@ -155,9 +155,9 @@ struct ExerciseEditorView: View {
             Section("Rest and progression") {
                 Stepper("Rest: \(formatClock(exercise.rest))", value: $exercise.rest, in: 15...600, step: 15)
                 Picker(exercise.isAssisted ? "Drop assistance by" : "Go up by", selection: $exercise.step) {
-                    Text("2.5 lb").tag(2.5)
-                    Text("5 lb").tag(5.0)
-                    Text("10 lb").tag(10.0)
+                    Text(Units.isKg ? "Small (1.25 kg)" : "2.5 lb").tag(2.5)
+                    Text(Units.isKg ? "Normal (2.5 kg)" : "5 lb").tag(5.0)
+                    Text(Units.isKg ? "Big (5 kg)" : "10 lb").tag(10.0)
                 }
             }
         }

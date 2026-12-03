@@ -14,8 +14,8 @@ enum CoachContext {
         var lines: [String] = []
 
         let bw = bodyWeights.sorted { $0.date < $1.date }
-        lines.append("Name: \(person.name). Goal body weight: \(person.goalWeight.map { formatWeight($0) + " lb" } ?? "not set").")
-        if let last = bw.last { lines.append("Current body weight: \(formatWeight(last.weight)) lb (\(df.string(from: last.date))).") }
+        lines.append("Name: \(person.name). Goal body weight: \(person.goalWeight.map { formatPounds($0) + " lb" } ?? "not set").")
+        if let last = bw.last { lines.append("Current body weight: \(formatPounds(last.weight)) lb (\(df.string(from: last.date))).") }
         if let t = weightTrend(bw.map { (date: $0.date, weight: $0.weight) }) {
             lines.append(String(format: "Weight trend: %+.2f lb per week.", t.slope * 7))
         }
@@ -29,7 +29,7 @@ enum CoachContext {
             lines.append("\(day.title):")
             for ex in day.exercises {
                 let w = weights.filter { $0.exerciseID == ex.id }.max { $0.date < $1.date }?.weight
-                let wText = w.map { formatWeight($0) + " lb" + (ex.isAssisted ? " assist (lower = stronger)" : "") } ?? (ex.weighted ? "not logged" : "bodyweight")
+                let wText = w.map { formatPounds($0) + " lb" + (ex.isAssisted ? " assist (lower = stronger)" : "") } ?? (ex.weighted ? "not logged" : "bodyweight")
                 lines.append("  - \(ex.name) [\(ex.scheme)]: \(wText)")
             }
         }
@@ -42,7 +42,7 @@ enum CoachContext {
             let byEx = Dictionary(grouping: daySets, by: \.exerciseID)
             let detail = byEx.compactMap { id, list -> String? in
                 guard let ex = Program.exercise(id) else { return nil }
-                let l = list.sorted { $0.setIndex < $1.setIndex }.map { "\(formatWeight($0.weight))x\($0.reps)" }.joined(separator: ",")
+                let l = list.sorted { $0.setIndex < $1.setIndex }.map { "\(formatPounds($0.weight))x\($0.reps)" }.joined(separator: ",")
                 return "\(ex.name): \(l)"
             }.joined(separator: "; ")
             lines.append("- \(df.string(from: s.startedAt)) \(Program.day(s.dayID).short): \(s.completedIDs.count)/\(s.totalCount) exercises, \(Int(s.duration / 60)) min. \(detail)")

@@ -226,7 +226,7 @@ struct TrendsSection: View {
     private func weightText(_ change: Double?) -> String {
         guard let change else { return "–" }
         let sign = change >= 0 ? "+" : "−"
-        return sign + String(format: "%.1f", abs(change)) + " lb"
+        return sign + String(format: "%.1f", Units.show(abs(change))) + " " + Units.unit
     }
 
     /// Is a body-weight change heading toward the goal?
@@ -252,7 +252,7 @@ struct TrendsSection: View {
                         countDelta(cur.workouts - prev.workouts)
                     }
                     .staggeredAppear(0)
-                    BentoStat(title: "Volume", value: "\(compactNumber(cur.volume)) lb", systemImage: "scalemass.fill",
+                    BentoStat(title: "Volume", value: "\(compactNumber(Units.show(cur.volume))) \(Units.unit)", systemImage: "scalemass.fill",
                               tint: accent, numeric: cur.volume) {
                         percentDelta(cur.volume, prev.volume)
                     }
@@ -336,7 +336,7 @@ struct TrendsSection: View {
             Text(range == .half ? "Volume per week" : "Volume per day")
                 .font(.subheadline.weight(.semibold))
             Chart(data) { b in
-                BarMark(x: .value("Date", b.start, unit: unit), y: .value("Volume", b.volume))
+                BarMark(x: .value("Date", b.start, unit: unit), y: .value("Volume", Units.show(b.volume)))
                     .foregroundStyle(accent.gradient)
                     .cornerRadius(4)
             }
@@ -392,7 +392,7 @@ struct TrendsSection: View {
         }
         if let w = c.weightChange, abs(w) >= 0.2 {
             let dir = towardGoal(w).map { $0 ? ", toward your goal" : ", away from your goal" } ?? ""
-            parts.append("Body weight \(w > 0 ? "+" : "−")\(String(format: "%.1f", abs(w))) lb\(dir).")
+            parts.append("Body weight \(w > 0 ? "+" : "−")\(String(format: "%.1f", Units.show(abs(w)))) \(Units.unit)\(dir).")
         }
         return parts.joined(separator: " ")
     }

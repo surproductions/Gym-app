@@ -30,6 +30,13 @@ struct ExerciseFocusView: View {
     let onNext: () -> Void
     let onClose: () -> Void
     var onFinishWorkout: (() -> Void)? = nil
+    /// Who's lifting (notes and warm-up ticks).
+    var personID: UUID? = nil
+    @State private var showPlates = false
+    @State private var editingNote = false
+    @State private var noteDraft = ""
+
+    private var note: String? { personID.flatMap { ExerciseNotes.shared.note(person: $0, exercise: exercise.id) } }
 
     @AppStorage("restEnd") private var restEnd: Double = 0
     @AppStorage("restTotal") private var restTotal: Double = 90
@@ -49,11 +56,13 @@ struct ExerciseFocusView: View {
     @State private var timedManual = false
     @State private var manualSeconds = 30
 
-    private var weightStep: Double { exercise.step < 5 ? exercise.step : 5 }
-    private var weightUnit: String { exercise.isAssisted ? "lb assist" : exercise.weighted ? "lb" : "lb added" }
+    /// −/+ step in the display unit (5 lb, or 2.5 kg).
+    private var weightStep: Double { Units.stepShown(forLbStep: exercise.step) }
+    private var weightUnit: String { exercise.isAssisted ? "\(Units.unit) assist" : exercise.weighted ? Units.unit : "\(Units.unit) added" }
     private var setsDone: Int { todaySets.count }
     private var exerciseComplete: Bool { isDone || setsDone >= exercise.sets }
-    private var weightValue: Double { Double(weightText.replacingOccurrences(of: ",", with: ".")) ?? current ?? 0 }
+    /// The weight for this set, in pounds (typed in the display unit).
+    private var weightValue: Double { Units.parse(weightText) ?? current ?? 0 }
 
     /// Target hold time: the top number in "30–60 s".
     private var timedTarget: Int {
@@ -76,6 +85,7 @@ struct ExerciseFocusView: View {
                                 .transition(.opacity)
                         } else {
                             figure
+                            noteRow
                             if exercise.isTimed {
                                 stopwatch(now: ctx.date)
                             } else {
@@ -163,6 +173,11 @@ struct ExerciseFocusView: View {
             Text("Set \(setsDone + 1) · target \(exercise.reps) reps")
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(.secondary)
+            if setsDone == 0, let pid = personID, weightValue > 0 {
+                WarmupStrip(exercise: exercise, working: weightValue, person: pid, tint: tint)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .card(padding: 12)
+            }
             HStack(spacing: 12) {
                 MetricStepperCard(label: "Weight (\(weightUnit))", minusLabel: "Less weight", plusLabel: "More weight",
                                   onMinus: { stepWeight(-weightStep) }, onPlus: { stepWeight(weightStep) }) {
@@ -180,10 +195,53 @@ struct ExerciseFocusView: View {
                         .animation(.snappy, value: reps)
                 }
             }
+            toolsRow
             Button(action: logRepsSet) {
                 CenteredLabel("Log set \(setsDone + 1)", systemImage: "checkmark.circle.fill")
             }
             .buttonStyle(PrimaryButtonStyle(tint: tint, height: 58))
+        }
+    }
+
+    /// Plate calculator and the exercise note, as two small buttons.
+    private var toolsRow: some View {
+        HStack(spacing: 8) {
+            if PlateMath.usesBarbell(exercise) {
+                ActionChip(title: "Plates", systemImage: "circle.grid.2x1", tint: .secondary,
+                           accessibility: "Plate calculator") { showPlates = true }
+            }
+            ActionChip(title: note == nil ? "Add note" : "Edit note", systemImage: "note.text", tint: .secondary) {
+                noteDraft = note ?? ""
+                editingNote = true
+            }
+            Spacer(minLength: 0)
+        }
+        .sheet(isPresented: $showPlates) { PlateCalculatorSheet(totalLb: weightValue) }
+        .alert("Note for \(exercise.name)", isPresented: $editingNote) {
+            TextField("e.g. left shoulder tight, use the blue machine", text: $noteDraft)
+            Button("Save") {
+                if let pid = personID { ExerciseNotes.shared.set(noteDraft, person: pid, exercise: exercise.id) }
+            }
+            if note != nil {
+                Button("Delete note", role: .destructive) {
+                    if let pid = personID { ExerciseNotes.shared.set(nil, person: pid, exercise: exercise.id) }
+                }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Shows every time you do this exercise.")
+        }
+    }
+
+    /// The exercise note, when there is one.
+    @ViewBuilder
+    private var noteRow: some View {
+        if let note {
+            Label(note, systemImage: "note.text")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .card(padding: 12)
         }
     }
 
@@ -290,6 +348,9 @@ struct ExerciseFocusView: View {
                 }
             }
             .frame(maxWidth: 280)
+            if let last = todaySets.last {
+                EffortPicker(set: last).card(padding: 14)
+            }
             HStack(spacing: 12) {
                 IconBadge(systemName: restKind == "done" ? "flag.checkered" : "arrow.right.circle.fill", tint: tint, size: 40)
                 VStack(alignment: .leading, spacing: 2) {
@@ -364,10 +425,11 @@ struct ExerciseFocusView: View {
                             Text("Set \(s.setIndex)").font(.subheadline.weight(.semibold))
                             Spacer()
                             Text(exercise.isTimed
-                                 ? "\(formatClock(s.reps))\(s.weight > 0 ? " · \(formatWeight(s.weight)) lb" : "")"
-                                 : "\(formatWeight(s.weight)) lb × \(s.reps)")
+                                 ? "\(formatClock(s.reps))\(s.weight > 0 ? " · \(formatWeight(s.weight)) \(Units.unit)" : "")"
+                                 : "\(formatWeight(s.weight)) \(Units.unit) × \(s.reps)")
                                 .font(.subheadline.monospacedDigit())
                             if isPR(s) { Image(systemName: "trophy.fill").foregroundStyle(.yellow).font(.caption) }
+                            if !exercise.isTimed { EffortMenu(set: s, tint: tint) }
                             Button { onDeleteSet(s) } label: {
                                 Image(systemName: "xmark.circle.fill").foregroundStyle(.tertiary)
                             }
@@ -393,15 +455,15 @@ struct ExerciseFocusView: View {
     }
 
     private func stepWeight(_ delta: Double) {
-        let v = max(0, weightValue + delta)
-        weightText = formatWeight(v)
-        onSetWeight(v)
+        let shown = max(0, ((Units.show(weightValue) + delta) * 100).rounded() / 100)
+        let lb = Units.toLb(shown)
+        weightText = formatWeight(lb)
+        onSetWeight(lb)
     }
 
     private func commitWeight() {
         weightFocused = false
-        let t = weightText.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: ",", with: ".")
-        if let v = Double(t) { onSetWeight(max(0, v)) }
+        if let lb = Units.parse(weightText) { onSetWeight(max(0, lb)) }
     }
 
     private func logRepsSet() {

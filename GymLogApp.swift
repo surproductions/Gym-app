@@ -56,10 +56,17 @@ struct ContentView: View {
     @AppStorage(TrainingSettings.splitModeKey) private var splitMode = SplitMode.shift.rawValue
     @AppStorage(ThemeSettings.key) private var themeID = Theme.classic.id
     @State private var tab: AppTab = .home
+    @AppStorage(Units.key) private var useKg = false
+    /// The unit the tabs were last drawn in; they redraw when it changes (after Profile closes).
+    @State private var drawnInKg = UserDefaults.standard.bool(forKey: Units.key)
 
     // Split into a few steps: as one long chain this was too much for the compiler to type-check in time.
     var body: some View {
         let themed = tabs
+            .id(drawnInKg)
+            .onReceive(NotificationCenter.default.publisher(for: .profileClosed)) { _ in
+                if drawnInKg != useKg { drawnInKg = useKg }
+            }
             .modifier(MinimizeTabBarOnScroll())
             .modifier(ResumeAccessory(session: liveSession, show: tab != .workout) { tab = .workout })
             // No scroll bars anywhere, for a cleaner look.

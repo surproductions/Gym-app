@@ -92,6 +92,8 @@ final class SetEntry {
     var setIndex: Int
     var weight: Double
     var reps: Int
+    /// How hard it felt, as reps left in the tank: 3 = easy (3+ left), 2 = good, 1 = hard, 0 = max. nil = not rated.
+    var effort: Int? = nil
 
     init(personID: UUID, exerciseID: String, setIndex: Int, weight: Double, reps: Int, date: Date = .now) {
         self.id = UUID()

@@ -5,6 +5,7 @@ import SwiftUI
 struct AppSettingsView: View {
     var body: some View {
         Form {
+            UnitsSection()
             ClaudeKeySection()
             HealthSettingsSection()
             ReminderSection()
@@ -24,6 +25,25 @@ struct AppSettingsView: View {
         .navigationTitle("Settings")
         .navigationBarTitleDisplayMode(.inline)
         .themedBackground()
+    }
+}
+
+/// Pounds or kilograms. Everything is stored in pounds, so switching never changes your history.
+struct UnitsSection: View {
+    @AppStorage(Units.key) private var useKg = false
+
+    var body: some View {
+        Section {
+            Picker("Weights", selection: $useKg) {
+                Text("Pounds (lb)").tag(false)
+                Text("Kilograms (kg)").tag(true)
+            }
+            .pickerStyle(.segmented)
+        } header: {
+            Text("Units")
+        } footer: {
+            Text("Switching only changes how weights show and the −/+ steps (2.5 kg instead of 5 lb). Your history, backups and friends stay the same.")
+        }
     }
 }
 

@@ -887,7 +887,9 @@ struct ProfileButton: View {
         }
         .buttonStyle(PressableStyle())
         .accessibilityLabel("Profile and settings")
-        .sheet(isPresented: $show) { SettingsView(inSheet: true) }
+        .sheet(isPresented: $show, onDismiss: {
+            NotificationCenter.default.post(name: .profileClosed, object: nil)
+        }) { SettingsView(inSheet: true) }
     }
 }
 
@@ -910,4 +912,9 @@ enum DebugSwitch {
         return false
         #endif
     }
+}
+
+extension Notification.Name {
+    /// The profile sheet closed (settings like units may have changed).
+    static let profileClosed = Notification.Name("profileClosed")
 }

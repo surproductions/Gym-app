@@ -145,7 +145,7 @@ struct ProfileHero: View {
             HStack(spacing: 10) {
                 heroStat("\(week)", "This week", "flame.fill", .orange)
                 heroStat("\(total)", "Workouts", "figure.strengthtraining.traditional", .green)
-                heroStat(weight.map { "\(formatWeight($0))" } ?? "–", "lb", "scalemass.fill", .pink)
+                heroStat(weight.map { "\(formatWeight($0))" } ?? "–", Units.unit, "scalemass.fill", .pink)
             }
         }
         .padding(.vertical, 8)
@@ -196,7 +196,7 @@ struct BodyWeightSection: View {
                 Text("Latest")
                 Spacer()
                 if let last = entries.last {
-                    Text("\(formatWeight(last.weight)) lb · \(last.date.formatted(.dateTime.month(.abbreviated).day()))")
+                    Text("\(formatWeight(last.weight)) \(Units.unit) · \(last.date.formatted(.dateTime.month(.abbreviated).day()))")
                         .foregroundStyle(.secondary)
                 } else {
                     Text("Not logged").foregroundStyle(.secondary)
@@ -205,7 +205,7 @@ struct BodyWeightSection: View {
             HStack {
                 Text("Goal")
                 Spacer()
-                TextField("lb", text: $goalInput)
+                TextField(Units.unit, text: $goalInput)
                     .keyboardType(.decimalPad)
                     .multilineTextAlignment(.trailing)
                     .frame(width: 80)
@@ -219,15 +219,15 @@ struct BodyWeightSection: View {
             if let goal = person.goalWeight, let last = entries.last {
                 let diff = goal - last.weight
                 Text(abs(diff) < 0.5 ? "Goal reached 🎉"
-                     : diff > 0 ? "\(formatWeight(diff)) lb to gain" : "\(formatWeight(-diff)) lb to lose")
+                     : diff > 0 ? "\(formatWeight(diff)) \(Units.unit) to gain" : "\(formatWeight(-diff)) \(Units.unit) to lose")
                     .foregroundStyle(abs(diff) < 0.5 ? Color.green : Color.secondary)
             }
             HStack {
-                TextField("Today's weight (lb)", text: $input)
+                TextField("Today's weight (\(Units.unit))", text: $input)
                     .keyboardType(.decimalPad)
                     .focused($focused, equals: .today)
                 Button("Log") { log(); focused = nil; hideKeyboard() }
-                    .disabled(Double(input) == nil)
+                    .disabled(Units.parse(input) == nil)
             }
         } header: {
             Text("\(person.name)'s body weight")
@@ -239,11 +239,11 @@ struct BodyWeightSection: View {
     }
 
     private func saveGoal() {
-        person.goalWeight = Double(goalInput)
+        person.goalWeight = Units.parse(goalInput)
     }
 
     private func log() {
-        guard let v = Double(input) else { return }
+        guard let v = Units.parse(input) else { return }
         if let existing = entries.last(where: { Calendar.current.isDateInToday($0.date) }) {
             existing.weight = v
         } else {

@@ -19,7 +19,7 @@ enum BodyWeightLog {
     }
 }
 
-/// A big number with − and + (0.2 lb steps). Tap the number to type one in.
+/// A big number with − and + (0.2 lb or 0.1 kg steps). Tap the number to type one in.
 ///
 /// The text field only exists while you're typing: a text field in a sheet that's sliding up made the sheet and
 /// the field keep re-measuring each other forever, which froze the app on Workout Complete.
@@ -32,7 +32,7 @@ struct WeightInput: View {
 
     var body: some View {
         HStack(spacing: 14) {
-            stepButton("minus", -0.2)
+            stepButton("minus", -1)
             VStack(spacing: 2) {
                 if editing {
                     TextField("0", text: $text)
@@ -50,10 +50,10 @@ struct WeightInput: View {
                         .foregroundStyle(tint)
                 } else {
                     Button {
-                        text = Self.format(value)
+                        text = formatWeight(value)
                         editing = true
                     } label: {
-                        Text(Self.format(value))
+                        Text(formatWeight(value))
                             .font(.system(size: 44, weight: .bold, design: .rounded).monospacedDigit())
                             .foregroundStyle(.primary)
                             .contentTransition(.numericText(value: value))
@@ -61,17 +61,17 @@ struct WeightInput: View {
                             .frame(width: 150, height: 56)
                     }
                     .buttonStyle(.plain)
-                    .accessibilityLabel("\(Self.format(value)) pounds. Tap to type a weight")
-                    Text("lb · tap to type").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                    .accessibilityLabel("\(formatWeight(value)) \(Units.isKg ? "kilograms" : "pounds"). Tap to type a weight")
+                    Text("\(Units.unit) · tap to type").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
                 }
             }
             .frame(maxWidth: .infinity)
-            stepButton("plus", 0.2)
+            stepButton("plus", 1)
         }
     }
 
     private func finishEditing() {
-        if let v = Double(text.replacingOccurrences(of: ",", with: ".")), v > 0 { value = (v * 10).rounded() / 10 }
+        if let lb = Units.parse(text), lb > 0 { value = lb }
         focused = false
         editing = false
     }
@@ -80,7 +80,10 @@ struct WeightInput: View {
         Button {
             UIImpactFeedbackGenerator(style: .light).impactOccurred()
             if editing { finishEditing() }
-            value = max(0, ((value + delta) * 10).rounded() / 10)
+            // One small step in the display unit: 0.2 lb or 0.1 kg.
+            let step = Units.isKg ? 0.1 : 0.2
+            let shown = ((Units.show(value) + delta * step) * 10).rounded() / 10
+            value = max(0, Units.toLb(shown))
         } label: {
             Image(systemName: symbol)
                 .font(.title3.weight(.bold))
@@ -119,11 +122,11 @@ struct WeightProgressCard: View {
             CardHeader(title: "Body weight", systemImage: "scalemass.fill", tint: tint,
                        trailing: last.map { $0.date.formatted(.dateTime.month(.abbreviated).day()) })
             HStack(alignment: .firstTextBaseline, spacing: 10) {
-                Text(last.map { "\(WeightInput.format($0.weight))" } ?? "–")
+                Text(last.map { formatWeight($0.weight) } ?? "–")
                     .font(.system(size: 36, weight: .bold, design: .rounded).monospacedDigit())
-                Text("lb").font(.headline).foregroundStyle(.secondary)
+                Text(Units.unit).font(.headline).foregroundStyle(.secondary)
                 if let previous, abs(change) >= 0.05 {
-                    DeltaChip(text: "\(WeightInput.format(abs(change))) since \(previous.date.formatted(.dateTime.month(.abbreviated).day()))",
+                    DeltaChip(text: "\(formatWeight(abs(change))) since \(previous.date.formatted(.dateTime.month(.abbreviated).day()))",
                               up: change > 0, good: goodChange(change))
                 }
                 Spacer(minLength: 0)
@@ -131,22 +134,22 @@ struct WeightProgressCard: View {
             if pts.count >= 2 {
                 Chart {
                     ForEach(pts) { b in
-                        AreaMark(x: .value("Date", b.date), y: .value("lb", b.weight))
+                        AreaMark(x: .value("Date", b.date), y: .value("lb", Units.show(b.weight)))
                             .interpolationMethod(.monotone)
                             .foregroundStyle(LinearGradient(colors: [tint.opacity(0.35), tint.opacity(0)],
                                                             startPoint: .top, endPoint: .bottom))
-                        LineMark(x: .value("Date", b.date), y: .value("lb", b.weight))
+                        LineMark(x: .value("Date", b.date), y: .value("lb", Units.show(b.weight)))
                             .interpolationMethod(.monotone)
                             .foregroundStyle(tint)
                             .lineStyle(StrokeStyle(lineWidth: 3, lineCap: .round))
                     }
                     if let l = last {
-                        PointMark(x: .value("Date", l.date), y: .value("lb", l.weight))
+                        PointMark(x: .value("Date", l.date), y: .value("lb", Units.show(l.weight)))
                             .foregroundStyle(tint)
                             .symbolSize(90)
                     }
                     if let goal {
-                        RuleMark(y: .value("Goal", goal))
+                        RuleMark(y: .value("Goal", Units.show(goal)))
                             .lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 4]))
                             .foregroundStyle(Color.green.opacity(0.7))
                             .annotation(position: .top, alignment: .leading) {
@@ -164,7 +167,7 @@ struct WeightProgressCard: View {
             }
             HStack(spacing: 10) {
                 stat(goalText(last?.weight), "To goal", "flag.checkered", .green)
-                stat(trend.map { "\($0.slope >= 0 ? "+" : "−")\(String(format: "%.1f", abs($0.slope * 7))) lb" } ?? "–",
+                stat(trend.map { "\($0.slope >= 0 ? "+" : "−")\(String(format: "%.1f", Units.show(abs($0.slope * 7)))) \(Units.unit)" } ?? "–",
                      "Per week", "chart.line.uptrend.xyaxis", .blue)
                 stat(projected(trend).map { $0.formatted(.dateTime.month(.abbreviated).day()) } ?? "–",
                      "Goal date", "calendar", .purple)
@@ -187,7 +190,7 @@ struct WeightProgressCard: View {
         guard let goal, let w else { return goal == nil ? "Set a goal" : "–" }
         let d = goal - w
         if abs(d) < 0.5 { return "Reached" }
-        return "\(WeightInput.format(abs(d))) lb"
+        return "\(formatWeight(abs(d))) \(Units.unit)"
     }
 
     private func goodChange(_ change: Double) -> Bool? {
@@ -206,8 +209,8 @@ struct WeightProgressCard: View {
     }
 
     private func domain(_ pts: [BodyWeight]) -> ClosedRange<Double> {
-        var ws = pts.map(\.weight)
-        if let goal { ws.append(goal) }
+        var ws = pts.map { Units.show($0.weight) }
+        if let goal { ws.append(Units.show(goal)) }
         let lo = ws.min() ?? 0, hi = ws.max() ?? 1
         let pad = max(1, (hi - lo) * 0.15)
         return (lo - pad)...(hi + pad)
@@ -253,15 +256,15 @@ struct BodyWeightLogSheet: View {
                         IconBadge(systemName: "flag.checkered", tint: .green, size: 32)
                         Text("Goal weight").font(.subheadline.weight(.semibold))
                         Spacer()
-                        TextField("lb", text: $goalText)
+                        TextField(Units.unit, text: $goalText)
                             .keyboardType(.decimalPad)
                             .multilineTextAlignment(.trailing)
                             .font(.headline.monospacedDigit())
                             .frame(width: 90)
                             .onChange(of: goalText) { _, t in
-                                person.goalWeight = Double(t.replacingOccurrences(of: ",", with: "."))
+                                person.goalWeight = Units.parse(t)
                             }
-                        Text("lb").foregroundStyle(.secondary)
+                        Text(Units.unit).foregroundStyle(.secondary)
                     }
                     .card()
                     Text("Set the goal above your weight to gain, or below it to lose. Food targets follow it.")

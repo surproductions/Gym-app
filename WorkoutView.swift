@@ -131,7 +131,8 @@ struct WorkoutView: View {
                             onDeleteSet: { deleteSet($0, ex: ex) },
                             onSwap: { swapSlot = slot },
                             onTips: { tipsFor = ex },
-                            onStart: exerciseFullScreen ? { focus = FocusTarget(slotID: slot.id) } : nil
+                            onStart: exerciseFullScreen ? { focus = FocusTarget(slotID: slot.id) } : nil,
+                            personID: person?.id
                         )
                     }
                 } header: {
@@ -418,7 +419,7 @@ struct WorkoutView: View {
                 BentoStat(title: "Minutes", value: "\(minutes)", systemImage: "clock.fill", tint: day.color,
                           numeric: Double(minutes))
                     .staggeredAppear(0)
-                BentoStat(title: "Volume", value: "\(compactNumber(volume)) lb", systemImage: "scalemass.fill",
+                BentoStat(title: "Volume", value: "\(compactNumber(Units.show(volume))) \(Units.unit)", systemImage: "scalemass.fill",
                           tint: day.color, numeric: volume)
                     .staggeredAppear(1)
             }
@@ -641,7 +642,7 @@ struct WorkoutView: View {
     /// " at 95 lb" for the next exercise's working weight, when it has one.
     private func weightNote(_ ex: Exercise) -> String {
         guard let w = autoTarget(for: ex)?.weight ?? latestEntry(for: ex)?.weight, w > 0 else { return "" }
-        return " at \(formatWeight(w)) lb\(ex.isAssisted ? " assist" : "")"
+        return " at \(formatWeight(w)) \(Units.unit)\(ex.isAssisted ? " assist" : "")"
     }
 
     /// The next unfinished exercise after this one in the workout's order (wrapping around), if any.
@@ -815,7 +816,7 @@ struct WorkoutView: View {
         let older = setsFor(ex).filter { !cal.isDateInToday($0.date) }
         guard let lastDay = older.last.map({ cal.startOfDay(for: $0.date) }) else {
             guard let prev = previousEntry(for: ex) else { return nil }
-            return "Last time: \(formatWeight(prev.weight)) lb · \(prev.date.formatted(.dateTime.month(.abbreviated).day()))"
+            return "Last time: \(formatWeight(prev.weight)) \(Units.unit) · \(prev.date.formatted(.dateTime.month(.abbreviated).day()))"
         }
         let sets = older.filter { cal.isDate($0.date, inSameDayAs: lastDay) }.sorted { $0.setIndex < $1.setIndex }
         let unit = ex.isTimed ? "s" : ""
@@ -842,8 +843,8 @@ struct WorkoutView: View {
             UINotificationFeedbackGenerator().notificationOccurred(.success)
             withAnimation {
                 prBanner = ex.isTimed
-                    ? "\(ex.name): \(reps) s\(weight > 0 ? " with \(formatWeight(weight)) lb" : "")"
-                    : "\(ex.name): \(formatWeight(weight)) lb × \(reps)"
+                    ? "\(ex.name): \(reps) s\(weight > 0 ? " with \(formatWeight(weight)) \(Units.unit)" : "")"
+                    : "\(ex.name): \(formatWeight(weight)) \(Units.unit) × \(reps)"
             }
         }
 
@@ -901,7 +902,8 @@ struct WorkoutView: View {
                 if let n = nextSlot { withAnimation(Design.spring) { focus = FocusTarget(slotID: n.id) } } else { focus = nil }
             },
             onClose: { focus = nil },
-            onFinishWorkout: { completeAfterSheet() })
+            onFinishWorkout: { completeAfterSheet() },
+            personID: person?.id)
         return AnyView(view)
     }
 
@@ -965,7 +967,7 @@ struct WorkoutView: View {
                   let top = todaySets(for: ex).max(by: { score($0, ex) < score($1, ex) }),
                   score(top, ex) > before else { continue }
             records.append(WorkoutRecord(name: ex.name,
-                                         detail: ex.isTimed ? "\(top.reps) s" : "\(formatWeight(top.weight)) lb × \(top.reps)"))
+                                         detail: ex.isTimed ? "\(top.reps) s" : "\(formatWeight(top.weight)) \(Units.unit) × \(top.reps)"))
         }
         let worked = exercises.filter { !todaySets(for: $0).isEmpty }.count
         return WorkoutSummary(title: day.title, date: s.startedAt, duration: Date.now.timeIntervalSince(s.startedAt),
@@ -1038,18 +1040,20 @@ struct WorkoutView: View {
             var weight: Double?
             for d in days.prefix(sessionsNeeded) {
                 let sets = older.filter { cal.isDate($0.date, inSameDayAs: d) }
+                // A set rated "Max" (nothing left) means the weight isn't ready to go up yet.
                 guard sets.count >= ex.sets, let sw = sets.first?.weight,
-                      sets.allSatisfy({ $0.weight == sw && $0.reps >= top }) else { return nil }
+                      sets.allSatisfy({ $0.weight == sw && $0.reps >= top }),
+                      !sets.contains(where: { $0.effort == Effort.max.rawValue }) else { return nil }
                 if let weight, weight != sw { return nil }
                 weight = sw
             }
             guard let w = weight else { return nil }
             if ex.isAssisted {
                 guard w > 0, w >= current else { return nil }
-                return max(0, w - ex.step)
+                return max(0, w - Units.progressionStepLb(ex.step))
             }
             guard w >= current else { return nil }
-            return w + ex.step
+            return w + Units.progressionStepLb(ex.step)
         }
 
         let doneDays = Set(sessions
@@ -1064,8 +1068,8 @@ struct WorkoutView: View {
             return hist.last { $0.date < endOfDay }?.weight
         }
         guard weight(onDay: doneDays[0]) == current, weight(onDay: doneDays[1]) == current else { return nil }
-        if ex.isAssisted { return current > 0 ? max(0, current - ex.step) : nil }
-        return current + ex.step
+        if ex.isAssisted { return current > 0 ? max(0, current - Units.progressionStepLb(ex.step)) : nil }
+        return current + Units.progressionStepLb(ex.step)
     }
 
     /// Auto-progression: the new weight to use today, if it's time to go up and nothing's logged yet today.
@@ -1076,8 +1080,8 @@ struct WorkoutView: View {
               let new = suggestion(for: ex, sessionsNeeded: max(1, autoProgressSessions)) else { return nil }
         let times = autoProgressSessions <= 1 ? "last time" : "\(autoProgressSessions) times in a row"
         let note = ex.isAssisted
-            ? "Auto: less help, \(formatWeight(old)) → \(formatWeight(new)) lb (you hit every rep \(times))"
-            : "Auto: up from \(formatWeight(old)) to \(formatWeight(new)) lb (you hit every rep \(times))"
+            ? "Auto: less help, \(formatWeight(old)) → \(formatWeight(new)) \(Units.unit) (you hit every rep \(times))"
+            : "Auto: up from \(formatWeight(old)) to \(formatWeight(new)) \(Units.unit) (you hit every rep \(times))"
         return (new, note)
     }
 
@@ -1099,7 +1103,7 @@ struct WorkoutView: View {
             let done = todaySets(for: ex).count
             let w = autoTarget(for: ex)?.weight ?? latestEntry(for: ex)?.weight
             let setNo = "Set \(min(done + 1, max(ex.sets, done + 1))) of \(ex.sets)"
-            let weightPart: String? = (w ?? 0) > 0 ? "\(formatWeight(w ?? 0)) lb" : nil
+            let weightPart: String? = (w ?? 0) > 0 ? "\(formatWeight(w ?? 0)) \(Units.unit)" : nil
             exerciseName = ex.name
             if ex.isTimed {
                 setText = ([setNo, ex.reps] + [weightPart.map { "+" + $0 }].compactMap { $0 }).joined(separator: " · ")
@@ -1188,18 +1192,27 @@ struct ExerciseRow: View {
     var onTips: () -> Void = {}
     /// Opens the full-screen mode; nil when that option is off.
     var onStart: (() -> Void)? = nil
+    /// Who's lifting (for notes and warm-up ticks).
+    var personID: UUID? = nil
 
     @State private var text = ""
     @State private var reps = 8
+    @State private var showPlates = false
+    @State private var editingNote = false
+    @State private var noteDraft = ""
+    @AppStorage(Units.key) private var useKg = false
+
+    private var note: String? { personID.flatMap { ExerciseNotes.shared.note(person: $0, exercise: exercise.id) } }
 
     /// Content under the header lines up with the thumbnail.
     private var indent: CGFloat { 44 }
 
     /// Weight buttons move in plate-sized jumps (2.5 lb for small lifts).
-    private var weightStep: Double { exercise.step < 5 ? exercise.step : 5 }
+    /// −/+ step in the display unit (5 lb, or 2.5 kg).
+    private var weightStep: Double { Units.stepShown(forLbStep: exercise.step) }
     private var repStep: Int { exercise.isTimed ? 5 : 1 }
     private var repRange: ClosedRange<Int> { 1...(exercise.isTimed ? 600 : 100) }
-    private var weightUnit: String { exercise.isAssisted ? "lb assist" : exercise.weighted ? "lb" : "lb added" }
+    private var weightUnit: String { exercise.isAssisted ? "\(Units.unit) assist" : exercise.weighted ? Units.unit : "\(Units.unit) added" }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -1213,9 +1226,22 @@ struct ExerciseRow: View {
                            accessibility: "Form tips for \(exercise.name)", action: onTips)
                 ActionChip(title: "Swap", systemImage: "arrow.triangle.swap", tint: .secondary,
                            accessibility: "Swap \(exercise.name)", action: onSwap)
+                moreMenu
                 Spacer(minLength: 0)
             }
             .padding(.leading, indent)
+
+            if let note {
+                Button { startNote() } label: {
+                    Label(note, systemImage: "note.text")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+                .buttonStyle(.plain)
+                .padding(.leading, indent)
+            }
 
             // Weight and reps: two matching cards (label, big number, − and +), like the reference design.
             HStack(spacing: 10) {
@@ -1240,6 +1266,11 @@ struct ExerciseRow: View {
             }
             .padding(.leading, indent)
 
+            if todaySets.isEmpty && !isDone, let pid = personID, let w = current, w > 0 {
+                WarmupStrip(exercise: exercise, working: Units.parse(text) ?? w, person: pid, tint: tint)
+                    .padding(.leading, indent)
+            }
+
             logButtons
                 .padding(.leading, indent)
 
@@ -1250,11 +1281,12 @@ struct ExerciseRow: View {
                             Text("Set \(s.setIndex)").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
                                 .frame(width: 44, alignment: .leading)
                             Text(exercise.isTimed
-                                 ? "\(s.reps) s\(s.weight > 0 ? " · \(formatWeight(s.weight)) lb" : "")"
-                                 : "\(formatWeight(s.weight)) lb × \(s.reps)")
+                                 ? "\(s.reps) s\(s.weight > 0 ? " · \(formatWeight(s.weight)) \(Units.unit)" : "")"
+                                 : "\(formatWeight(s.weight)) \(Units.unit) × \(s.reps)")
                                 .font(.subheadline.monospacedDigit())
                             if isTodaysPR(s) { Text("🏆").font(.caption) }
                             Spacer()
+                            EffortMenu(set: s, tint: tint)
                             Button {
                                 onDeleteSet(s)
                             } label: {
@@ -1292,8 +1324,8 @@ struct ExerciseRow: View {
                     onSetWeight(s)
                 } label: {
                     VStack(alignment: .leading, spacing: 2) {
-                        Label(exercise.isAssisted ? "Ready for less help: try \(formatWeight(s)) lb"
-                              : "Ready to go up: try \(formatWeight(s)) lb",
+                        Label(exercise.isAssisted ? "Ready for less help: try \(formatWeight(s)) \(Units.unit)"
+                              : "Ready to go up: try \(formatWeight(s)) \(Units.unit)",
                               systemImage: exercise.isAssisted ? "arrow.down.circle.fill" : "arrow.up.circle.fill")
                             .font(.subheadline.bold())
                         Text("You hit your target reps last time. Tap to use it.")
@@ -1326,13 +1358,53 @@ struct ExerciseRow: View {
         }
     }
 
+    /// Plate calculator and the exercise note, tucked in one small button so the chip row never wraps.
+    private var moreMenu: some View {
+        Menu {
+            if PlateMath.usesBarbell(exercise) {
+                Button { showPlates = true } label: { Label("Plate calculator", systemImage: "circle.grid.2x1") }
+            }
+            Button { startNote() } label: {
+                Label(note == nil ? "Add a note" : "Edit note", systemImage: "note.text")
+            }
+        } label: {
+            SymbolBox(name: "ellipsis", size: Design.actionIcon)
+                .frame(width: Design.actionHeight, height: Design.actionHeight)
+                .foregroundStyle(.secondary)
+                .background(Design.tileFill, in: Circle())
+        }
+        .accessibilityLabel("More for \(exercise.name)")
+        .sheet(isPresented: $showPlates) {
+            PlateCalculatorSheet(totalLb: Units.parse(text) ?? current ?? 0)
+        }
+        .alert("Note for \(exercise.name)", isPresented: $editingNote) {
+            TextField("e.g. left shoulder tight, use the blue machine", text: $noteDraft)
+            Button("Save") {
+                if let pid = personID { ExerciseNotes.shared.set(noteDraft, person: pid, exercise: exercise.id) }
+            }
+            if note != nil {
+                Button("Delete note", role: .destructive) {
+                    if let pid = personID { ExerciseNotes.shared.set(nil, person: pid, exercise: exercise.id) }
+                }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Shows every time you do this exercise.")
+        }
+    }
+
+    private func startNote() {
+        noteDraft = note ?? ""
+        editingNote = true
+    }
+
     /// Start (full screen) as the main button with a quick Log set beside it, or just Log set when the
     /// full-screen option is off.
     @ViewBuilder
     private var logButtons: some View {
         let log = Button {
             commit()
-            onLogSet(Double(text.replacingOccurrences(of: ",", with: ".")) ?? current ?? 0, reps)
+            onLogSet(Units.parse(text) ?? current ?? 0, reps)
         } label: {
             CenteredLabel(onStart == nil ? "Log set \(todaySets.count + 1)" : "Log", systemImage: "plus.circle.fill")
         }
@@ -1405,17 +1477,19 @@ struct ExerciseRow: View {
         return top?.id == s.id && score(s) > best
     }
 
+    /// Steps in the display unit; stored in pounds.
     private func stepWeight(_ delta: Double) {
-        let base = Double(text.replacingOccurrences(of: ",", with: ".")) ?? current ?? 0
-        let v = max(0, base + delta)
-        text = formatWeight(v)
-        onSetWeight(v)
+        let shown = Double(text.replacingOccurrences(of: ",", with: ".")) ?? Units.show(current ?? 0)
+        let v = max(0, ((shown + delta) * 100).rounded() / 100)
+        let lb = Units.toLb(v)
+        text = formatWeight(lb)
+        onSetWeight(lb)
     }
 
     private func commit() {
-        let trimmed = text.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: ",", with: ".")
+        let trimmed = text.trimmingCharacters(in: .whitespaces)
         if trimmed.isEmpty { onSetWeight(nil); return }
-        if let v = Double(trimmed) { onSetWeight(max(0, v)) } else { text = formatWeight(current) }
+        if let lb = Units.parse(trimmed) { onSetWeight(max(0, lb)) } else { text = formatWeight(current) }
     }
 }
 

@@ -143,7 +143,7 @@ struct WorkoutSummary: Identifiable {
 
     var shareText: String {
         var lines = ["Workout complete: \(title) (\(date.formatted(date: .abbreviated, time: .omitted)))",
-                     "\(clock(duration)) · \(compactNumber(volume)) lb volume · \(exercises) exercises · \(sets) sets"]
+                     "\(clock(duration)) · \(compactNumber(Units.show(volume))) \(Units.unit) volume · \(exercises) exercises · \(sets) sets"]
         if !records.isEmpty { lines.append("New records: " + records.map { "\($0.name) \($0.detail)" }.joined(separator: "; ")) }
         lines.append("Logged with Gym Log")
         return lines.joined(separator: "\n")
@@ -211,7 +211,7 @@ struct WorkoutCompleteSheet: View {
                 Grid(horizontalSpacing: 10, verticalSpacing: 10) {
                     GridRow {
                         tile(0, "Duration", "clock.fill", Color(hex: 0x3D8BFF), summary.duration) { clock($0) }
-                        tile(1, "Volume (lb)", "dumbbell.fill", Color(hex: 0x8B6CFF), summary.volume) { compactNumber($0) }
+                        tile(1, "Volume (\(Units.unit))", "dumbbell.fill", Color(hex: 0x8B6CFF), Units.show(summary.volume)) { compactNumber($0) }
                     }
                     GridRow {
                         tile(2, "Exercises", "figure.strengthtraining.traditional", Color(hex: 0x2EC4D6), Double(summary.exercises)) { "\(Int($0.rounded()))" }
@@ -280,7 +280,7 @@ struct WorkoutCompleteSheet: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(change >= 0 ? "More volume than last time" : "Less volume than last time")
                     .font(.subheadline.weight(.semibold))
-                Text("\(compactNumber(summary.volume)) lb vs \(compactNumber(prev)) lb last \(summary.title)")
+                Text("\(compactNumber(Units.show(summary.volume))) \(Units.unit) vs \(compactNumber(Units.show(prev))) \(Units.unit) last \(summary.title)")
                     .font(.caption).foregroundStyle(.secondary)
             }
             Spacer(minLength: 0)
