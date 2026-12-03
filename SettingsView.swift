@@ -12,6 +12,13 @@ struct SettingsView: View {
     @State private var newName = ""
     @State private var todayWeight = ""
     @State private var personToDelete: Person?
+    @Environment(\.dismiss) private var dismiss
+    /// Opened from the profile picture: shows a Done button.
+    var inSheet = false
+
+    init(inSheet: Bool = false) {
+        self.inSheet = inSheet
+    }
 
     private var person: Person? {
         people.first { $0.id.uuidString == activePersonID } ?? people.first
@@ -81,7 +88,12 @@ struct SettingsView: View {
             .labelStyle(BadgeLabelStyle())
             .cleanSections()
             .scrollDismissesKeyboard(.immediately)
-            .navigationTitle("People")
+            .navigationTitle("Profile")
+            .toolbar {
+                if inSheet {
+                    ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+                }
+            }
             .themedBackground()
             .confirmationDialog(
                 "Delete \(personToDelete?.name ?? "")?",

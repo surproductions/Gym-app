@@ -1,0 +1,543 @@
+import Charts
+import SwiftUI
+import SwiftData
+
+/// Home: today at a glance, what's next, your plan and how you're progressing.
+struct HomeView: View {
+    @Binding var tab: AppTab
+    @Query(sort: \Person.createdAt) private var people: [Person]
+    @Query(sort: \Session.startedAt) private var sessions: [Session]
+    @Query(sort: \SetEntry.date) private var sets: [SetEntry]
+    @Query(sort: \FoodEntry.date) private var foods: [FoodEntry]
+    @Query(sort: \WaterEntry.date) private var water: [WaterEntry]
+    @Query(sort: \BodyWeight.date) private var bodyWeights: [BodyWeight]
+    @AppStorage("activePersonID") private var activePersonID = ""
+    @AppStorage("trainingDays") private var trainingDaysRaw = "2,3,4,5,6"
+    @AppStorage(PlanLibrary.currentKey) private var planIDRaw = PlanLibrary.split5.id
+    @State private var planSheet: PlanSheetMode?
+    @State private var store = ProgramStore.shared
+
+    enum PlanSheetMode: String, Identifiable {
+        case browse, ask
+        var id: String { rawValue }
+    }
+
+    private let cal = Calendar.current
+
+    private var person: Person? { people.first { $0.id.uuidString == activePersonID } ?? people.first }
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                if let p = person {
+                    HomeContent(person: p, data: data(for: p), tab: $tab, planSheet: $planSheet)
+                        .id("\(p.id)-\(planIDRaw)-\(trainingDaysRaw)-\(store.days.count)")
+                }
+            }
+            .themedBackground()
+            .navigationTitle("Home")
+            .profileToolbar()
+            .sheet(item: $planSheet) { mode in
+                if let p = person {
+                    PlanPickerSheet(context: planContext(p), autoAsk: mode == .ask)
+                }
+            }
+        }
+    }
+
+    private func data(for p: Person) -> HomeData {
+        HomeData(person: p,
+                 sessions: sessions.filter { $0.personID == p.id },
+                 sets: sets.filter { $0.personID == p.id },
+                 foods: foods.filter { $0.personID == p.id },
+                 water: water.filter { $0.personID == p.id },
+                 bodyWeights: bodyWeights.filter { $0.personID == p.id })
+    }
+
+    private func planContext(_ p: Person) -> PlanContext {
+        let d = data(for: p)
+        let start = cal.date(byAdding: .day, value: -28, to: .now) ?? .now
+        let recent = d.finished.filter { $0.startedAt >= start }
+        let avg = recent.isEmpty ? 0 : recent.reduce(0) { $0 + $1.duration } / Double(recent.count) / 60
+        var missed = 0
+        for i in 1...28 {
+            guard let day = cal.date(byAdding: .day, value: -i, to: cal.startOfDay(for: .now)) else { continue }
+            if Goals.isTrainingDay(day) && !d.trained(day) { missed += 1 }
+        }
+        return PlanContext(goalWeight: p.goalWeight, bodyWeight: d.bodyWeights.last?.weight,
+                           workoutsLast4Weeks: recent.count, avgMinutes: avg,
+                           trainingDaysSet: Goals.trainingDays.count, missedLast4Weeks: missed)
+    }
+}
+
+struct HomeGoal {
+    let title: String
+    let done: Bool
+}
+
+struct LiftSummary: Identifiable {
+    let name: String
+    let weight: Double
+    let change: Double
+    let exercise: Exercise
+    var id: String { exercise.id }
+}
+
+/// Everything the Home cards need for one person, worked out once.
+struct HomeData {
+    let person: Person
+    let sessions: [Session]
+    let sets: [SetEntry]
+    let foods: [FoodEntry]
+    let water: [WaterEntry]
+    let bodyWeights: [BodyWeight]
+    private let cal = Calendar.current
+
+    var finished: [Session] { sessions.filter(\.isFinished) }
+    var live: Session? { sessions.first { !$0.isFinished } }
+
+    func trained(_ d: Date) -> Bool { finished.contains { cal.isDate($0.startedAt, inSameDayAs: d) } }
+
+    var bodyWeight: Double? { bodyWeights.last?.weight }
+
+    var calorieTarget: Double {
+        person.calorieTarget ?? FoodTargets.suggestedCalories(bodyWeight: bodyWeight, goal: person.goalWeight)
+    }
+    var proteinTarget: Double {
+        person.proteinTarget ?? FoodTargets.suggestedProtein(goal: person.goalWeight, bodyWeight: bodyWeight)
+    }
+
+    var todayFoods: [FoodEntry] { foods.filter { cal.isDateInToday($0.date) } }
+    var kcalToday: Double { todayFoods.reduce(0) { $0 + $1.calories } }
+    var proteinToday: Double { todayFoods.reduce(0) { $0 + $1.protein } }
+    var waterToday: Double { Goals.ounces(on: .now, water) }
+    var waterGoal: Double { Goals.waterGoal(person: person, bodyWeight: bodyWeight) }
+
+    /// Today's goals.
+    var goals: [HomeGoal] {
+        var out = [
+            HomeGoal(title: "Water", done: waterToday >= waterGoal),
+            HomeGoal(title: "Protein", done: proteinToday >= proteinTarget),
+            HomeGoal(title: "Calories", done: kcalToday >= calorieTarget * 0.95),
+        ]
+        if Goals.isTrainingDay(.now) || trained(.now) { out.append(HomeGoal(title: "Workout", done: trained(.now))) }
+        return out
+    }
+
+    var streak: Int {
+        Goals.streak({ trained($0) }, skip: { !Goals.isTrainingDay($0) && !trained($0) })
+    }
+
+    var week: DateInterval? { cal.dateInterval(of: .weekOfYear, for: .now) }
+
+    var workoutsThisWeek: Int {
+        guard let w = week else { return 0 }
+        return Set(finished.filter { w.contains($0.startedAt) }.map { cal.startOfDay(for: $0.startedAt) }).count
+    }
+
+    var volumeThisWeek: Double {
+        guard let w = week else { return 0 }
+        return sets.filter { w.contains($0.date) }.reduce(0) { $0 + $1.weight * Double($1.reps) }
+    }
+
+    var prsThisMonth: Int {
+        let start = cal.startOfMonth(for: .now)
+        let ids = Set(sets.filter { $0.date >= start }.map(\.exerciseID))
+        var count = 0
+        for id in ids {
+            guard let ex = Program.exercise(id) else { continue }
+            let before = sets.filter { $0.exerciseID == id && $0.date < start }
+                .map { setScore(weight: $0.weight, reps: $0.reps, exercise: ex) }.max()
+            let now = sets.filter { $0.exerciseID == id && $0.date >= start }
+                .map { setScore(weight: $0.weight, reps: $0.reps, exercise: ex) }.max() ?? 0
+            if let before, now > before { count += 1 }
+        }
+        return count
+    }
+
+    var nextDay: WorkoutDay { Planner.nextDay(finished: finished.sorted { $0.startedAt < $1.startedAt }) }
+
+    /// The three lifts you logged most recently, with the change since you first logged them.
+    var recentLifts: [LiftSummary] {
+        var seen = Set<String>()
+        var out: [LiftSummary] = []
+        for s in sets.reversed() where s.weight > 0 && !seen.contains(s.exerciseID) {
+            seen.insert(s.exerciseID)
+            guard let ex = Program.exercise(s.exerciseID) else { continue }
+            let mine = sets.filter { $0.exerciseID == s.exerciseID }
+            let lastDay = mine.filter { cal.isDate($0.date, inSameDayAs: s.date) }.map(\.weight).max() ?? s.weight
+            let firstDate = mine.first?.date ?? s.date
+            let firstDay = mine.filter { cal.isDate($0.date, inSameDayAs: firstDate) }.map(\.weight).max() ?? lastDay
+            out.append(LiftSummary(name: ex.name, weight: lastDay, change: lastDay - firstDay, exercise: ex))
+            if out.count == 3 { break }
+        }
+        return out
+    }
+
+    func weekStatus(_ d: Date) -> Color {
+        if trained(d) { return .green }
+        if d < cal.startOfDay(for: .now) && Goals.isTrainingDay(d) && d >= cal.startOfDay(for: person.createdAt) { return .red }
+        return .clear
+    }
+}
+
+private struct HomeContent: View {
+    let person: Person
+    let data: HomeData
+    @Binding var tab: AppTab
+    @Binding var planSheet: HomeView.PlanSheetMode?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 18) {
+            PersonPicker()
+            HomeGreeting(name: person.name).staggeredAppear(0)
+            TodayGoalsCard(data: data) { tab = .food }.staggeredAppear(1)
+            NextWorkoutCard(data: data) { tab = .workout }.staggeredAppear(2)
+            WeekStrip(data: data) { tab = .calendar }.staggeredAppear(3)
+            HomeBento(data: data)
+            HStack(spacing: 12) {
+                GradientTile(title: "Volume", value: "\(compactNumber(data.volumeThisWeek)) lb", subtitle: "Lifted this week",
+                             systemImage: "chart.bar.fill", colors: [Color(hex: 0x4F6BFF), Color(hex: 0x7B4DEB)],
+                             numeric: data.volumeThisWeek)
+                GradientTile(title: "Records", value: "\(data.prsThisMonth)", subtitle: "PRs this month",
+                             systemImage: "trophy.fill", colors: [Color(hex: 0xFF8A4C), Color(hex: 0xE5487F)],
+                             numeric: Double(data.prsThisMonth))
+            }
+            .staggeredAppear(8)
+            PlanCard(data: data, planSheet: $planSheet)
+            ProgressPreview(data: data) { tab = .progress }
+        }
+        .padding()
+        .padding(.bottom, 20)
+    }
+}
+
+private struct HomeGreeting: View {
+    let name: String
+
+    private var greeting: String {
+        switch Calendar.current.component(.hour, from: .now) {
+        case 5..<12: return "Good morning"
+        case 12..<17: return "Good afternoon"
+        default: return "Good evening"
+        }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(Date.now.formatted(.dateTime.weekday(.wide).month(.wide).day()).uppercased())
+                .font(.caption.weight(.bold))
+                .foregroundStyle(.secondary)
+            Text("\(greeting), \(name)").font(.title2.bold()).lineLimit(1).minimumScaleFactor(0.7)
+        }
+        .padding(.horizontal, 4)
+    }
+}
+
+/// "Needs attention" style: today's goals with a percent ring.
+private struct TodayGoalsCard: View {
+    let data: HomeData
+    let open: () -> Void
+
+    var body: some View {
+        let goals = data.goals
+        let done = goals.filter { $0.done }.count
+        let left = goals.filter { !$0.done }.map { $0.title }
+        let ratio = goals.isEmpty ? 0 : Double(done) / Double(goals.count)
+        let allDone = left.isEmpty
+        Button(action: open) {
+            HStack(spacing: 14) {
+                IconBadge(systemName: allDone ? "checkmark.seal.fill" : "target", tint: allDone ? .green : .orange, size: 46)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(allDone ? "All goals hit" : "Today's goals").font(.headline).foregroundStyle(.primary)
+                    Text(allDone ? "Nice work. Rest up." : "\(done) of \(goals.count) done · \(left.joined(separator: ", ")) left")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(2)
+                        .multilineTextAlignment(.leading)
+                }
+                Spacer(minLength: 6)
+                ZStack {
+                    ScoreRing(progress: ratio, tint: allDone ? .green : .blue, lineWidth: 7)
+                    Text("\(Int((ratio * 100).rounded()))%").font(.caption.bold().monospacedDigit()).foregroundStyle(.primary)
+                }
+                .frame(width: 60, height: 60)
+            }
+            .card()
+        }
+        .buttonStyle(PressableStyle(scale: 0.98))
+    }
+}
+
+/// The next workout on a bold gradient, with a Start (or Resume) button.
+private struct NextWorkoutCard: View {
+    let data: HomeData
+    let start: () -> Void
+
+    var body: some View {
+        let live = data.live
+        let day = live.map { Program.day($0.dayID) } ?? data.nextDay
+        let minutes = day.exercises.reduce(0) { $0 + $1.sets * ($1.rest + 45) } / 60
+        let colors = PlanLibrary.plan(PlanLibrary.currentID)?.colors ?? [Color(hex: 0x4F6BFF), Color(hex: 0x7B4DEB)]
+        VStack(alignment: .leading, spacing: 14) {
+            HStack {
+                Text(live == nil ? "UP NEXT" : "IN PROGRESS")
+                    .font(.caption.weight(.heavy))
+                    .opacity(0.85)
+                Spacer()
+                if live != nil { PulseBadge(tint: .white) }
+            }
+            VStack(alignment: .leading, spacing: 4) {
+                Text(day.title).font(.title2.bold())
+                Text(live.map { "\($0.completedIDs.count) of \($0.totalCount) exercises done" }
+                     ?? "\(day.exercises.count) exercises · about \(max(10, minutes)) min")
+                    .font(.subheadline).opacity(0.9)
+            }
+            FlowLayout(spacing: 6) {
+                ForEach(day.exercises.prefix(4)) { ex in
+                    Text(ex.name.components(separatedBy: " (").first ?? ex.name)
+                        .font(.caption.weight(.semibold))
+                        .padding(.horizontal, 10).padding(.vertical, 5)
+                        .background(.white.opacity(0.2), in: Capsule())
+                }
+                if day.exercises.count > 4 {
+                    Text("+\(day.exercises.count - 4)")
+                        .font(.caption.weight(.semibold))
+                        .padding(.horizontal, 10).padding(.vertical, 5)
+                        .background(.white.opacity(0.2), in: Capsule())
+                }
+            }
+            Button(action: start) {
+                HStack(spacing: 8) {
+                    Image(systemName: live == nil ? "play.fill" : "arrow.right")
+                    Text(live == nil ? "Start workout" : "Resume workout")
+                }
+                .font(.headline)
+                .frame(maxWidth: .infinity)
+                .frame(height: 48)
+                .foregroundStyle(colors[0])
+                .background(.white, in: Capsule())
+            }
+            .buttonStyle(PressableStyle())
+        }
+        .foregroundStyle(.white)
+        .padding(18)
+        .background(LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing),
+                    in: RoundedRectangle(cornerRadius: Design.cardCorner, style: .continuous))
+        .shadow(color: colors[0].opacity(0.35), radius: 16, y: 8)
+    }
+}
+
+/// Seven dots for this week: green = trained, red = missed training day, outline = planned.
+private struct WeekStrip: View {
+    let data: HomeData
+    let open: () -> Void
+    private let cal = Calendar.current
+
+    var body: some View {
+        let start = data.week?.start ?? cal.startOfDay(for: .now)
+        let days = (0..<7).compactMap { cal.date(byAdding: .day, value: $0, to: start) }
+        Button(action: open) {
+            VStack(alignment: .leading, spacing: 12) {
+                CardHeader(title: "This week", systemImage: "calendar", tint: .blue,
+                           trailing: "\(data.workoutsThisWeek) of \(Goals.trainingDays.count) workouts")
+                HStack(spacing: 0) {
+                    ForEach(days, id: \.self) { d in
+                        dayDot(d).frame(maxWidth: .infinity)
+                    }
+                }
+            }
+            .card()
+        }
+        .buttonStyle(PressableStyle(scale: 0.98))
+    }
+
+    private func dayDot(_ d: Date) -> some View {
+        let color = data.weekStatus(d)
+        let today = cal.isDateInToday(d)
+        let planned = Goals.isTrainingDay(d)
+        return VStack(spacing: 6) {
+            Text(d.formatted(.dateTime.weekday(.narrow)))
+                .font(.caption2.weight(.bold))
+                .foregroundStyle(today ? Color.primary : Color.secondary)
+            ZStack {
+                Circle()
+                    .fill(color == .clear ? Color.clear : color.opacity(0.9))
+                Circle()
+                    .strokeBorder(color == .clear ? (planned ? Color.secondary.opacity(0.5) : Color.secondary.opacity(0.15)) : .clear,
+                                  lineWidth: 2)
+                if color == .green {
+                    Image(systemName: "checkmark").font(.caption2.weight(.heavy)).foregroundStyle(.white)
+                }
+            }
+            .frame(width: 30, height: 30)
+            .overlay(Circle().strokeBorder(today ? Color.primary.opacity(0.8) : .clear, lineWidth: 2).padding(-4))
+        }
+        .foregroundStyle(.primary)
+    }
+}
+
+private struct HomeBento: View {
+    let data: HomeData
+
+    var body: some View {
+        let planned = Goals.trainingDays.count
+        let toGo = max(0, planned - data.workoutsThisWeek)
+        let waterLeft = max(0, data.waterGoal - data.waterToday)
+        let proteinLeft = max(0, data.proteinTarget - data.proteinToday)
+        LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], spacing: 12) {
+            DashTile(value: "\(data.workoutsThisWeek)", label: "Workouts this week",
+                     systemImage: "figure.strengthtraining.traditional", tint: .green,
+                     note: toGo == 0 ? "Week complete" : "\(toGo) to go", noteColor: toGo == 0 ? .green : .orange)
+                .staggeredAppear(4)
+            DashTile(value: "\(data.streak)", label: "Day streak", systemImage: "flame.fill", tint: .orange,
+                     note: data.streak > 0 ? "Keep it going" : "Start one today", noteColor: .secondary)
+                .staggeredAppear(5)
+            DashTile(value: WaterShared.format(data.waterToday, ml: false), label: "Water today",
+                     systemImage: "drop.fill", tint: .cyan,
+                     note: waterLeft <= 0 ? "Goal hit" : "\(WaterShared.format(waterLeft, ml: false)) to go",
+                     noteColor: waterLeft <= 0 ? .green : .cyan)
+                .staggeredAppear(6)
+            DashTile(value: "\(Int(data.proteinToday)) g", label: "Protein today",
+                     systemImage: "bolt.heart.fill", tint: .red,
+                     note: proteinLeft <= 0 ? "Goal hit" : "\(Int(proteinLeft)) g to go",
+                     noteColor: proteinLeft <= 0 ? .green : .red)
+                .staggeredAppear(7)
+        }
+    }
+}
+
+/// Current plan, its days, and quick ways to switch or ask AI.
+private struct PlanCard: View {
+    let data: HomeData
+    @Binding var planSheet: HomeView.PlanSheetMode?
+
+    var body: some View {
+        let plan = PlanLibrary.plan(PlanLibrary.currentID)
+        let colors = plan?.colors ?? [Color(hex: 0x8E8E93), Color(hex: 0x636366)]
+        let next = data.live.map(\.dayID) ?? data.nextDay.id
+        VStack(alignment: .leading, spacing: 10) {
+            SectionTitle("Training plan")
+            VStack(alignment: .leading, spacing: 14) {
+                HStack(spacing: 12) {
+                    Image(systemName: plan?.symbol ?? "list.bullet.rectangle")
+                        .font(.system(size: 17, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .frame(width: 44, height: 44)
+                        .background(LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing),
+                                    in: RoundedRectangle(cornerRadius: 13, style: .continuous))
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(PlanLibrary.currentName).font(.headline)
+                        Text("\(Program.days.count) workouts · \(Goals.trainingDays.count) days a week")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                }
+                FlowLayout(spacing: 6) {
+                    ForEach(Program.days) { d in
+                        let isNext = d.id == next
+                        Text(isNext ? "Next: \(d.short)" : d.short)
+                            .font(.caption.weight(.semibold))
+                            .padding(.horizontal, 10).padding(.vertical, 6)
+                            .background(isNext ? AnyShapeStyle(LinearGradient(colors: colors, startPoint: .leading, endPoint: .trailing))
+                                               : AnyShapeStyle(Design.tileFill), in: Capsule())
+                            .foregroundStyle(isNext ? Color.white : Color.primary)
+                    }
+                }
+                HStack(spacing: 10) {
+                    Button { planSheet = .browse } label: {
+                        CenteredLabel("Switch plan", systemImage: "arrow.triangle.2.circlepath")
+                    }
+                    .buttonStyle(SecondaryButtonStyle(height: 44))
+                    Button { planSheet = .ask } label: {
+                        CenteredLabel("Ask AI", systemImage: "sparkles")
+                    }
+                    .buttonStyle(PrimaryButtonStyle(tint: Color(hex: 0x6D5DF6), height: 44))
+                }
+            }
+            .card()
+        }
+        .staggeredAppear(9)
+    }
+}
+
+/// Body weight trend and your latest lifts, with a link to the Progress tab.
+private struct ProgressPreview: View {
+    let data: HomeData
+    let open: () -> Void
+
+    var body: some View {
+        let lifts = data.recentLifts
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .firstTextBaseline) {
+                Text("Progress").font(.title3.bold())
+                Spacer()
+                Button("View all", action: open).font(.subheadline.weight(.semibold))
+            }
+            .padding(.horizontal, 4)
+            VStack(alignment: .leading, spacing: 14) {
+                weightRow
+                if !lifts.isEmpty {
+                    Divider()
+                    ForEach(lifts) { l in
+                        HStack(spacing: 12) {
+                            IconBadge(systemName: "dumbbell.fill", tint: .blue, size: 34)
+                            Text(l.name).font(.subheadline.weight(.semibold)).lineLimit(1)
+                            Spacer(minLength: 6)
+                            Text("\(formatWeight(l.weight)) lb").font(.subheadline.bold().monospacedDigit())
+                            if l.change != 0 {
+                                DeltaChip(text: "\(formatWeight(abs(l.change)))", up: l.change > 0,
+                                          good: isImprovement(l.change, for: l.exercise))
+                            }
+                        }
+                    }
+                } else {
+                    Text("Log a workout to see your lifts climb here.")
+                        .font(.subheadline).foregroundStyle(.secondary)
+                }
+            }
+            .card()
+        }
+        .staggeredAppear(10)
+    }
+
+    @ViewBuilder
+    private var weightRow: some View {
+        let pts = data.bodyWeights.suffix(30)
+        HStack(spacing: 12) {
+            IconBadge(systemName: "scalemass.fill", tint: .pink, size: 34)
+            VStack(alignment: .leading, spacing: 1) {
+                Text("Body weight").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                Text(pts.last.map { "\(formatWeight($0.weight)) lb" } ?? "Not logged")
+                    .font(.headline.monospacedDigit())
+                if let goal = data.person.goalWeight, let last = pts.last?.weight {
+                    Text(abs(goal - last) < 1 ? "At your goal" : "\(formatWeight(abs(goal - last))) lb to \(formatWeight(goal))")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+            }
+            Spacer(minLength: 8)
+            if pts.count >= 2 {
+                Chart(Array(pts)) { b in
+                    LineMark(x: .value("Date", b.date), y: .value("lb", b.weight))
+                        .interpolationMethod(.monotone)
+                        .foregroundStyle(Color.pink)
+                    AreaMark(x: .value("Date", b.date), y: .value("lb", b.weight))
+                        .interpolationMethod(.monotone)
+                        .foregroundStyle(LinearGradient(colors: [Color.pink.opacity(0.3), .clear], startPoint: .top, endPoint: .bottom))
+                }
+                .chartXAxis(.hidden)
+                .chartYAxis(.hidden)
+                .chartYScale(domain: weightDomain(Array(pts)))
+                .frame(width: 110, height: 44)
+                .accessibilityHidden(true)
+            }
+        }
+    }
+
+    private func weightDomain(_ pts: [BodyWeight]) -> ClosedRange<Double> {
+        let ws = pts.map(\.weight)
+        let lo = ws.min() ?? 0, hi = ws.max() ?? 1
+        let pad = max(1, (hi - lo) * 0.2)
+        return (lo - pad)...(hi + pad)
+    }
+}

@@ -105,10 +105,20 @@ struct ThemedBackground: ViewModifier {
             content
                 .scrollContentBackground(.hidden)
                 .background(LinearGradient(colors: bg, startPoint: .top, endPoint: .bottom).ignoresSafeArea())
-        } else if let fallback {
-            content.background(fallback)
         } else {
+            // Vibrant default: a soft wash of the accent color at the top fading into the canvas.
+            let accent = theme.accent == .primary ? Color.gray : theme.accent
             content
+                .scrollContentBackground(.hidden)
+                .background {
+                    ZStack(alignment: .top) {
+                        Design.canvas
+                        LinearGradient(colors: [accent.opacity(theme.id == "mono" ? 0.08 : 0.22), accent.opacity(0)],
+                                       startPoint: .top, endPoint: .bottom)
+                            .frame(height: 360)
+                    }
+                    .ignoresSafeArea()
+                }
         }
     }
 }

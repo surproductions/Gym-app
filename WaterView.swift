@@ -64,6 +64,14 @@ struct WaterCard: View {
     @Environment(\.modelContext) private var context
     @AppStorage(WaterSettings.unitKey) private var inML = false
     @State private var showCustom = false
+    @State private var cardWidth: CGFloat = 0
+
+    /// Centers the ring over the first quick-add button (the cup), so the check and the cup line up.
+    private var ringInset: CGFloat {
+        guard cardWidth > 0 else { return 0 }
+        let column = (cardWidth - 3 * 8) / 4
+        return max(0, (column - 64) / 2)
+    }
 
     private var today: [WaterEntry] { water.filter { Calendar.current.isDateInToday($0.date) } }
     private var total: Double { today.reduce(0) { $0 + $1.ounces } }
@@ -85,6 +93,7 @@ struct WaterCard: View {
                         .contentTransition(.symbolEffect(.replace))
                 }
                 .frame(width: 64, height: 64)
+                .padding(.leading, ringInset)
 
                 VStack(alignment: .leading, spacing: 2) {
                     Text("WATER").font(.caption2.weight(.bold)).foregroundStyle(.secondary)
@@ -124,6 +133,13 @@ struct WaterCard: View {
             }
         }
         .padding(.vertical, 4)
+        .background {
+            GeometryReader { g in
+                Color.clear
+                    .onAppear { cardWidth = g.size.width }
+                    .onChange(of: g.size.width) { _, w in cardWidth = w }
+            }
+        }
         .sheet(isPresented: $showCustom) {
             CustomWaterSheet(inML: inML) { oz in add(oz) }
                 .presentationDetents([.height(240)])

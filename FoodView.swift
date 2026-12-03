@@ -137,6 +137,7 @@ struct FoodView: View {
                     Button { showSettings = true } label: { Image(systemName: "gearshape") }
                         .accessibilityLabel("Food settings")
                 }
+                ToolbarItem(placement: .topBarTrailing) { ProfileButton() }
             }
             .sheet(isPresented: $showLog) {
                 if let p = person { MealLogSheet(person: p) }

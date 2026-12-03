@@ -87,6 +87,7 @@ struct LiftsView: View {
             }
             .cleanSections()
             .navigationTitle("Progress")
+            .profileToolbar()
             .themedBackground()
         }
     }

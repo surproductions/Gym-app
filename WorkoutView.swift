@@ -227,6 +227,7 @@ struct WorkoutView: View {
                         .accessibilityLabel("Ask the coach")
                     Button { showOptions = true } label: { toolbarIcon("slider.horizontal.3") }
                         .accessibilityLabel("Workout options")
+                    ProfileButton()
                 }
             }
             .task(id: restEnd) { await watchRest() }

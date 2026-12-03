@@ -55,9 +55,7 @@ struct ContentView: View {
     @State private var update: AppRelease?
     @AppStorage(TrainingSettings.splitModeKey) private var splitMode = SplitMode.shift.rawValue
     @AppStorage(ThemeSettings.key) private var themeID = Theme.classic.id
-    @State private var tab: AppTab = .workout
-
-    enum AppTab: Hashable { case workout, progress, food, calendar, people }
+    @State private var tab: AppTab = .home
 
     // Split into a few steps: as one long chain this was too much for the compiler to type-check in time.
     var body: some View {
@@ -143,6 +141,10 @@ struct ContentView: View {
     /// The five tabs. While a workout is going, the other tabs show a Resume bar that jumps back to it.
     private var tabs: some View {
         TabView(selection: $tab) {
+            HomeView(tab: $tab)
+                .resumeBar(liveSession) { tab = .workout }
+                .tabItem { Label("Home", systemImage: "house.fill") }
+                .tag(AppTab.home)
             WorkoutView()
                 .tabItem { Label("Workout", systemImage: "dumbbell") }
                 .tag(AppTab.workout)
@@ -158,10 +160,6 @@ struct ContentView: View {
                 .resumeBar(liveSession) { tab = .workout }
                 .tabItem { Label("Calendar", systemImage: "calendar") }
                 .tag(AppTab.calendar)
-            SettingsView()
-                .resumeBar(liveSession) { tab = .workout }
-                .tabItem { Label("People", systemImage: "person.2") }
-                .tag(AppTab.people)
         }
     }
 
@@ -277,6 +275,9 @@ struct ContentView: View {
         PhoneBridge.shared.pushContext()
     }
 }
+
+/// The tabs along the bottom. People, friends and settings live behind the profile picture at the top.
+enum AppTab: Hashable { case home, workout, progress, food, calendar }
 
 /// Shared "who's lifting" switcher shown at the top of each tab when there's more than one person.
 struct PersonPicker: View {

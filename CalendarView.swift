@@ -104,6 +104,7 @@ struct CalendarView: View {
                 .padding()
             }
             .navigationTitle("Calendar")
+            .profileToolbar()
             .themedBackground(fallback: Color(.systemGroupedBackground))
             .task { await health.refresh() }
             .sheet(item: $selected) { key in

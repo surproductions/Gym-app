@@ -12,8 +12,10 @@ enum Planner {
         if TrainingSettings.splitMode == .weekdays {
             return MissedDays.weekdayDay(for: .now, trainingDays: Goals.trainingDays)
         }
-        guard let last = finished.last else { return Program.days[0] }
-        let i = Program.index(of: last.dayID)
+        // After switching plans the last day isn't in the program any more: start the new plan at day 1.
+        guard let last = finished.last, let i = Program.days.firstIndex(where: { $0.id == last.dayID }) else {
+            return Program.days[0]
+        }
         return Program.days[(i + 1) % Program.days.count]
     }
 

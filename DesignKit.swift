@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import SwiftData
 
 // Shared building blocks: equal-size icons and chips, aligned steppers, bento tiles with gentle motion,
 // a sliding pill picker and up/down change chips. Used across the Workout, Food and Progress tabs.
@@ -18,6 +19,10 @@ enum Design {
     static let tileCorner: CGFloat = 20
     /// Cards and grouped boxes: rounder, to sit with Liquid Glass.
     static let cardCorner: CGFloat = 24
+    /// Screen background: cool off-white in light mode, deep blue-black in dark mode (cards pop on it).
+    static let canvas = Color(UIColor { $0.userInterfaceStyle == .dark
+        ? UIColor(red: 0.035, green: 0.043, blue: 0.067, alpha: 1)
+        : UIColor(red: 0.945, green: 0.953, blue: 0.973, alpha: 1) })
     /// Tile fill inside cards.
     static let tileFill = Color(.tertiarySystemFill)
     /// A raised surface: white in light mode, a light gray in dark mode (like the system segmented control).
@@ -705,7 +710,7 @@ struct IconBadge: View {
             .font(.system(size: size * 0.45, weight: .semibold))
             .foregroundStyle(tint)
             .frame(width: size, height: size)
-            .background(tint.opacity(0.16), in: RoundedRectangle(cornerRadius: size * 0.32, style: .continuous))
+            .background(tint.opacity(0.18), in: RoundedRectangle(cornerRadius: size * 0.32, style: .continuous))
             .accessibilityHidden(true)
     }
 }
@@ -789,5 +794,106 @@ struct SectionTitle: View {
             }
         }
         .padding(.horizontal, 4)
+    }
+}
+
+/// A bold gradient tile (like "Spent this year" in a dashboard): white text on a vibrant gradient.
+struct GradientTile: View {
+    let title: String
+    let value: String
+    let subtitle: String
+    let systemImage: String
+    let colors: [Color]
+    var numeric: Double = 0
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(alignment: .top) {
+                Text(title).font(.subheadline.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.8)
+                Spacer(minLength: 4)
+                Image(systemName: systemImage)
+                    .font(.system(size: 13, weight: .bold))
+                    .frame(width: 30, height: 30)
+                    .background(.white.opacity(0.22), in: Circle())
+            }
+            Text(value)
+                .font(.system(size: 30, weight: .bold, design: .rounded).monospacedDigit())
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+                .contentTransition(.numericText(value: numeric))
+                .animation(.snappy, value: numeric)
+            Text(subtitle).font(.caption.weight(.medium)).opacity(0.85).lineLimit(1)
+        }
+        .foregroundStyle(.white)
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing),
+                    in: RoundedRectangle(cornerRadius: Design.cardCorner, style: .continuous))
+        .shadow(color: colors[0].opacity(0.3), radius: 12, y: 6)
+    }
+}
+
+/// Dashboard tile: badge on top, big number, label, and an optional colored note.
+struct DashTile: View {
+    let value: String
+    let label: String
+    let systemImage: String
+    let tint: Color
+    var note: String? = nil
+    var noteColor: Color = .secondary
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            IconBadge(systemName: systemImage, tint: tint, size: 36)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(value)
+                    .font(.system(size: 26, weight: .bold, design: .rounded).monospacedDigit())
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
+                Text(label).font(.subheadline).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8)
+                if let note {
+                    Text(note).font(.caption.weight(.semibold)).foregroundStyle(noteColor).lineLimit(1)
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, minHeight: 132, alignment: .topLeading)
+        .card()
+    }
+}
+
+/// The round profile picture in the top bar; opens Profile (people, friends, body weight and settings).
+struct ProfileButton: View {
+    @Query(sort: \Person.createdAt) private var people: [Person]
+    @AppStorage("activePersonID") private var activePersonID = ""
+    @AppStorage(ThemeSettings.key) private var themeID = Theme.classic.id
+    @State private var show = false
+
+    private var name: String {
+        (people.first { $0.id.uuidString == activePersonID } ?? people.first)?.name ?? "Me"
+    }
+
+    var body: some View {
+        let accent = Theme.named(themeID).accent == .primary ? Color.blue : Theme.named(themeID).accent
+        let initials = name.split(separator: " ").prefix(2).compactMap(\.first).map(String.init).joined().uppercased()
+        Button { show = true } label: {
+            Text(initials.isEmpty ? "?" : initials)
+                .font(.system(size: 14, weight: .bold, design: .rounded))
+                .foregroundStyle(.white)
+                .frame(width: 34, height: 34)
+                .background(LinearGradient(colors: [accent, accent.opacity(0.6)], startPoint: .topLeading, endPoint: .bottomTrailing),
+                            in: Circle())
+        }
+        .buttonStyle(PressableStyle())
+        .accessibilityLabel("Profile and settings")
+        .sheet(isPresented: $show) { SettingsView(inSheet: true) }
+    }
+}
+
+extension View {
+    /// Adds the profile picture to the top-right of a tab.
+    func profileToolbar() -> some View {
+        toolbar {
+            ToolbarItem(placement: .topBarTrailing) { ProfileButton() }
+        }
     }
 }
