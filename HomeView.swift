@@ -207,6 +207,7 @@ private struct HomeContent: View {
             }
             .staggeredAppear(8)
             PlanCard(data: data, planSheet: $planSheet)
+            FriendsHomeCard(person: person).id(person.id).staggeredAppear(10)
             ProgressPreview(data: data) { tab = .progress }
         }
         .padding()
@@ -542,5 +543,169 @@ private struct ProgressPreview: View {
         let lo = ws.min() ?? 0, hi = ws.max() ?? 1
         let pad = max(1, (hi - lo) * 0.2)
         return (lo - pad)...(hi + pad)
+    }
+}
+
+// MARK: - Friends
+
+/// This week against your friends: a leaderboard by workouts, who's at the gym now, and this week's winners.
+struct FriendsHomeCard: View {
+    let person: Person
+    @State private var store: FriendsStore
+    @State private var showProfile = false
+    @Query private var sessions: [Session]
+    @Query(sort: \SetEntry.date) private var sets: [SetEntry]
+    @Query(sort: \WeightEntry.date) private var weights: [WeightEntry]
+    @Query(sort: \BodyWeight.date) private var bodies: [BodyWeight]
+    @Query private var foods: [FoodEntry]
+    @Query(sort: \WaterEntry.date) private var water: [WaterEntry]
+
+    init(person: Person) {
+        self.person = person
+        _store = State(initialValue: FriendsStore(personID: person.id))
+    }
+
+    private struct Row: Identifiable {
+        let recap: RecapRow
+        let streakWeeks: Int
+        let live: FriendSnapshot.Live?
+        var id: String { recap.id }
+    }
+
+    private var rows: [Row] {
+        let mine = FriendSnapshot.build(person: person, sessions: sessions, sets: sets, weights: weights,
+                                        bodies: bodies, foods: foods, water: water, cardio: HealthStore.shared.recent)
+        var out = [Row(recap: Recap.row(id: "me", name: "You", isMe: true, s: mine, sharesWorkouts: true, sharesFood: true),
+                       streakWeeks: mine.streak?.weeks ?? 0, live: nil)]
+        for f in store.friends where f.accepted {
+            out.append(Row(recap: Recap.row(id: f.id.uuidString, name: f.name, isMe: false, s: f.snapshot,
+                                            sharesWorkouts: f.share_workouts, sharesFood: f.share_food),
+                           streakWeeks: f.snapshot?.streak?.weeks ?? 0, live: f.snapshot?.liveNow))
+        }
+        return out.sorted { ($0.recap.workouts, $0.recap.prs, $0.streakWeeks) > ($1.recap.workouts, $1.recap.prs, $1.streakWeeks) }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .firstTextBaseline) {
+                Text("Friends this week").font(.title3.bold())
+                Spacer()
+                if store.me != nil && store.friends.contains(where: \.accepted) {
+                    NavigationLink("Recap") { RecapView(person: person, store: store) }
+                        .font(.subheadline.weight(.semibold))
+                }
+            }
+            .padding(.horizontal, 4)
+            if store.me == nil {
+                invite(title: "Train with friends",
+                       detail: "Compare workouts, PRs and streaks each week, and cheer each other on.",
+                       button: "Start sharing")
+            } else if !store.friends.contains(where: \.accepted) {
+                invite(title: "Add your first friend",
+                       detail: "Share your code \(store.me?.invite_code ?? "") or add theirs to see who trains most this week.",
+                       button: "Add a friend")
+            } else {
+                leaderboard
+            }
+        }
+        .task { await store.refresh() }
+        .sheet(isPresented: $showProfile) { SettingsView(inSheet: true) }
+    }
+
+    private var leaderboard: some View {
+        let list = rows
+        let awards = Recap.awards(list.map(\.recap)).prefix(3)
+        let top = max(1, list.map { max($0.recap.workouts, $0.recap.planned) }.max() ?? 1)
+        return VStack(alignment: .leading, spacing: 14) {
+            ForEach(Array(list.prefix(6).enumerated()), id: \.element.id) { i, r in
+                HStack(spacing: 12) {
+                    Text("\(i + 1)")
+                        .font(.caption.weight(.heavy).monospacedDigit())
+                        .foregroundStyle(i == 0 ? Color.yellow : Color.secondary)
+                        .frame(width: 16)
+                    Text(String(r.recap.isMe ? person.name.prefix(1) : r.recap.name.prefix(1)).uppercased())
+                        .font(.system(size: 15, weight: .bold, design: .rounded))
+                        .foregroundStyle(.white)
+                        .frame(width: 36, height: 36)
+                        .background(LinearGradient(colors: avatarColors(r.recap.isMe ? person.name : r.recap.name),
+                                                   startPoint: .topLeading, endPoint: .bottomTrailing), in: Circle())
+                        .overlay(alignment: .bottomTrailing) {
+                            if r.live != nil {
+                                Circle().fill(Color.green).frame(width: 11, height: 11)
+                                    .overlay(Circle().strokeBorder(Color(.secondarySystemGroupedBackground), lineWidth: 2))
+                            }
+                        }
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack(spacing: 6) {
+                            Text(r.recap.name).font(.subheadline.weight(.semibold)).lineLimit(1)
+                            if r.streakWeeks > 0 {
+                                Text("🔥 \(r.streakWeeks)w").font(.caption2.weight(.bold)).foregroundStyle(.orange)
+                            }
+                            if let live = r.live {
+                                Text("At the gym · \(live.day)").font(.caption2.weight(.bold)).foregroundStyle(.green).lineLimit(1)
+                            }
+                        }
+                        if r.recap.shares.workouts {
+                            ProgressCapsule(value: Double(r.recap.workouts) / Double(top),
+                                            tint: r.recap.isMe ? .blue : .green, height: 6)
+                        } else {
+                            Text("Not sharing workouts").font(.caption2).foregroundStyle(.secondary)
+                        }
+                    }
+                    Spacer(minLength: 6)
+                    if r.recap.shares.workouts {
+                        VStack(alignment: .trailing, spacing: 1) {
+                            Text("\(r.recap.workouts)\(r.recap.planned > 0 ? "/\(r.recap.planned)" : "")")
+                                .font(.subheadline.bold().monospacedDigit())
+                            Text(r.recap.prs > 0 ? "\(r.recap.prs) PR\(r.recap.prs == 1 ? "" : "s")" : "workouts")
+                                .font(.caption2).foregroundStyle(r.recap.prs > 0 ? Color.yellow : Color.secondary)
+                        }
+                    }
+                }
+                .padding(.vertical, 2)
+                .background(r.recap.isMe ? Color.blue.opacity(0.08) : .clear,
+                            in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            }
+            if !awards.isEmpty {
+                Divider()
+                FlowLayout(spacing: 6) {
+                    ForEach(Array(awards.enumerated()), id: \.offset) { _, a in
+                        Text("\(a.0) \(a.1): \(a.2.joined(separator: " & "))")
+                            .font(.caption.weight(.semibold))
+                            .padding(.horizontal, 10).padding(.vertical, 6)
+                            .background(Design.tileFill, in: Capsule())
+                    }
+                }
+            }
+        }
+        .card()
+    }
+
+    private func invite(title: String, detail: String, button: String) -> some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 12) {
+                IconBadge(systemName: "person.2.fill", tint: .blue, size: 44)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title).font(.headline)
+                    Text(detail).font(.subheadline).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            Button { showProfile = true } label: {
+                CenteredLabel(button, systemImage: "person.badge.plus")
+            }
+            .buttonStyle(PrimaryButtonStyle(height: 44))
+        }
+        .card()
+    }
+
+    private func avatarColors(_ name: String) -> [Color] {
+        let palettes: [[Color]] = [
+            [Color(hex: 0x4F6BFF), Color(hex: 0x7B4DEB)], [Color(hex: 0xFF8A4C), Color(hex: 0xE5487F)],
+            [Color(hex: 0x34C759), Color(hex: 0x0FB5A6)], [Color(hex: 0xFFB020), Color(hex: 0xFF5E3A)],
+            [Color(hex: 0x22C3EE), Color(hex: 0x3B82F6)],
+        ]
+        let sum = name.unicodeScalars.reduce(0) { $0 + Int($1.value) }
+        return palettes[sum % palettes.count]
     }
 }
