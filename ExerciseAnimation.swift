@@ -147,7 +147,9 @@ enum ExerciseMoves {
     }
 
     static let calfRaise: Move = {
-        Move(frames: [stand(armsDown, gear: .dumbbells), stand(armsDown, gear: .dumbbells, hipY: 50)], seconds: 1.8)
+        // Up on the toes: the heels lift and the body rises, the balls of the feet stay on the floor.
+        Move(frames: [stand(armsDown, gear: .dumbbells),
+                      P(60, 51, 0, arm: armsDown, leg: ik(63, 90, 10, 0), gear: .dumbbells)], seconds: 1.8)
     }()
 
     // MARK: Squats and lunges
@@ -173,13 +175,13 @@ enum ExerciseMoves {
 
     static func pistol(box: Bool) -> Move {
         let top = P(60, 54, 4, arm: ik(84, 32, 4, 6), leg: ik(62, G, 12, 0), farLeg: ik(66, 84, 6, 0))
-        let bottom = P(box ? 50 : 52, box ? 70 : 76, 30, arm: ik(86, 48, 4, 6), leg: ik(62, G, 14, -2), farLeg: ik(92, box ? 72 : 76, 0, -6))
+        let bottom = P(box ? 50 : 52, box ? 70 : 76, 30, arm: ik(86, 48, 4, 6), leg: ik(62, G, 14, -2), farLeg: ik(88, box ? 72 : 76, 0, -6))
         return Move(frames: [top, bottom], props: box ? [.box(CGRect(x: 30, y: 74, width: 22, height: 18))] : [], seconds: 3)
     }
 
     static func lunge(bulgarian: Bool, gear: Gear = .dumbbells) -> Move {
         let back = bulgarian ? ik(32, 68, 0, 12) : ik(42, 90, 0, 12)
-        let top = P(58, bulgarian ? 52 : 56, 2, arm: armsDown, leg: ik(72, G, 12, 0), farLeg: back, gear: gear)
+        let top = P(58, bulgarian ? 55 : 56, 2, arm: armsDown, leg: ik(72, G, 12, 0), farLeg: back, gear: gear)
         let bottom = P(57, bulgarian ? 68 : 72, 6, arm: armsDown, leg: ik(72, G, 14, -2), farLeg: back, gear: gear)
         return Move(frames: [top, bottom], props: bulgarian ? [.bench(14, 40, 70)] : [], seconds: 2.6)
     }
@@ -731,7 +733,7 @@ enum ExerciseMoves {
             if has("incline") { return pushUp(hands: CGPoint(x: 80, y: 70), top: 44, bottom: 62, props: [.bench(70, 100, 70)]) }
             if has("decline") { return pushUp(feet: CGPoint(x: 22, y: 70), top: 66, bottom: 82, props: [.box(CGRect(x: 10, y: 72, width: 22, height: 20))]) }
             if has("diamond", "close") { return pushUp(hint: CGVector(dx: -12, dy: 2)) }
-            if has("pseudo", "planche") { return pushUp(hands: CGPoint(x: 72, y: 91), top: 62, bottom: 79) }
+            if has("pseudo", "planche") { return pushUp(hands: CGPoint(x: 72, y: 91), top: 65, bottom: 80) }
             return pushUp()
         }
         if has("bench dip", "chair dip") { return benchDips }
