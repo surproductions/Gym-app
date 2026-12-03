@@ -66,7 +66,7 @@ struct HomeView: View {
             guard let day = cal.date(byAdding: .day, value: -i, to: cal.startOfDay(for: .now)) else { continue }
             if Goals.isTrainingDay(day) && !d.trained(day) { missed += 1 }
         }
-        return PlanContext(goalWeight: p.goalWeight, bodyWeight: d.bodyWeights.last?.weight,
+        return PlanContext(goalWeight: p.goalWeight, bodyWeight: d.bodyWeights.last?.weight, height: p.height,
                            workoutsLast4Weeks: recent.count, avgMinutes: avg,
                            trainingDaysSet: Goals.trainingDays.count, missedLast4Weeks: missed)
     }

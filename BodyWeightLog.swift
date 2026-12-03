@@ -26,6 +26,8 @@ enum BodyWeightLog {
 struct WeightInput: View {
     @Binding var value: Double
     var tint: Color = .pink
+    /// Bigger −/+ steps (1 lb or 0.5 kg) for setting a weight from scratch, like during first-time setup.
+    var coarse = false
     @State private var text = ""
     @State private var editing = false
     @FocusState private var focused: Bool
@@ -80,8 +82,8 @@ struct WeightInput: View {
         Button {
             UIImpactFeedbackGenerator(style: .light).impactOccurred()
             if editing { finishEditing() }
-            // One small step in the display unit: 0.2 lb or 0.1 kg.
-            let step = Units.isKg ? 0.1 : 0.2
+            // One small step in the display unit: 0.2 lb or 0.1 kg (1 lb or 0.5 kg when coarse).
+            let step = coarse ? (Units.isKg ? 0.5 : 1) : (Units.isKg ? 0.1 : 0.2)
             let shown = ((Units.show(value) + delta * step) * 10).rounded() / 10
             value = max(0, Units.toLb(shown))
         } label: {
@@ -225,6 +227,7 @@ struct BodyWeightLogSheet: View {
     @Query(sort: \BodyWeight.date) private var all: [BodyWeight]
     @State private var value: Double = 0
     @State private var goalText = ""
+    @State private var editingHeight = false
     @State private var saved = false
 
     private var mine: [BodyWeight] { all.filter { $0.personID == person.id } }
@@ -270,6 +273,30 @@ struct BodyWeightLogSheet: View {
                     Text("Set the goal above your weight to gain, or below it to lose. Food targets follow it.")
                         .font(.caption).foregroundStyle(.secondary)
                         .padding(.horizontal, 4)
+
+                    VStack(spacing: 0) {
+                        Button {
+                            withAnimation(Design.spring) { editingHeight.toggle() }
+                        } label: {
+                            HStack {
+                                IconBadge(systemName: "ruler.fill", tint: .purple, size: 32)
+                                Text("Height").font(.subheadline.weight(.semibold)).foregroundStyle(.primary)
+                                Spacer()
+                                Text(Height.format(person.height)).font(.headline.monospacedDigit()).foregroundStyle(.secondary)
+                                Image(systemName: "chevron.down")
+                                    .font(.footnote.weight(.bold)).foregroundStyle(.tertiary)
+                                    .rotationEffect(.degrees(editingHeight ? 180 : 0))
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                        if editingHeight {
+                            HeightWheel(inches: Binding(get: { person.height ?? 69 }, set: { person.height = $0 }))
+                                .frame(height: 150)
+                                .transition(.opacity)
+                        }
+                    }
+                    .card()
                 }
                 .padding()
             }

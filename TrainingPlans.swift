@@ -137,6 +137,15 @@ enum PlanLibrary {
         startFresh(ProgramStore.shared.days)
     }
 
+    /// Puts a plan in place without keeping the old program to switch back to (first-time setup).
+    static func choose(_ plan: TrainingPlan) {
+        let d = UserDefaults.standard
+        ProgramStore.shared.days = plan.days
+        d.set(plan.weekdays.map(String.init).joined(separator: ","), forKey: "trainingDays")
+        d.set(plan.id, forKey: currentKey)
+        startFresh(ProgramStore.shared.days)
+    }
+
     /// The Workout tab shows the new plan's first day (instead of a day that no longer exists).
     private static func startFresh(_ days: [WorkoutDay]) {
         let d = UserDefaults.standard
@@ -161,6 +170,7 @@ enum PlanLibrary {
 struct PlanContext {
     var goalWeight: Double?
     var bodyWeight: Double?
+    var height: Double? = nil
     var workoutsLast4Weeks: Int
     var avgMinutes: Double
     var trainingDaysSet: Int
@@ -174,6 +184,7 @@ struct PlanContext {
         Lifter:
         - Body weight: \(bodyWeight.map { "\(Int($0)) lb" } ?? "unknown")
         - Goal weight: \(goalWeight.map { "\(Int($0)) lb" } ?? "not set")
+        - Height: \(height.map { "\(Int($0.rounded())) inches" } ?? "unknown")
         - Training days set per week: \(trainingDaysSet)
         - Workouts finished in the last 4 weeks: \(workoutsLast4Weeks)
         - Training days missed in the last 4 weeks: \(missedLast4Weeks)

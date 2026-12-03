@@ -12,6 +12,8 @@ final class Person {
     var proteinTarget: Double? = nil
     /// Daily water goal in ounces; nil = suggested from body weight.
     var waterGoal: Double? = nil
+    /// Height in inches (shown in cm when using kilograms); nil until set.
+    var height: Double? = nil
 
     init(name: String, goalWeight: Double? = nil) {
         self.id = UUID()

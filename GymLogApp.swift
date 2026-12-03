@@ -59,11 +59,14 @@ struct ContentView: View {
     @AppStorage(Units.key) private var useKg = false
     /// The unit the tabs were last drawn in; they redraw when it changes (after Profile closes).
     @State private var drawnInKg = UserDefaults.standard.bool(forKey: Units.key)
+    /// First-time setup, drawn over the app (decided before the first frame, so the tabs never flash first).
+    @State private var showOnboarding = Onboarding.shouldShow
 
     // Split into a few steps: as one long chain this was too much for the compiler to type-check in time.
     var body: some View {
         let themed = tabs
             .id(drawnInKg)
+            .accessibilityHidden(showOnboarding)
             .onReceive(NotificationCenter.default.publisher(for: .profileClosed)) { _ in
                 if drawnInKg != useKg { drawnInKg = useKg }
             }
@@ -79,6 +82,19 @@ struct ContentView: View {
             // preferredColorScheme going back to "system", so set the look on the windows themselves too.
             .onAppear { AppAppearance.apply(Theme.named(themeID).scheme) }
             .onChange(of: themeID) { _, id in AppAppearance.apply(Theme.named(id).scheme) }
+            .overlay {
+                if showOnboarding {
+                    OnboardingView {
+                        withAnimation(.spring(response: 0.55, dampingFraction: 0.9)) { showOnboarding = false }
+                        tab = .home
+                        // The unit may have changed during setup.
+                        drawnInKg = useKg
+                    }
+                    .fontDesign(Theme.named(themeID).font)
+                    .transition(.opacity.combined(with: .scale(scale: 1.04)))
+                    .zIndex(1)
+                }
+            }
         let started = themed
             .task {
                 #if DEBUG

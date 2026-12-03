@@ -124,6 +124,13 @@ final class AllScreensTests: XCTestCase {
         show("App icons", NavigationStack { AppIconPickerView() })
     }
 
+    func testSetupScreensOpen() {
+        for step in OnboardingView.Step.allCases {
+            show("Setup \(step)", OnboardingView(start: step, onFinish: {}), seconds: 1.5)
+        }
+        UserDefaults.standard.removeObject(forKey: Onboarding.inProgressKey)
+    }
+
     // MARK: A whole workout, with every tab on screen
 
     func testWorkoutFromStartToFinish() {

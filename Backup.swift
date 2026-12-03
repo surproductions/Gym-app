@@ -10,6 +10,8 @@ struct BackupFile: Codable {
         var id: UUID; var name: String; var goalWeight: Double?; var createdAt: Date
         var calorieTarget: Double? = nil; var proteinTarget: Double? = nil
         var waterGoal: Double? = nil
+        /// Inches. Added in 2.0 setup; older backups don't have it.
+        var height: Double? = nil
     }
     struct WaterRec: Codable { var id: UUID; var personID: UUID; var date: Date; var ounces: Double }
     struct SessionRec: Codable {
@@ -214,7 +216,8 @@ enum Backup {
             version: 5,
             people: people.map {
                 .init(id: $0.id, name: $0.name, goalWeight: $0.goalWeight, createdAt: $0.createdAt,
-                      calorieTarget: $0.calorieTarget, proteinTarget: $0.proteinTarget, waterGoal: $0.waterGoal)
+                      calorieTarget: $0.calorieTarget, proteinTarget: $0.proteinTarget, waterGoal: $0.waterGoal,
+                      height: $0.height)
             },
             sessions: sessions.map {
                 .init(id: $0.id, personID: $0.personID, dayID: $0.dayID, startedAt: $0.startedAt,
@@ -406,6 +409,7 @@ enum Backup {
             person.calorieTarget = p.calorieTarget
             person.proteinTarget = p.proteinTarget
             person.waterGoal = p.waterGoal
+            person.height = p.height
             context.insert(person)
         }
 
