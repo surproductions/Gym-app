@@ -317,7 +317,12 @@ struct ExerciseFocusView: View {
             Text("\(exercise.name) done").font(.title2.bold()).multilineTextAlignment(.center)
             Text("\(setsDone) sets logged").font(.subheadline).foregroundStyle(.secondary)
             if let nextName {
-                Button(action: onNext) { CenteredLabel("Next: \(nextName)", systemImage: "arrow.right") }
+                // The name goes above the button so long names never get cut off.
+                Text("Up next: \(nextName)")
+                    .font(.subheadline.weight(.semibold))
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+                Button(action: onNext) { CenteredLabel("Next exercise", systemImage: "arrow.right") }
                     .buttonStyle(PrimaryButtonStyle(tint: tint, height: 56))
             } else {
                 Text("That's every exercise for today.").font(.subheadline).foregroundStyle(.secondary)

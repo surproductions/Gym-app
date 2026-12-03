@@ -134,6 +134,14 @@ enum PlanLibrary {
         ProgramStore.shared.days = plan.days
         d.set(plan.weekdays.map(String.init).joined(separator: ","), forKey: "trainingDays")
         d.set(plan.id, forKey: currentKey)
+        startFresh(ProgramStore.shared.days)
+    }
+
+    /// The Workout tab shows the new plan's first day (instead of a day that no longer exists).
+    private static func startFresh(_ days: [WorkoutDay]) {
+        let d = UserDefaults.standard
+        if let first = days.first { d.set(first.id, forKey: "selectedDayID") }
+        d.removeObject(forKey: "dayPickedOn")
     }
 
     /// Goes back to the program you had before the last switch.
@@ -145,6 +153,7 @@ enum PlanLibrary {
         if let t = d.string(forKey: backupDaysKey) { d.set(t, forKey: "trainingDays") }
         if let p = d.string(forKey: backupPlanKey) { d.set(p, forKey: currentKey) }
         d.removeObject(forKey: backupKey)
+        startFresh(days)
     }
 }
 

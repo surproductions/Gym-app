@@ -63,7 +63,7 @@ struct CenteredLabel: View {
             Image(systemName: systemImage)
             Text(title)
                 .lineLimit(1)
-                .minimumScaleFactor(0.85)
+                .minimumScaleFactor(0.75)
         }
         .frame(maxWidth: .infinity, alignment: .center)
         .multilineTextAlignment(.center)

@@ -789,9 +789,13 @@ struct WorkoutView: View {
 
     // MARK: Sets and PRs
 
+    /// Sets and working weights grouped by exercise once, then reused until the data changes. Scanning the whole
+    /// history several times per row on every update made marking the last exercise done stall with lots of data.
+    @State private var lookups = WorkoutLookups()
+
     private func setsFor(_ ex: Exercise) -> [SetEntry] {
         guard let p = person else { return [] }
-        return allSets.filter { $0.personID == p.id && $0.exerciseID == ex.id }
+        return lookups.sets(allSets, person: p.id)[ex.id] ?? []
     }
 
     private func todaySets(for ex: Exercise) -> [SetEntry] {
@@ -1010,7 +1014,7 @@ struct WorkoutView: View {
 
     private func history(for ex: Exercise) -> [WeightEntry] {
         guard let p = person else { return [] }
-        return entries.filter { $0.personID == p.id && $0.exerciseID == ex.id }
+        return lookups.weights(entries, person: p.id)[ex.id] ?? []
     }
 
     private func latestEntry(for ex: Exercise) -> WeightEntry? {
@@ -1125,6 +1129,33 @@ struct WorkoutView: View {
         } else {
             todays.forEach { context.delete($0) }
         }
+    }
+}
+
+/// Per-exercise lists built once per change of the underlying data (kept in a reference so building them
+/// doesn't trigger another update).
+final class WorkoutLookups {
+    private var setKey = ""
+    private var setsByExercise: [String: [SetEntry]] = [:]
+    private var weightKey = ""
+    private var weightsByExercise: [String: [WeightEntry]] = [:]
+
+    func sets(_ all: [SetEntry], person: UUID) -> [String: [SetEntry]] {
+        let key = "\(person)-\(all.count)-\(all.last?.date.timeIntervalSince1970 ?? 0)-\(all.first?.date.timeIntervalSince1970 ?? 0)"
+        if key != setKey {
+            setsByExercise = Dictionary(grouping: all.filter { $0.personID == person }, by: \.exerciseID)
+            setKey = key
+        }
+        return setsByExercise
+    }
+
+    func weights(_ all: [WeightEntry], person: UUID) -> [String: [WeightEntry]] {
+        let key = "\(person)-\(all.count)-\(all.last?.date.timeIntervalSince1970 ?? 0)-\(all.first?.date.timeIntervalSince1970 ?? 0)"
+        if key != weightKey {
+            weightsByExercise = Dictionary(grouping: all.filter { $0.personID == person }, by: \.exerciseID)
+            weightKey = key
+        }
+        return weightsByExercise
     }
 }
 

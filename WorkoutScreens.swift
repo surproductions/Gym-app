@@ -315,11 +315,12 @@ struct WorkoutCompleteSheet: View {
                 HStack(spacing: 10) {
                     Button("Skip") { withAnimation(Design.spring) { weightSkipped = true } }
                         .buttonStyle(SecondaryButtonStyle(height: 48))
+                        .frame(width: 110)
                     Button {
                         if let p = person { BodyWeightLog.save(weightValue, person: p, entries: bodyWeights, context: context) }
                         withAnimation(Design.spring) { weightSaved = true }
                     } label: {
-                        CenteredLabel("Save & see progress", systemImage: "chart.line.uptrend.xyaxis")
+                        CenteredLabel("Save weight", systemImage: "chart.line.uptrend.xyaxis")
                     }
                     .buttonStyle(PrimaryButtonStyle(tint: Color(hex: 0xFF6A8A), height: 48))
                 }

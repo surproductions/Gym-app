@@ -94,11 +94,26 @@ struct HomeData {
     let water: [WaterEntry]
     let bodyWeights: [BodyWeight]
     private let cal = Calendar.current
+    /// Worked out once: finished workouts and the days they were on (the cards ask about these a lot).
+    let finished: [Session]
+    private let trainedDays: Set<Date>
 
-    var finished: [Session] { sessions.filter(\.isFinished) }
+    init(person: Person, sessions: [Session], sets: [SetEntry], foods: [FoodEntry], water: [WaterEntry],
+         bodyWeights: [BodyWeight]) {
+        self.person = person
+        self.sessions = sessions
+        self.sets = sets
+        self.foods = foods
+        self.water = water
+        self.bodyWeights = bodyWeights
+        let done = sessions.filter(\.isFinished)
+        finished = done
+        trainedDays = Set(done.map { Calendar.current.startOfDay(for: $0.startedAt) })
+    }
+
     var live: Session? { sessions.first { !$0.isFinished } }
 
-    func trained(_ d: Date) -> Bool { finished.contains { cal.isDate($0.startedAt, inSameDayAs: d) } }
+    func trained(_ d: Date) -> Bool { trainedDays.contains(cal.startOfDay(for: d)) }
 
     var bodyWeight: Double? { bodyWeights.last?.weight }
 
@@ -127,9 +142,7 @@ struct HomeData {
     }
 
     var streak: Int {
-        let days = Set(finished.map { cal.startOfDay(for: $0.startedAt) })
-        let did: (Date) -> Bool = { days.contains(cal.startOfDay(for: $0)) }
-        return Goals.streak(did, skip: { !Goals.isTrainingDay($0) && !did($0) })
+        Goals.streak({ trained($0) }, skip: { !Goals.isTrainingDay($0) && !trained($0) })
     }
 
     var week: DateInterval? { cal.dateInterval(of: .weekOfYear, for: .now) }
@@ -146,14 +159,15 @@ struct HomeData {
 
     var prsThisMonth: Int {
         let start = cal.startOfMonth(for: .now)
-        let ids = Set(sets.filter { $0.date >= start }.map(\.exerciseID))
+        let byExercise = Dictionary(grouping: sets, by: \.exerciseID)
         var count = 0
-        for id in ids {
+        for (id, list) in byExercise where list.contains(where: { $0.date >= start }) {
             guard let ex = Program.exercise(id) else { continue }
-            let before = sets.filter { $0.exerciseID == id && $0.date < start }
-                .map { setScore(weight: $0.weight, reps: $0.reps, exercise: ex) }.max()
-            let now = sets.filter { $0.exerciseID == id && $0.date >= start }
-                .map { setScore(weight: $0.weight, reps: $0.reps, exercise: ex) }.max() ?? 0
+            var before: Double?, now = 0.0
+            for s in list {
+                let score = setScore(weight: s.weight, reps: s.reps, exercise: ex)
+                if s.date >= start { now = max(now, score) } else { before = before.map { max($0, score) } ?? score }
+            }
             if let before, now > before { count += 1 }
         }
         return count
