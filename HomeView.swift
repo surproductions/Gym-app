@@ -536,11 +536,13 @@ private struct ProgressPreview: View {
             }
             Spacer(minLength: 8)
             if pts.count >= 2 {
+                // The fill starts at the bottom of the chart, not at zero, so it stays inside the chart.
+                let floorY = weightDomain(Array(pts)).lowerBound
                 Chart(Array(pts)) { b in
                     LineMark(x: .value("Date", b.date), y: .value("lb", Units.show(b.weight)))
                         .interpolationMethod(.monotone)
                         .foregroundStyle(Color.pink)
-                    AreaMark(x: .value("Date", b.date), y: .value("lb", Units.show(b.weight)))
+                    AreaMark(x: .value("Date", b.date), yStart: .value("lb", floorY), yEnd: .value("lb", Units.show(b.weight)))
                         .interpolationMethod(.monotone)
                         .foregroundStyle(LinearGradient(colors: [Color.pink.opacity(0.3), .clear], startPoint: .top, endPoint: .bottom))
                 }
@@ -548,6 +550,7 @@ private struct ProgressPreview: View {
                 .chartYAxis(.hidden)
                 .chartYScale(domain: weightDomain(Array(pts)))
                 .frame(width: 96, height: 44)
+                .clipped()
                 .accessibilityHidden(true)
             }
             LogWeightButton(person: data.person, compact: true)

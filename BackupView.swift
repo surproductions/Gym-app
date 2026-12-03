@@ -15,12 +15,10 @@ struct ExportDocument: FileDocument {
 /// list, a picker can end up on a row that's gone by the time a file is picked, and then nothing happens.
 @Observable
 final class BackupPickers {
-    var importing = false
     var exporting = false
     var exportDoc = ExportDocument(data: Data())
     var exportType: UTType = .json
     var exportName = "GymLog-Backup"
-    @ObservationIgnored var onImport: ((Result<URL, Error>) -> Void)?
     @ObservationIgnored var onExport: ((Result<URL, Error>) -> Void)?
 }
 
@@ -34,11 +32,6 @@ private struct BackupPickersModifier: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            // Folders and files both: SwiftUI can keep the first allowed types, so a folder-only picker would grey
-            // out the backup file later. What was picked decides what happens.
-            .fileImporter(isPresented: $pickers.importing, allowedContentTypes: Backup.pickerTypes) { result in
-                pickers.onImport?(result)
-            }
             .fileExporter(isPresented: $pickers.exporting, document: pickers.exportDoc, contentType: pickers.exportType,
                           defaultFilename: pickers.exportName) { result in
                 pickers.onExport?(result)
@@ -155,7 +148,7 @@ struct BackupSection: View {
         } header: {
             Text("Backup & restore")
         } footer: {
-            Text("Pick a folder in iCloud Drive for auto-backup. It saves every time you log something and stays safe even if the app gets deleted. After reinstalling, pick the same folder (go into it and tap Open, or tap the backup file in it) and the app offers to bring everything back. Backups include your friends key, so restoring on a new phone keeps your friends; keep backup files private.")
+            Text("Pick a folder in iCloud Drive for auto-backup. It saves every time you log something and stays safe even if the app gets deleted. After reinstalling, pick the same folder (go into it and tap Open) and the app offers to bring everything back. Backups include your friends key, so restoring on a new phone keeps your friends; keep backup files private.")
         }
         .sensoryFeedback(.success, trigger: restoredCount)
         .animation(.default, value: pending == nil)
@@ -227,17 +220,19 @@ struct BackupSection: View {
         message = nil
         pending = nil
         importMode = mode
-        pickers.onImport = { result in
-            if case .success(let url) = result {
-                if Backup.isFolder(url) { handleFolder(result) } else { handleRestoreFile(result) }
-            } else {
-                switch mode {
-                case .folder: handleFolder(result)
-                case .restore: handleRestoreFile(result)
-                }
+        switch mode {
+        case .restore:
+            DocumentPicker.shared.pickBackupFile { url in
+                guard let url else { return }
+                message = "Reading \(url.lastPathComponent)…"
+                handleRestoreFile(.success(url))
+            }
+        case .folder:
+            DocumentPicker.shared.pickFolder { url in
+                guard let url else { return }
+                handleFolder(.success(url))
             }
         }
-        pickers.importing = true
     }
 
     private func export(_ kind: ExportKind) {
@@ -305,6 +300,7 @@ struct BackupSection: View {
                     } else {
                         pending = try Backup.readCSV(String(decoding: data, as: UTF8.self), context: context)
                     }
+                    message = nil
                 } catch {
                     message = error.localizedDescription
                 }
@@ -414,5 +410,61 @@ struct BackupImportSheet: View {
         } catch {
             self.error = "Restore failed: \(error.localizedDescription)"
         }
+    }
+}
+
+// MARK: - The iOS document picker, presented directly
+
+/// Opens the iOS document picker from whatever screen is showing. Used for restoring instead of SwiftUI's
+/// file importer, which on some screens never handed back the picked file. Files come back as a downloaded copy
+/// (like Share → Gym Log), so there's no iCloud placeholder or file-permission step to go wrong.
+@MainActor
+final class DocumentPicker: NSObject, UIDocumentPickerDelegate {
+    static let shared = DocumentPicker()
+    private var completion: ((URL?) -> Void)?
+
+    /// A backup file or spreadsheet, copied into the app.
+    static let backupFileTypes: [UTType] = [.json, .commaSeparatedText, .plainText, .data]
+
+    func pickBackupFile(_ done: @escaping (URL?) -> Void) {
+        present(UIDocumentPickerViewController(forOpeningContentTypes: Self.backupFileTypes, asCopy: true), done)
+    }
+
+    /// A folder (for auto-backup); go into it and tap Open.
+    func pickFolder(_ done: @escaping (URL?) -> Void) {
+        present(UIDocumentPickerViewController(forOpeningContentTypes: [.folder], asCopy: false), done)
+    }
+
+    private func present(_ picker: UIDocumentPickerViewController, _ done: @escaping (URL?) -> Void) {
+        guard let top = Self.topController() else { done(nil); return }
+        completion = done
+        picker.delegate = self
+        picker.allowsMultipleSelection = false
+        top.present(picker, animated: true)
+    }
+
+    func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+        finish(urls.first)
+    }
+
+    func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
+        finish(nil)
+    }
+
+    private func finish(_ url: URL?) {
+        let done = completion
+        completion = nil
+        // Let the picker finish closing before the screen changes.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { done?(url) }
+    }
+
+    /// The screen on top: the app's root, or the sheet showing over it.
+    static func topController() -> UIViewController? {
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        let windows = scenes.flatMap(\.windows)
+        let window = windows.first { $0.isKeyWindow } ?? windows.first { !$0.isHidden }
+        var top = window?.rootViewController
+        while let next = top?.presentedViewController, !next.isBeingDismissed { top = next }
+        return top
     }
 }

@@ -134,9 +134,11 @@ struct WeightProgressCard: View {
                 Spacer(minLength: 0)
             }
             if pts.count >= 2 {
+                // The fill starts at the bottom of the chart, not at zero, so it stays inside the chart.
+                let floorY = domain(pts).lowerBound
                 Chart {
                     ForEach(pts) { b in
-                        AreaMark(x: .value("Date", b.date), y: .value("lb", Units.show(b.weight)))
+                        AreaMark(x: .value("Date", b.date), yStart: .value("lb", floorY), yEnd: .value("lb", Units.show(b.weight)))
                             .interpolationMethod(.monotone)
                             .foregroundStyle(LinearGradient(colors: [tint.opacity(0.35), tint.opacity(0)],
                                                             startPoint: .top, endPoint: .bottom))

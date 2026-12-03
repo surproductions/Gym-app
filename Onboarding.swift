@@ -1202,7 +1202,6 @@ private struct RestorePage: View {
 
     @Environment(\.modelContext) private var context
     @State private var mode: Mode = .file
-    @State private var showImporter = false
     @State private var pending: BackupFile?
     @State private var restored: String?
     @State private var error: String?
@@ -1251,7 +1250,7 @@ private struct RestorePage: View {
                                 option("doc.fill", "Import a backup file",
                                        "GymLog-Backup.json, or a spreadsheet (CSV) you exported.") { open(.file) }
                                 option("folder.fill", "Choose your auto-backup folder",
-                                       "Go into the folder you used before, then tap Open at the top. Or just tap the GymLog-Backup file in it.") { open(.folder) }
+                                       "Go into the folder you used before, then tap Open at the top.") { open(.folder) }
                             }
                             if let error {
                                 Label(error, systemImage: "exclamationmark.triangle.fill")
@@ -1283,18 +1282,6 @@ private struct RestorePage: View {
             }
             .padding(.horizontal, 24)
             .padding(.bottom, 12)
-        }
-        .fileImporter(isPresented: $showImporter,
-                      allowedContentTypes: Backup.pickerTypes) { result in
-            // One picker for both (SwiftUI can keep the first allowed types); what was picked decides.
-            if case .success(let url) = result {
-                if Backup.isFolder(url) { readFolder(result) } else { readFile(result) }
-            } else {
-                switch mode {
-                case .file: readFile(result)
-                case .folder: readFolder(result)
-                }
-            }
         }
     }
 
@@ -1339,8 +1326,18 @@ private struct RestorePage: View {
     private func open(_ m: Mode) {
         error = nil
         mode = m
-        // Let SwiftUI apply the new file types before the picker opens.
-        DispatchQueue.main.async { showImporter = true }
+        switch m {
+        case .file:
+            DocumentPicker.shared.pickBackupFile { url in
+                guard let url else { return }
+                readFile(.success(url))
+            }
+        case .folder:
+            DocumentPicker.shared.pickFolder { url in
+                guard let url else { return }
+                readFolder(.success(url))
+            }
+        }
     }
 
     private func readFile(_ result: Result<URL, Error>) {

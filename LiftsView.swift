@@ -362,8 +362,9 @@ struct LiftDetailView: View {
                 }
             } else {
                 Section {
+                    let floorY = yDomain(points, pad: 0.25).lowerBound
                     Chart(points) { p in
-                        AreaMark(x: .value("Date", p.date), y: .value("Weight", Units.show(p.weight)))
+                        AreaMark(x: .value("Date", p.date), yStart: .value("Weight", floorY), yEnd: .value("Weight", Units.show(p.weight)))
                             .interpolationMethod(.monotone)
                             .foregroundStyle(color.opacity(0.15))
                         LineMark(x: .value("Date", p.date), y: .value("Weight", Units.show(p.weight)))
