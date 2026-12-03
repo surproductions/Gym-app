@@ -206,15 +206,6 @@ private struct HomeContent: View {
             // Friends right under Up next, so their progress and activity are the first thing after your own plan.
             FriendsHomeCard(person: person).id(person.id).staggeredAppear(3)
             WeekStrip(data: data) { tab = .calendar }.staggeredAppear(4)
-            HStack(spacing: 12) {
-                GradientTile(title: "Volume", value: "\(compactNumber(Units.show(data.volumeThisWeek))) \(Units.unit)", subtitle: "Lifted this week",
-                             systemImage: "chart.bar.fill", colors: [Color(hex: 0x4F6BFF), Color(hex: 0x7B4DEB)],
-                             numeric: data.volumeThisWeek)
-                GradientTile(title: "Records", value: "\(data.prsThisMonth)", subtitle: "PRs this month",
-                             systemImage: "trophy.fill", colors: [Color(hex: 0xFF8A4C), Color(hex: 0xE5487F)],
-                             numeric: Double(data.prsThisMonth))
-            }
-            .staggeredAppear(5)
             ProgressPreview(data: data) { tab = .progress }
         }
         .padding()
