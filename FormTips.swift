@@ -84,7 +84,7 @@ struct FormTipsSheet: View {
         NavigationStack {
             List {
                 Section {
-                    ExerciseFigure(move: exercise.animation)
+                    ExerciseFigure(move: exercise.animation, muscles: exercise.muscleGroups)
                         .frame(height: 210)
                         .frame(maxWidth: .infinity)
                         .opacity(AIMoves.shared.isWorking(exercise.name) ? 0.3 : 1)
@@ -104,6 +104,22 @@ struct FormTipsSheet: View {
                         }
                         .animation(.easeInOut(duration: 0.35), value: AIMoves.shared.isWorking(exercise.name))
                         .listRowBackground(Color(.secondarySystemFill))
+                }
+                Section {
+                    if exercise.muscleGroups.isEmpty {
+                        Text("No muscles set for this exercise yet. Pick them in People → Edit program, or create its animation with AI below and Claude fills them in.")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                    } else {
+                        MuscleChips(muscles: exercise.muscleGroups)
+                            .padding(.vertical, 2)
+                    }
+                } header: {
+                    Text("Muscles worked")
+                } footer: {
+                    if !exercise.muscleGroups.isEmpty {
+                        Text("Highlighted on the animation: the main muscle is brightest.")
+                    }
                 }
                 Section {
                     animationControls

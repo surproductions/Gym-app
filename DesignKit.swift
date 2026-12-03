@@ -399,7 +399,7 @@ struct ProgressCapsule: View {
 
     var body: some View {
         GeometryReader { geo in
-            let v = min(1, max(0, value))
+            let v = CGFloat(min(1, max(0, value)))
             ZStack(alignment: .leading) {
                 Capsule().fill(tint.opacity(0.18))
                 if v > 0 {
@@ -430,7 +430,7 @@ struct SegmentedProgress: View {
                 GeometryReader { geo in
                     ZStack(alignment: .leading) {
                         Capsule().fill(tint.opacity(0.18))
-                        Capsule().fill(tint).frame(width: geo.size.width * min(1, max(0, v)))
+                        Capsule().fill(tint).frame(width: geo.size.width * CGFloat(min(1, max(0, v))))
                     }
                 }
             }
@@ -452,7 +452,7 @@ struct ScoreRing: View {
         ZStack {
             Circle().stroke(tint.opacity(0.18), lineWidth: lineWidth)
             Circle()
-                .trim(from: 0, to: shown ? min(1, max(0, progress)) : 0)
+                .trim(from: 0, to: shown ? CGFloat(min(1, max(0, progress))) : 0)
                 .stroke(tint, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
                 .rotationEffect(.degrees(-90))
         }
@@ -484,6 +484,45 @@ struct LiveBadge: View {
         .padding(.vertical, 4)
         .background(tint.opacity(0.12), in: Capsule())
         .accessibilityLabel("Workout in progress")
+    }
+}
+
+// MARK: - Wrapping layout
+
+/// Lays chips out left to right, wrapping onto new lines.
+struct FlowLayout: Layout {
+    var spacing: CGFloat = 6
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let maxWidth = proposal.width ?? .infinity
+        var x: CGFloat = 0, y: CGFloat = 0, rowHeight: CGFloat = 0, widest: CGFloat = 0
+        for view in subviews {
+            let size = view.sizeThatFits(.unspecified)
+            if x > 0 && x + size.width > maxWidth {
+                y += rowHeight + spacing
+                x = 0
+                rowHeight = 0
+            }
+            x += size.width + spacing
+            rowHeight = max(rowHeight, size.height)
+            widest = max(widest, x - spacing)
+        }
+        return CGSize(width: min(widest, maxWidth), height: y + rowHeight)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        var x = bounds.minX, y = bounds.minY, rowHeight: CGFloat = 0
+        for view in subviews {
+            let size = view.sizeThatFits(.unspecified)
+            if x > bounds.minX && x + size.width > bounds.maxX {
+                y += rowHeight + spacing
+                x = bounds.minX
+                rowHeight = 0
+            }
+            view.place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(size))
+            x += size.width + spacing
+            rowHeight = max(rowHeight, size.height)
+        }
     }
 }
 

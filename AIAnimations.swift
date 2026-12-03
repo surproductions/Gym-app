@@ -50,6 +50,15 @@ struct MoveSpec: Codable, Hashable {
     var seconds: Double? = nil
     var cycle: Bool? = nil
     var slowDown: Bool? = nil
+    /// Muscles the exercise works, main one first ("Chest", "Triceps", …).
+    var muscles: [String]? = nil
+
+    /// The muscles as the app's muscle groups (unknown names are skipped).
+    var muscleGroups: [Muscle] {
+        (muscles ?? []).compactMap { name in
+            Muscle.allCases.first { $0.rawValue.caseInsensitiveCompare(name.trimmingCharacters(in: .whitespaces)) == .orderedSame }
+        }
+    }
 
     /// The drawable move, or nil if the numbers don't make a usable animation.
     func move() -> Move? {
@@ -199,6 +208,12 @@ final class AIMoves {
     }
 
     func has(_ name: String) -> Bool { specs[Self.key(name)] != nil }
+
+    /// Muscles Claude listed with this exercise's animation, if any.
+    func muscles(named name: String) -> [Muscle]? {
+        guard let m = specs[Self.key(name)]?.muscleGroups, !m.isEmpty else { return nil }
+        return m
+    }
     func isWorking(_ name: String) -> Bool { working.contains(Self.key(name)) }
 
     /// Goes back to the built-in (or general) animation.
@@ -293,13 +308,15 @@ enum AIAnimator {
         - "cycle": true loops through the frames in order instead (walking, alternating sides). "slowDown": true for quick up, slow down.
         - Keep the body, hands and feet inside the canvas, standing or lying on the floor or on the props, and limbs within reach.
 
+        MUSCLES: "muscles" lists the muscles it works, the main one first, using only these names: Chest, Back, Shoulders, Biceps, Triceps, Quads, Hamstrings, Glutes, Core, Forearms. The app highlights them on the figure.
+
         EXAMPLES (copy this format exactly):
-        Back squat: {"seconds":2.8,"frames":[{"hip":[60,54],"lean":6,"arm":{"reach":[59.7,28.1],"bend":[-8,6]},"leg":{"reach":[64,92],"bend":[14,-2]},"gear":"backBar"},{"hip":[49,73],"lean":38,"arm":{"reach":[62,52.5],"bend":[-8,6]},"leg":{"reach":[64,92],"bend":[14,-2]},"gear":"backBar"}]}
-        Bench press: {"seconds":2.6,"props":[{"type":"bench","points":[26,82,68]}],"frames":[{"hip":[70,64],"lean":-90,"arm":{"reach":[45,38],"bend":[2,14]},"leg":{"reach":[90,92],"bend":[2,-12]},"gear":"barbell"},{"hip":[70,64],"lean":-90,"arm":{"reach":[49,56],"bend":[2,14]},"leg":{"reach":[90,92],"bend":[2,-12]},"gear":"barbell"}]}
-        Dumbbell curl: {"seconds":2.2,"frames":[{"hip":[60,54],"lean":0,"arm":{"angles":[2,6]},"leg":{"reach":[62,92],"bend":[10,0]},"gear":"dumbbells"},{"hip":[60,54],"lean":0,"arm":{"angles":[8,150]},"leg":{"reach":[62,92],"bend":[10,0]},"gear":"dumbbells"}]}
-        Push-up: {"seconds":2.2,"frames":[{"hip":[56.6,74.3],"lean":64.2,"arm":{"reach":[80,91],"bend":[-10,6]},"leg":{"reach":[22,91],"bend":[0,-4]}},{"hip":[54.5,84.9],"lean":79.3,"arm":{"reach":[80,91],"bend":[-10,6]},"leg":{"reach":[22,91],"bend":[0,-4]}}]}
-        Triceps pushdown: {"seconds":2.2,"cable":[76,-12],"frames":[{"hip":[60,54],"lean":8,"arm":{"angles":[6,150]},"leg":{"reach":[62,92],"bend":[10,0]},"gear":"handle"},{"hip":[60,54],"lean":8,"arm":{"angles":[4,2]},"leg":{"reach":[62,92],"bend":[10,0]},"gear":"handle"}]}
-        Lateral raise: {"view":"front","seconds":2.4,"front":[{"abduct":8,"gear":"dumbbells"},{"abduct":86,"gear":"dumbbells"}]}
+        Back squat: {"muscles":["Quads","Glutes","Hamstrings","Core"],"seconds":2.8,"frames":[{"hip":[60,54],"lean":6,"arm":{"reach":[59.7,28.1],"bend":[-8,6]},"leg":{"reach":[64,92],"bend":[14,-2]},"gear":"backBar"},{"hip":[49,73],"lean":38,"arm":{"reach":[62,52.5],"bend":[-8,6]},"leg":{"reach":[64,92],"bend":[14,-2]},"gear":"backBar"}]}
+        Bench press: {"muscles":["Chest","Triceps","Shoulders"],"seconds":2.6,"props":[{"type":"bench","points":[26,82,68]}],"frames":[{"hip":[70,64],"lean":-90,"arm":{"reach":[45,38],"bend":[2,14]},"leg":{"reach":[90,92],"bend":[2,-12]},"gear":"barbell"},{"hip":[70,64],"lean":-90,"arm":{"reach":[49,56],"bend":[2,14]},"leg":{"reach":[90,92],"bend":[2,-12]},"gear":"barbell"}]}
+        Dumbbell curl: {"muscles":["Biceps","Forearms"],"seconds":2.2,"frames":[{"hip":[60,54],"lean":0,"arm":{"angles":[2,6]},"leg":{"reach":[62,92],"bend":[10,0]},"gear":"dumbbells"},{"hip":[60,54],"lean":0,"arm":{"angles":[8,150]},"leg":{"reach":[62,92],"bend":[10,0]},"gear":"dumbbells"}]}
+        Push-up: {"muscles":["Chest","Triceps","Shoulders","Core"],"seconds":2.2,"frames":[{"hip":[56.6,74.3],"lean":64.2,"arm":{"reach":[80,91],"bend":[-10,6]},"leg":{"reach":[22,91],"bend":[0,-4]}},{"hip":[54.5,84.9],"lean":79.3,"arm":{"reach":[80,91],"bend":[-10,6]},"leg":{"reach":[22,91],"bend":[0,-4]}}]}
+        Triceps pushdown: {"muscles":["Triceps"],"seconds":2.2,"cable":[76,-12],"frames":[{"hip":[60,54],"lean":8,"arm":{"angles":[6,150]},"leg":{"reach":[62,92],"bend":[10,0]},"gear":"handle"},{"hip":[60,54],"lean":8,"arm":{"angles":[4,2]},"leg":{"reach":[62,92],"bend":[10,0]},"gear":"handle"}]}
+        Lateral raise: {"muscles":["Shoulders"],"view":"front","seconds":2.4,"front":[{"abduct":8,"gear":"dumbbells"},{"abduct":86,"gear":"dumbbells"}]}
 
         Reply with ONLY the JSON object for "\(ex.name)", no other text.
         """

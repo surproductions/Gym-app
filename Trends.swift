@@ -22,11 +22,11 @@ struct WeekScoreCard: View {
         guard !dayFoods.isEmpty || oz > 0 || trained else { return nil }
         let kcal = dayFoods.reduce(0) { $0 + $1.calories }
         let protein = dayFoods.reduce(0) { $0 + $1.protein }
-        var parts = [
-            min(1, oz / max(1, Goals.waterGoal(person: person, bodyWeight: bodyWeight, on: d))),
-            min(1, protein / max(1, proteinTarget)),
-            min(1, kcal / max(1, calorieTarget * 0.95)),
-        ]
+        let waterGoal: Double = max(1, Goals.waterGoal(person: person, bodyWeight: bodyWeight, on: d))
+        var parts: [Double] = []
+        parts.append(min(1.0, oz / waterGoal))
+        parts.append(min(1.0, protein / max(1.0, proteinTarget)))
+        parts.append(min(1.0, kcal / max(1.0, calorieTarget * 0.95)))
         if Goals.isTrainingDay(d) || trained { parts.append(trained ? 1 : 0) }
         return parts.reduce(0, +) / Double(parts.count) * 100
     }
@@ -222,6 +222,13 @@ struct TrendsSection: View {
         return out
     }
 
+    /// "+1.2 lb", "−0.8 lb" or "–".
+    private func weightText(_ change: Double?) -> String {
+        guard let change else { return "–" }
+        let sign = change >= 0 ? "+" : "−"
+        return sign + String(format: "%.1f", abs(change)) + " lb"
+    }
+
     /// Is a body-weight change heading toward the goal?
     private func towardGoal(_ change: Double) -> Bool? {
         guard let goal = person.goalWeight, let latest = bodyWeights.max(by: { $0.date < $1.date })?.weight else { return nil }
@@ -266,7 +273,7 @@ struct TrendsSection: View {
                     }
                     .staggeredAppear(4)
                     BentoStat(title: "Body weight",
-                              value: cur.weightChange.map { "\($0 >= 0 ? "+" : "−")\(String(format: "%.1f", abs($0))) lb" } ?? "–",
+                              value: weightText(cur.weightChange),
                               systemImage: "figure", tint: .pink, numeric: cur.weightChange ?? 0) {
                         if let w = cur.weightChange, let good = towardGoal(w) {
                             Text(good ? "toward your goal" : "away from your goal")

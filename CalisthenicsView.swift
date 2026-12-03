@@ -21,6 +21,19 @@ struct CaliTrack: Identifiable {
     let icon: String
     let goal: String
     let steps: [CaliStep]
+
+    /// Muscles the skill works, main one first (shown on its animation).
+    var muscles: [Muscle] {
+        switch id {
+        case "pullup": return [.back, .biceps, .forearms]
+        case "dip": return [.triceps, .chest, .shoulders]
+        case "pushup": return [.chest, .triceps, .shoulders, .core]
+        case "lsit": return [.core, .quads, .triceps]
+        case "handstand": return [.shoulders, .triceps, .core]
+        case "pistol": return [.quads, .glutes, .hamstrings]
+        default: return []
+        }
+    }
 }
 
 enum Calisthenics {
@@ -197,13 +210,16 @@ struct CaliTrackView: View {
             }
 
             Section {
-                ExerciseFigure(move: ExerciseMoves.move(named: step.name) ?? ExerciseMoves.move(named: track.name) ?? ExerciseMoves.holdStill)
+                ExerciseFigure(move: ExerciseMoves.move(named: step.name) ?? ExerciseMoves.move(named: track.name) ?? ExerciseMoves.holdStill,
+                               muscles: track.muscles)
                     .frame(height: 190)
                     .frame(maxWidth: .infinity)
                 VStack(alignment: .leading, spacing: 6) {
                     Text("LEVEL \(progress.level + 1) OF \(track.steps.count)").font(.caption.bold()).foregroundStyle(.secondary)
                     Text(step.name).font(.title2.bold())
                     Text(step.scheme).font(.headline).foregroundStyle(.tint)
+                    MuscleChips(muscles: track.muscles)
+                        .padding(.vertical, 2)
                     Text(step.tip).font(.subheadline).foregroundStyle(.secondary)
                     let s = progress.streak(step)
                     Text(isTop ? "Top level. Keep it up or add weight."

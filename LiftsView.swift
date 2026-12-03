@@ -41,6 +41,16 @@ struct LiftsView: View {
         Program.allExercises.filter { !programIDs.contains($0.id) && !points(for: $0).isEmpty }
     }
 
+    // This person's data, worked out outside `body` so the compiler can type-check `body` quickly
+    // (many inline filter closures in one expression made it time out before).
+    private var personID: UUID? { person?.id }
+    private var mySets: [SetEntry] { sets.filter { $0.personID == personID } }
+    private var mySessions: [Session] { sessions.filter { $0.personID == personID } }
+    private var myWeights: [WeightEntry] { entries.filter { $0.personID == personID } }
+    private var myBodyWeights: [BodyWeight] { bodyWeights.filter { $0.personID == personID } }
+    private var myFoods: [FoodEntry] { foods.filter { $0.personID == personID } }
+    private var myWater: [WaterEntry] { water.filter { $0.personID == personID } }
+
     var body: some View {
         NavigationStack {
             List {
@@ -48,19 +58,7 @@ struct LiftsView: View {
                     Section { PersonPicker() }
                 }
                 if let p = person {
-                    TrendsSection(person: p, sets: sets.filter { $0.personID == p.id },
-                                  sessions: sessions.filter { $0.personID == p.id },
-                                  bodyWeights: bodyWeights.filter { $0.personID == p.id })
-                    BodyWeightProgress(person: p, entries: bodyWeights.filter { $0.personID == p.id })
-                    CheckInSection(person: p, sets: sets.filter { $0.personID == p.id },
-                                   sessions: sessions.filter { $0.personID == p.id },
-                                   weights: entries.filter { $0.personID == p.id },
-                                   bodyWeights: bodyWeights.filter { $0.personID == p.id },
-                                   foods: foods.filter { $0.personID == p.id },
-                                   water: water.filter { $0.personID == p.id })
-                    VolumeSection(sets: sets.filter { $0.personID == p.id },
-                                  sessions: sessions.filter { $0.personID == p.id })
-                    PRSection(sets: sets.filter { $0.personID == p.id })
+                    personSections(p)
                 }
                 ForEach(Program.days) { day in
                     Section(day.title) {
@@ -90,6 +88,17 @@ struct LiftsView: View {
             .navigationTitle("Progress")
             .themedBackground()
         }
+    }
+
+    @ViewBuilder
+    private func personSections(_ p: Person) -> some View {
+        let sets = mySets, sessions = mySessions, bodies = myBodyWeights
+        TrendsSection(person: p, sets: sets, sessions: sessions, bodyWeights: bodies)
+        BodyWeightProgress(person: p, entries: bodies)
+        CheckInSection(person: p, sets: sets, sessions: sessions, weights: myWeights,
+                       bodyWeights: bodies, foods: myFoods, water: myWater)
+        VolumeSection(sets: sets, sessions: sessions)
+        PRSection(sets: sets)
     }
 }
 

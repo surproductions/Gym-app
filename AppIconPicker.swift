@@ -111,10 +111,10 @@ struct AppIconPickerView: View {
                         .containerRelativeFrame(.horizontal)
                         // Neighbors shrink, fade, blur and turn away a little; the centered icon is full size.
                         .scrollTransition(.interactive.threshold(.centered), axis: .horizontal) { content, phase in
-                            let t = min(1, abs(phase.value))
+                            let t = CGFloat(min(1, abs(phase.value)))
                             return content
                                 .scaleEffect(1 - 0.36 * t)
-                                .opacity(1 - 0.5 * t)
+                                .opacity(Double(1 - 0.5 * t))
                                 .blur(radius: calm ? 0 : 2.5 * t)
                                 .rotation3DEffect(.degrees(calm ? 0 : -24 * phase.value), axis: (x: 0, y: 1, z: 0))
                         }

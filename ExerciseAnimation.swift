@@ -914,7 +914,55 @@ enum FigureRenderer {
         }
     }
 
-    static func draw(_ m: Move, time: Double, ctx raw: GraphicsContext, size: CGSize, accent: Color) {
+    // Muscles worked: colored bands on the body segments. In this rig the side to the right of a segment's
+    // direction is its front (torso drawn shoulder → hip, limbs root → joint), so chest/biceps/quads go on +shift
+    // and back/triceps/hamstrings/glutes on −shift.
+
+    /// A band along part (t0…t1) of the segment a → b, moved sideways by `shift`.
+    static func band(_ ctx: GraphicsContext, _ a: CGPoint, _ b: CGPoint, _ t0: CGFloat, _ t1: CGFloat,
+                     shift: CGFloat, width: CGFloat, color: Color) {
+        let dx = b.x - a.x, dy = b.y - a.y
+        let len = max(0.001, hypot(dx, dy))
+        let nx = dy / len, ny = -dx / len
+        let p0 = CGPoint(x: a.x + dx * t0 + nx * shift, y: a.y + dy * t0 + ny * shift)
+        let p1 = CGPoint(x: a.x + dx * t1 + nx * shift, y: a.y + dy * t1 + ny * shift)
+        line(ctx, p0, p1, width, color)
+    }
+
+    static func torsoMuscles(_ ctx: GraphicsContext, _ hl: MuscleHighlight, shoulder: CGPoint, hip: CGPoint) {
+        if let c = hl.tint(.back) { band(ctx, shoulder, hip, 0.06, 0.66, shift: -2.6, width: 5, color: c) }
+        if let c = hl.tint(.chest) { band(ctx, shoulder, hip, 0.1, 0.45, shift: 2.6, width: 5, color: c) }
+        if let c = hl.tint(.core) { band(ctx, shoulder, hip, 0.52, 0.92, shift: 2.4, width: 4.4, color: c) }
+    }
+
+    static func legMuscles(_ ctx: GraphicsContext, _ hl: MuscleHighlight, hip: CGPoint, knee: CGPoint, far: Bool) {
+        let w: CGFloat = far ? 3.2 : 3.8, s: CGFloat = far ? 1.4 : 1.7
+        if let c = hl.tint(.quads, far: far) { band(ctx, hip, knee, 0.18, 0.86, shift: s, width: w, color: c) }
+        if let c = hl.tint(.hamstrings, far: far) { band(ctx, hip, knee, 0.2, 0.86, shift: -s, width: w, color: c) }
+        if let c = hl.tint(.glutes, far: far) {
+            band(ctx, hip, knee, -0.04, 0.24, shift: far ? -1.6 : -2.0, width: far ? 4 : 4.8, color: c)
+        }
+    }
+
+    /// `centered` for the front view, where the arm faces the viewer.
+    static func armMuscles(_ ctx: GraphicsContext, _ hl: MuscleHighlight, shoulder: CGPoint, elbow: CGPoint, hand: CGPoint,
+                           far: Bool, centered: Bool = false) {
+        let w: CGFloat = far ? 2.6 : 3.1
+        let s: CGFloat = centered ? 0 : (far ? 1.1 : 1.35)
+        if let c = hl.tint(.biceps, far: far) { band(ctx, shoulder, elbow, 0.28, 0.88, shift: s, width: w, color: c) }
+        if let c = hl.tint(.triceps, far: far) {
+            band(ctx, shoulder, elbow, 0.22, 0.88, shift: -s, width: centered ? 2.2 : w, color: c)
+        }
+        if let c = hl.tint(.forearms, far: far) { band(ctx, elbow, hand, 0.12, 0.7, shift: 0, width: far ? 2.6 : 3.2, color: c) }
+        if let c = hl.tint(.shoulders, far: far) {
+            let d = CGPoint(x: shoulder.x + (elbow.x - shoulder.x) * 0.16, y: shoulder.y + (elbow.y - shoulder.y) * 0.16)
+            let r: CGFloat = far ? 2.8 : 3.4
+            ctx.fill(Path(ellipseIn: CGRect(x: d.x - r, y: d.y - r, width: r * 2, height: r * 2)), with: .color(c))
+        }
+    }
+
+    static func draw(_ m: Move, time: Double, ctx raw: GraphicsContext, size: CGSize, accent: Color,
+                     muscles hl: MuscleHighlight? = nil) {
         var ctx = raw
         let s = min(size.width / 120, size.height / 114)
         ctx.translateBy(x: (size.width - 120 * s) / 2, y: (size.height - 114 * s) / 2 + 14 * s)
@@ -927,7 +975,7 @@ enum FigureRenderer {
 
         if !m.front.isEmpty {
             let (i, j, t) = progress(count: m.front.count, move: m, time: time)
-            drawFront(ctx, lerp(m.front[i], m.front[j], t), accent: accent)
+            drawFront(ctx, lerp(m.front[i], m.front[j], t), accent: accent, muscles: hl)
             return
         }
         guard !m.frames.isEmpty else { return }
@@ -963,9 +1011,14 @@ enum FigureRenderer {
         if pose.gear == .dumbbells { disc(ctx, fh, 3.8, accent.opacity(0.65)) }
         limb(ctx, [fHip, fk_, ff], width: 6.5, color: farBody)
         limb(ctx, [fShoulder, fe, fh], width: 5.2, color: farBody)
+        if let hl {
+            legMuscles(ctx, hl, hip: fHip, knee: fk_, far: true)
+            armMuscles(ctx, hl, shoulder: fShoulder, elbow: fe, hand: fh, far: true)
+        }
 
         // Torso and head
         limb(ctx, [hip, shoulder], width: 11, color: torsoColor)
+        if let hl { torsoMuscles(ctx, hl, shoulder: shoulder, hip: hip) }
         let hr: CGFloat = 6.4
         let headRect = CGRect(x: head.x - hr, y: head.y - hr, width: hr * 2, height: hr * 2)
         ctx.fill(Path(ellipseIn: headRect), with: .color(torsoColor))
@@ -980,7 +1033,9 @@ enum FigureRenderer {
 
         // Near side
         limb(ctx, [hip, nk, nf], width: 7.5, color: nearBody)
+        if let hl { legMuscles(ctx, hl, hip: hip, knee: nk, far: false) }
         limb(ctx, [shoulder, ne, nh], width: 6, color: nearBody)
+        if let hl { armMuscles(ctx, hl, shoulder: shoulder, elbow: ne, hand: nh, far: false) }
 
         switch pose.gear {
         case .barbell: disc(ctx, nh, 8.5, accent)
@@ -994,7 +1049,7 @@ enum FigureRenderer {
         }
     }
 
-    static func drawFront(_ ctx: GraphicsContext, _ p: FrontPose, accent: Color) {
+    static func drawFront(_ ctx: GraphicsContext, _ p: FrontPose, accent: Color, muscles hl: MuscleHighlight? = nil) {
         let hipC = CGPoint(x: 60, y: 54)
         let r = p.side * .pi / 180
         let up = CGVector(dx: sin(r), dy: -cos(r))
@@ -1006,11 +1061,25 @@ enum FigureRenderer {
 
         limb(ctx, [lh, CGPoint(x: 54, y: 73), CGPoint(x: 53, y: 92)], width: 7.5, color: nearBody)
         limb(ctx, [rh, CGPoint(x: 66, y: 73), CGPoint(x: 67, y: 92)], width: 7.5, color: nearBody)
+        if let hl, let c = hl.tint(.quads) {
+            band(ctx, lh, CGPoint(x: 54, y: 73), 0.15, 0.85, shift: 0, width: 3.8, color: c)
+            band(ctx, rh, CGPoint(x: 66, y: 73), 0.15, 0.85, shift: 0, width: 3.8, color: c)
+        }
         // torso as a wide shape
         var body = Path()
         body.move(to: ls); body.addLine(to: rs); body.addLine(to: rh); body.addLine(to: lh); body.closeSubpath()
         ctx.fill(body, with: .color(torsoColor))
         ctx.stroke(body, with: .color(outline), style: StrokeStyle(lineWidth: 1, lineJoin: .round))
+        if let hl {
+            if let c = hl.tint(.back) {   // lats show at the sides from the front
+                line(ctx, add(add(top, side, -6.2), up, -3), add(add(hipC, side, -4.4), up, 8), 2.4, c)
+                line(ctx, add(add(top, side, 6.2), up, -3), add(add(hipC, side, 4.4), up, 8), 2.4, c)
+            }
+            if let c = hl.tint(.chest) {
+                line(ctx, add(add(top, side, -4.5), up, -4.5), add(add(top, side, 4.5), up, -4.5), 4.5, c)
+            }
+            if let c = hl.tint(.core) { line(ctx, add(top, up, -11), add(hipC, up, 3), 4.6, c) }
+        }
         let hr: CGFloat = 6.4
         let headRect = CGRect(x: head.x - hr, y: head.y - hr, width: hr * 2, height: hr * 2)
         ctx.fill(Path(ellipseIn: headRect), with: .color(torsoColor))
@@ -1024,6 +1093,7 @@ enum FigureRenderer {
             let fore = CGVector(dx: sign * sin(b), dy: cos(b))
             let hand = add(elbow, fore, foreArm)
             limb(ctx, [root, elbow, hand], width: 6, color: nearBody)
+            if let hl { armMuscles(ctx, hl, shoulder: root, elbow: elbow, hand: hand, far: false, centered: true) }
             switch p.gear {
             case .dumbbells: disc(ctx, hand, 4.2, accent)
             case .dumbbell: if moving { disc(ctx, hand, 4.2, accent) }
@@ -1038,6 +1108,10 @@ enum FigureRenderer {
             let lhd = add(le, CGVector(dx: -sin(b), dy: cos(b)), foreArm), rhd = add(re, CGVector(dx: sin(b), dy: cos(b)), foreArm)
             limb(ctx, [ls, le, lhd], width: 6, color: nearBody)
             limb(ctx, [rs, re, rhd], width: 6, color: nearBody)
+            if let hl {
+                armMuscles(ctx, hl, shoulder: ls, elbow: le, hand: lhd, far: false, centered: true)
+                armMuscles(ctx, hl, shoulder: rs, elbow: re, hand: rhd, far: false, centered: true)
+            }
             line(ctx, CGPoint(x: lhd.x - 14, y: (lhd.y + rhd.y) / 2), CGPoint(x: rhd.x + 14, y: (lhd.y + rhd.y) / 2), 2, Color(white: 0.6))
             disc(ctx, CGPoint(x: lhd.x - 14, y: (lhd.y + rhd.y) / 2), 5, accent, hub: false)
             disc(ctx, CGPoint(x: rhd.x + 14, y: (lhd.y + rhd.y) / 2), 5, accent, hub: false)
@@ -1048,20 +1122,84 @@ enum FigureRenderer {
     }
 }
 
+// MARK: - Muscles worked
+
+/// Which muscles light up on the figure: the main one bright, the others softer.
+struct MuscleHighlight {
+    var main: Muscle?
+    var others: Set<Muscle>
+
+    init(_ muscles: [Muscle]) {
+        main = muscles.first
+        others = Set(muscles.dropFirst())
+    }
+
+    /// Warm red that reads on light and dark backgrounds.
+    static let color = Color(red: 1.0, green: 0.33, blue: 0.24)
+
+    /// The color for a muscle (dimmer on the far side of the body), or nil when it isn't worked.
+    func tint(_ m: Muscle, far: Bool = false) -> Color? {
+        let strength: Double = m == main ? 0.95 : (others.contains(m) ? 0.55 : 0)
+        guard strength > 0 else { return nil }
+        return Self.color.opacity(far ? strength * 0.6 : strength)
+    }
+}
+
+/// "Chest · Triceps · Shoulders", the main muscle first in the highlight color.
+func muscleLine(_ muscles: [Muscle]) -> Text {
+    guard let first = muscles.first else { return Text("") }
+    let others = muscles.dropFirst().map(\.rawValue)
+    let tail: String = others.isEmpty ? "" : " · " + others.joined(separator: " · ")
+    let head: Text = Text(first.rawValue).foregroundColor(MuscleHighlight.color).bold()
+    return head + Text(tail).foregroundColor(.secondary)
+}
+
+/// Chips for the muscles an exercise works, colored like the figure: the main one first and brighter.
+struct MuscleChips: View {
+    let muscles: [Muscle]
+
+    var body: some View {
+        FlowLayout(spacing: 6) {
+            ForEach(Array(muscles.enumerated()), id: \.element) { i, m in
+                HStack(spacing: 5) {
+                    Circle()
+                        .fill(MuscleHighlight.color.opacity(i == 0 ? 0.95 : 0.55))
+                        .frame(width: 8, height: 8)
+                    Text(m.rawValue)
+                        .font(.caption.weight(i == 0 ? .bold : .medium))
+                    if i == 0 {
+                        Text("MAIN")
+                            .font(.system(size: 9, weight: .heavy))
+                            .foregroundStyle(MuscleHighlight.color)
+                    }
+                }
+                .padding(.horizontal, 9)
+                .padding(.vertical, 5)
+                .background(MuscleHighlight.color.opacity(i == 0 ? 0.16 : 0.08), in: Capsule())
+            }
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Works " + muscles.map(\.rawValue).joined(separator: ", "))
+    }
+}
+
 // MARK: - Views
 
 struct ExerciseFigure: View {
     let move: Move
     var fps: Double = 30
+    /// Muscles to light up on the figure, main one first.
+    var muscles: [Muscle] = []
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage(ThemeSettings.key) private var themeID = Theme.classic.id
 
     var body: some View {
         let accent = Theme.named(themeID).accent == .primary ? Color.blue : Theme.named(themeID).accent
+        let highlight: MuscleHighlight? = muscles.isEmpty ? nil : MuscleHighlight(muscles)
         TimelineView(.animation(minimumInterval: 1 / fps, paused: reduceMotion)) { tl in
             Canvas { ctx, size in
                 let t = reduceMotion ? move.seconds * 0.25 : tl.date.timeIntervalSinceReferenceDate
-                FigureRenderer.draw(move, time: t, ctx: ctx, size: size, accent: accent)
+                FigureRenderer.draw(move, time: t, ctx: ctx, size: size, accent: accent, muscles: highlight)
             }
         }
         .accessibilityHidden(true)
@@ -1072,10 +1210,12 @@ struct ExerciseFigure: View {
 struct ExerciseThumb: View {
     let move: Move
     var size: CGFloat = 46
+    /// Muscles to light up, main one first.
+    var muscles: [Muscle] = []
     var working = false
 
     var body: some View {
-        ExerciseFigure(move: move, fps: 20)
+        ExerciseFigure(move: move, fps: 20, muscles: muscles)
             .padding(2)
             .frame(width: size, height: size)
             .opacity(working ? 0.35 : 1)

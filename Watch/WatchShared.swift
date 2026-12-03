@@ -15,6 +15,8 @@ struct WatchExercise: Codable, Identifiable, Hashable {
     var lastReps: Int?
     var repTop: Int?
     var done: Bool
+    /// Muscles worked, main one first. Optional so data from an older iPhone app still loads.
+    var muscles: [String]? = nil
 }
 
 struct WatchContext: Codable {

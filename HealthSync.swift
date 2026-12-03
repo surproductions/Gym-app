@@ -320,7 +320,7 @@ struct LogCardioSheet: View {
     var body: some View {
         NavigationStack {
             Form {
-                ExerciseFigure(move: ExerciseMoves.gait(run: run))
+                ExerciseFigure(move: ExerciseMoves.gait(run: run), muscles: [.quads, .hamstrings, .glutes])
                     .frame(height: 150)
                     .frame(maxWidth: .infinity)
                     .listRowBackground(Color.clear)

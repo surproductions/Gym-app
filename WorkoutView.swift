@@ -495,11 +495,12 @@ struct WorkoutView: View {
     private var restBar: some View {
         TimelineView(.periodic(from: .now, by: 1)) { ctx in
             let remaining = Int((restEnd - ctx.date.timeIntervalSince1970).rounded(.up))
+            let left: CGFloat = remaining > 0 ? CGFloat(min(1, Double(remaining) / max(1, restTotal))) : 1
             HStack(spacing: 12) {
                 ZStack {
                     Circle().stroke((remaining > 0 ? day.color : Color.green).opacity(0.2), lineWidth: 4)
                     Circle()
-                        .trim(from: 0, to: remaining > 0 ? min(1, Double(remaining) / max(1, restTotal)) : 1)
+                        .trim(from: 0, to: left)
                         .stroke(remaining > 0 ? day.color : Color.green, style: StrokeStyle(lineWidth: 4, lineCap: .round))
                         .rotationEffect(.degrees(-90))
                         .animation(.linear(duration: 1), value: remaining)
@@ -1183,7 +1184,8 @@ struct ExerciseRow: View {
             .accessibilityLabel(isDone ? "Mark \(exercise.name) not done" : "Mark \(exercise.name) done")
 
             Button(action: onTips) {
-                ExerciseThumb(move: exercise.animation, size: 52, working: AIMoves.shared.isWorking(exercise.name))
+                ExerciseThumb(move: exercise.animation, size: 52, muscles: exercise.muscleGroups,
+                              working: AIMoves.shared.isWorking(exercise.name))
             }
             .buttonStyle(PressableStyle())
             .accessibilityLabel("How to do \(exercise.name)")
@@ -1194,6 +1196,12 @@ struct ExerciseRow: View {
                     .strikethrough(isDone)
                     .fixedSize(horizontal: false, vertical: true)
                 Text(exercise.scheme).font(.subheadline).foregroundStyle(.secondary)
+                if !exercise.muscleGroups.isEmpty {
+                    muscleLine(exercise.muscleGroups)
+                        .font(.caption)
+                        .lineLimit(1)
+                        .accessibilityLabel("Works " + exercise.muscleGroups.map(\.rawValue).joined(separator: ", "))
+                }
                 if let r = replacing {
                     Label("Instead of \(r.name)", systemImage: "arrow.triangle.swap")
                         .font(.caption)
@@ -1359,16 +1367,31 @@ struct SwapSheet: View {
     }
 
     private func pickRow(_ name: String, selected: Bool, action: @escaping () -> Void) -> some View {
-        Button {
+        let muscles = swapMuscles(name)
+        return Button {
             action()
             dismiss()
         } label: {
             HStack(spacing: 12) {
-                ExerciseThumb(move: ExerciseMoves.move(named: name) ?? slot.animation, size: 40)
-                Text(name).foregroundStyle(.primary)
+                ExerciseThumb(move: ExerciseMoves.move(named: name) ?? slot.animation, size: 40, muscles: muscles)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(name).foregroundStyle(.primary)
+                    if !muscles.isEmpty {
+                        muscleLine(muscles).font(.caption).lineLimit(1)
+                    }
+                }
                 Spacer()
                 if selected { Image(systemName: "checkmark").foregroundStyle(.tint) }
             }
         }
+    }
+
+    /// Muscles for a swap option: its own if it's a known exercise, otherwise a guess from the name.
+    private func swapMuscles(_ name: String) -> [Muscle] {
+        if let known = Program.allExercises.first(where: { $0.name.caseInsensitiveCompare(name) == .orderedSame }) {
+            return known.muscleGroups
+        }
+        let guess = Muscle.guess(id: "", name: name)
+        return guess.isEmpty ? slot.muscleGroups : guess
     }
 }

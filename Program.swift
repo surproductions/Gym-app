@@ -25,7 +25,10 @@ struct Exercise: Identifiable, Codable, Hashable {
 
     var muscleGroups: [Muscle] {
         if let muscles { return muscles.compactMap(Muscle.init(rawValue:)) }
-        return Muscle.guess(id: id, name: name)
+        let guess = Muscle.guess(id: id, name: name)
+        // A custom exercise the name doesn't give away: use the muscles Claude listed with its animation.
+        if guess.isEmpty, let fromAI = AIMoves.shared.muscles(named: name) { return fromAI }
+        return guess
     }
 
     /// Time-based holds (plank, carries) log seconds instead of reps.
