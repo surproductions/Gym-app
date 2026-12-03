@@ -1369,22 +1369,24 @@ private struct RestorePage: View {
         case .failure(let e):
             error = "Couldn't use that folder: \(e.localizedDescription)"
         case .success(let url):
-            do {
-                try AutoBackup.setFolder(url)
-                withAnimation(Design.spring) { searching = true }
-                Task {
-                    let data = await AutoBackup.loadExisting()
-                    withAnimation(Design.spring) { searching = false }
-                    if let data, let file = try? Backup.read(data) {
+            let folder = url.lastPathComponent
+            withAnimation(Design.spring) { searching = true }
+            Task {
+                let found = await AutoBackup.readBackup(inFolder: url)
+                withAnimation(Design.spring) { searching = false }
+                try? AutoBackup.setFolder(url)
+                switch found {
+                case .found(let data, let name):
+                    if let file = try? Backup.read(data) {
                         withAnimation(Design.spring) { pending = file }
-                    } else if data != nil {
-                        error = "The file in \"\(url.lastPathComponent)\" isn't a Gym Log backup. Try Import a backup file instead."
                     } else {
-                        error = "Couldn't find GymLog-Backup.json in \"\(url.lastPathComponent)\". If it's there, check you're online, or use Import a backup file and tap it."
+                        error = "\(name) in \"\(folder)\" isn't a backup Gym Log can read. Try Import a backup file instead."
                     }
+                case .missing(let seen):
+                    error = "No Gym Log backup in \"\(folder)\"\(seen.isEmpty ? " (it looks empty)" : "; it has \(seen.prefix(3).joined(separator: ", "))\(seen.count > 3 ? "…" : "")"). Pick the folder with GymLog-Backup.json in it, or use Import a backup file."
+                case .failed(let why):
+                    error = why
                 }
-            } catch {
-                self.error = "Couldn't use that folder: \(error.localizedDescription)"
             }
         }
     }

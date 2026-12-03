@@ -626,6 +626,69 @@ enum AutoBackup {
         return result ?? (try? Data(contentsOf: file))
     }
 
+    enum FolderRead {
+        case found(Data, name: String)
+        case missing(seen: [String])
+        case failed(String)
+    }
+
+    /// Looks for a backup in a folder just picked in Files (while access to it is fresh) and reads it, waiting for
+    /// iCloud to download it if needed. Takes GymLog-Backup.json, or the newest other Gym Log backup file there.
+    static func readBackup(inFolder folder: URL) async -> FolderRead {
+        let once = Once()
+        return await withCheckedContinuation { (cont: CheckedContinuation<FolderRead, Never>) in
+            Task.detached(priority: .userInitiated) {
+                let r = readNow(folder)
+                if once.claim() { cont.resume(returning: r) }
+            }
+            // Don't wait forever if iCloud never delivers the file.
+            Task.detached {
+                try? await Task.sleep(nanoseconds: 30_000_000_000)
+                if once.claim() {
+                    cont.resume(returning: .failed("Timed out waiting for iCloud to download the backup. Check you're online, or open the file in the Files app once, then try again."))
+                }
+            }
+        }
+    }
+
+    private static func readNow(_ folder: URL) -> FolderRead {
+        let ok = folder.startAccessingSecurityScopedResource()
+        defer { if ok { folder.stopAccessingSecurityScopedResource() } }
+        let fm = FileManager.default
+        let names = (try? fm.contentsOfDirectory(atPath: folder.path)) ?? []
+        // iCloud placeholders for files not downloaded yet are named ".Name.icloud".
+        let real = names.map { n -> String in
+            n.hasPrefix(".") && n.hasSuffix(".icloud") ? String(n.dropFirst().dropLast(".icloud".count)) : n
+        }
+        let candidates = real.filter { $0.lowercased().hasPrefix("gymlog") && $0.lowercased().hasSuffix(".json") }
+        guard let name = candidates.contains(Backup.fileName) ? Backup.fileName : candidates.sorted().last else {
+            return .missing(seen: real.filter { !$0.hasPrefix(".") })
+        }
+        let file = folder.appendingPathComponent(name)
+        try? fm.startDownloadingUbiquitousItem(at: file)
+        var data: Data?
+        var readError: Error?
+        var coordError: NSError?
+        NSFileCoordinator().coordinate(readingItemAt: file, options: [], error: &coordError) { u in
+            do { data = try Data(contentsOf: u) } catch { readError = error }
+        }
+        if data == nil { data = try? Data(contentsOf: file) }
+        if let data { return .found(data, name: name) }
+        return .failed("Found \(name) but couldn't read it: \((readError ?? coordError)?.localizedDescription ?? "unknown error").")
+    }
+
+    /// Lets only the first of two racing tasks finish a continuation.
+    private final class Once: @unchecked Sendable {
+        private let lock = NSLock()
+        private var done = false
+        func claim() -> Bool {
+            lock.lock(); defer { lock.unlock() }
+            if done { return false }
+            done = true
+            return true
+        }
+    }
+
     /// `existingBackupData()` off the main thread, so the screen stays responsive while iCloud downloads.
     static func loadExisting() async -> Data? {
         await Task.detached(priority: .userInitiated) { existingBackupData() }.value
@@ -646,10 +709,16 @@ enum AutoBackup {
         let file = folder.appendingPathComponent(Backup.fileName)
         let placeholder = folder.appendingPathComponent(".\(Backup.fileName).icloud")
         if let data = try? Data(contentsOf: file) {
-            if let existing = try? Backup.read(data), size(existing) > size(snapshot) {
+            guard let existing = try? Backup.read(data) else {
+                return "There's a \(Backup.fileName) in this folder that Gym Log can't read, so it wasn't replaced. Rename it or pick another folder."
+            }
+            if size(existing) > size(snapshot) {
                 return "This folder already has a fuller backup, so it wasn't replaced. Restore it first: Settings → Backup & restore → Restore."
             }
             return nil
+        }
+        if FileManager.default.fileExists(atPath: file.path) {
+            return "Couldn't read the backup already in this folder, so it wasn't replaced. Try choosing the folder again."
         }
         if FileManager.default.fileExists(atPath: placeholder.path) {
             try? FileManager.default.startDownloadingUbiquitousItem(at: file)

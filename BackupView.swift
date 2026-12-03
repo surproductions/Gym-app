@@ -79,16 +79,12 @@ struct BackupSection: View {
                     Text("From \(p.exportedAt.formatted(date: .abbreviated, time: .shortened)): \(p.summary). Anything already in the app is kept; nothing gets duplicated.")
                         .font(.subheadline).foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
+                    // Same size, text only (the screen's label style would add an empty icon space to a Label).
                     HStack(spacing: 10) {
-                        Button("Cancel") { withAnimation { pending = nil } }
-                            .buttonStyle(.bordered)
-                        Button {
-                            restore(p)
-                        } label: {
-                            Label("Restore", systemImage: "arrow.counterclockwise").frame(maxWidth: .infinity)
-                        }
-                        .buttonStyle(.borderedProminent)
-                        .tint(.green)
+                        Button { withAnimation { pending = nil } } label: { Text("Cancel") }
+                            .buttonStyle(SecondaryButtonStyle(height: 44))
+                        Button { restore(p) } label: { Text("Restore") }
+                            .buttonStyle(PrimaryButtonStyle(tint: .green, height: 44))
                     }
                 }
                 .padding(.vertical, 4)
@@ -259,27 +255,37 @@ struct BackupSection: View {
         case .failure(let error):
             message = "Couldn't use that folder: \(error.localizedDescription)"
         case .success(let url):
-            do {
-                try AutoBackup.setFolder(url)
+            let folder = url.lastPathComponent
+            searching = true
+            message = nil
+            Task {
+                // Read straight from the folder just picked, before anything is saved there. A backup already in
+                // it is offered for restore first (it merges, nothing is duplicated) and is never replaced.
+                let found = await AutoBackup.readBackup(inFolder: url)
+                searching = false
+                do {
+                    try AutoBackup.setFolder(url)
+                } catch {
+                    message = "Couldn't use that folder: \(error.localizedDescription)"
+                    return
+                }
                 refresh += 1
-                searching = true
-                Task {
-                    // A backup already in that folder → offer to bring it back first (it merges, nothing is
-                    // duplicated), so it's never replaced by this phone's data.
-                    let data = await AutoBackup.loadExisting()
-                    searching = false
-                    if let data, let file = try? Backup.read(data) {
+                switch found {
+                case .found(let data, let name):
+                    if let file = try? Backup.read(data) {
                         pending = file
-                        return
+                        message = "Found \(name) in \"\(folder)\". Restore it below; auto-backup saves there afterwards."
+                    } else {
+                        message = "\(name) in \"\(folder)\" isn't a backup Gym Log can read, so it won't be replaced. Pick another folder or rename it."
                     }
+                case .missing(let seen):
                     AutoBackup.run(context: context)
                     refresh += 1
                     message = AutoBackup.lastError
-                        ?? (hasHistory ? "Auto-backup is on. Your data was just backed up to \"\(url.lastPathComponent)\"."
-                                       : "Auto-backup is on. It saves once you log your first workout.")
+                        ?? "Auto-backup is on. There was no Gym Log backup in \"\(folder)\"\(seen.isEmpty ? "" : " (it has \(seen.count) other file\(seen.count == 1 ? "" : "s"))"), so it saves there from now on."
+                case .failed(let why):
+                    message = why + " Auto-backup won't save over it until it can be read."
                 }
-            } catch {
-                message = "Couldn't use that folder: \(error.localizedDescription)"
             }
         }
     }

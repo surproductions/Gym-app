@@ -142,6 +142,24 @@ final class OnboardingTests: XCTestCase {
         XCTAssertFalse(Backup.isFolder(URL(fileURLWithPath: "/tmp/Gym App/GymLog-Backup.json", isDirectory: false)))
     }
 
+    func testReadsBackupFromAFolder() async throws {
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("GymLogFolderTest-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: dir) }
+        if case .missing(let seen) = await AutoBackup.readBackup(inFolder: dir) {
+            XCTAssertTrue(seen.isEmpty)
+        } else {
+            XCTFail("An empty folder has no backup")
+        }
+        try Data(#"{"app":"GymLog","version":5}"#.utf8).write(to: dir.appendingPathComponent("GymLog-Backup-2026-01-01.json"))
+        try Data(#"{"app":"GymLog","version":5,"people":[]}"#.utf8).write(to: dir.appendingPathComponent("GymLog-Backup.json"))
+        guard case .found(let data, let name) = await AutoBackup.readBackup(inFolder: dir) else {
+            return XCTFail("The backup in the folder wasn't found")
+        }
+        XCTAssertEqual(name, "GymLog-Backup.json", "The auto-backup file wins over exported copies")
+        XCTAssertNoThrow(try Backup.read(data))
+    }
+
     func testHeightText() {
         UserDefaults.standard.set(false, forKey: Units.key)
         XCTAssertEqual(Height.format(70), "5′ 10″")
