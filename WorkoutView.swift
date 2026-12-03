@@ -39,6 +39,8 @@ struct WorkoutView: View {
     @State private var showRestSheet = false
     @State private var summary: WorkoutSummary?
     @AppStorage("restFullScreen") private var restFullScreen = true
+    @AppStorage("exerciseFullScreen") private var exerciseFullScreen = true
+    @State private var focus: FocusTarget?
 
     private var person: Person? {
         people.first { $0.id.uuidString == activePersonID } ?? people.first
@@ -121,7 +123,8 @@ struct WorkoutView: View {
                             onLogSet: { w, r in logSet(slot: slot, ex: ex, weight: w, reps: r) },
                             onDeleteSet: { deleteSet($0, ex: ex) },
                             onSwap: { swapSlot = slot },
-                            onTips: { tipsFor = ex }
+                            onTips: { tipsFor = ex },
+                            onStart: exerciseFullScreen ? { focus = FocusTarget(slotID: slot.id) } : nil
                         )
                     }
                 } header: {
@@ -210,6 +213,7 @@ struct WorkoutView: View {
             }
             .modifier(WorkoutMoments(showRest: $showRestSheet, summary: $summary, tint: day.color,
                                      onAddRest: { addRest(30) }, onSkipRest: { stopRest() }))
+            .fullScreenCover(item: $focus) { t in focusScreen(t) }
             .sheet(isPresented: $showCoach) {
                 CoachView()
             }
@@ -826,8 +830,37 @@ struct WorkoutView: View {
         }
         if autoRest {
             rest(after: slot, session: s, finished: finished, manual: false)
-            if restFullScreen && restEnd > Date.now.timeIntervalSince1970 { showRestSheet = true }
+            // The full-screen exercise mode shows its own rest, so the rest sheet only opens from the list.
+            if restFullScreen && focus == nil && restEnd > Date.now.timeIntervalSince1970 { showRestSheet = true }
         }
+    }
+
+    /// The full-screen mode for one exercise, wired to the same logging, rest and swap logic as the list.
+    private func focusScreen(_ t: FocusTarget) -> AnyView {
+        guard let slot = slots.first(where: { $0.id == t.slotID }) else {
+            return AnyView(Color.clear.onAppear { focus = nil })
+        }
+        let ex = effective(slot)
+        let index = slots.firstIndex { $0.id == slot.id } ?? 0
+        let nextSlot: Exercise? = activeSession.flatMap { nextOpenSlot(after: slot.id, in: $0) }
+            ?? (index + 1 < slots.count ? slots[index + 1] : nil)
+        let current = autoTarget(for: ex)?.weight ?? latestEntry(for: ex)?.weight
+        let view = ExerciseFocusView(
+            exercise: ex, tint: day.color, current: current, todaySets: todaySets(for: ex),
+            bestBefore: bestBeforeToday(for: ex), position: index + 1, total: slots.count,
+            isDone: activeSession?.completedIDs.contains(slot.id) ?? false,
+            nextName: nextSlot.map { effective($0).name },
+            onSetWeight: { setWeight($0, for: ex) },
+            onLogSet: { w, r in logSet(slot: slot, ex: ex, weight: w, reps: r) },
+            onDeleteSet: { deleteSet($0, ex: ex) },
+            onStartRest: { rest(after: slot, session: activeSession, finished: false, manual: true) },
+            onAddRest: { addRest(30) },
+            onSkipRest: { stopRest() },
+            onNext: {
+                if let n = nextSlot { withAnimation(Design.spring) { focus = FocusTarget(slotID: n.id) } } else { focus = nil }
+            },
+            onClose: { focus = nil })
+        return AnyView(view)
     }
 
     private func deleteSet(_ set: SetEntry, ex: Exercise) {
@@ -1060,6 +1093,8 @@ struct ExerciseRow: View {
     let onDeleteSet: (SetEntry) -> Void
     let onSwap: () -> Void
     var onTips: () -> Void = {}
+    /// Opens the full-screen mode; nil when that option is off.
+    var onStart: (() -> Void)? = nil
 
     @State private var text = ""
     @State private var reps = 8
@@ -1112,14 +1147,8 @@ struct ExerciseRow: View {
             }
             .padding(.leading, indent)
 
-            Button {
-                commit()
-                onLogSet(Double(text.replacingOccurrences(of: ",", with: ".")) ?? current ?? 0, reps)
-            } label: {
-                CenteredLabel("Log set \(todaySets.count + 1)", systemImage: "plus.circle.fill")
-            }
-            .buttonStyle(PrimaryButtonStyle(tint: tint, height: 44))
-            .padding(.leading, indent)
+            logButtons
+                .padding(.leading, indent)
 
             if !todaySets.isEmpty {
                 VStack(alignment: .leading, spacing: 6) {
@@ -1201,6 +1230,35 @@ struct ExerciseRow: View {
         }
         .onChange(of: focus.wrappedValue) { old, new in
             if old == exercise.id && new != exercise.id { commit() }
+        }
+    }
+
+    /// Start (full screen) as the main button with a quick Log set beside it, or just Log set when the
+    /// full-screen option is off.
+    @ViewBuilder
+    private var logButtons: some View {
+        let log = Button {
+            commit()
+            onLogSet(Double(text.replacingOccurrences(of: ",", with: ".")) ?? current ?? 0, reps)
+        } label: {
+            CenteredLabel(onStart == nil ? "Log set \(todaySets.count + 1)" : "Log", systemImage: "plus.circle.fill")
+        }
+        if let onStart {
+            HStack(spacing: 10) {
+                Button {
+                    commit()
+                    onStart()
+                } label: {
+                    CenteredLabel(isDone ? "Open" : todaySets.isEmpty ? "Start exercise" : "Continue",
+                                  systemImage: exercise.isTimed ? "stopwatch.fill" : "play.fill")
+                }
+                .buttonStyle(PrimaryButtonStyle(tint: tint, height: 44))
+                log
+                    .buttonStyle(SecondaryButtonStyle(height: 44))
+                    .frame(width: 104)
+            }
+        } else {
+            log.buttonStyle(PrimaryButtonStyle(tint: tint, height: 44))
         }
     }
 

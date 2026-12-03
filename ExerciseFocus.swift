@@ -1,0 +1,397 @@
+import SwiftUI
+import UIKit
+
+/// Which exercise the full-screen mode is showing. The id stays the same while you move between exercises,
+/// so the screen updates in place instead of closing and reopening.
+struct FocusTarget: Identifiable, Equatable {
+    let id = "focus"
+    var slotID: String
+}
+
+/// Full-screen, one-exercise-at-a-time mode: change weight and reps, log sets, rest, and move to the next
+/// exercise without leaving. Timed moves (planks, holds, carries) get a stopwatch that records the exact time.
+struct ExerciseFocusView: View {
+    let exercise: Exercise
+    let tint: Color
+    let current: Double?
+    let todaySets: [SetEntry]
+    let bestBefore: Double?
+    /// 1-based position in today's workout and how many exercises there are.
+    let position: Int
+    let total: Int
+    let isDone: Bool
+    let nextName: String?
+    let onSetWeight: (Double?) -> Void
+    let onLogSet: (Double, Int) -> Void
+    let onDeleteSet: (SetEntry) -> Void
+    let onStartRest: () -> Void
+    let onAddRest: () -> Void
+    let onSkipRest: () -> Void
+    let onNext: () -> Void
+    let onClose: () -> Void
+
+    @AppStorage("restEnd") private var restEnd: Double = 0
+    @AppStorage("restTotal") private var restTotal: Double = 90
+    @AppStorage("restLabel") private var restLabel = ""
+    @AppStorage("restKind") private var restKind = "set"
+
+    @State private var weightText = ""
+    @State private var reps = 8
+    @State private var loggedPulse = 0
+    @FocusState private var weightFocused: Bool
+
+    // Stopwatch (timed moves).
+    @State private var startedAt: Date?
+    @State private var banked: TimeInterval = 0
+    @State private var hitTarget = false
+
+    private var weightStep: Double { exercise.step < 5 ? exercise.step : 5 }
+    private var weightUnit: String { exercise.isAssisted ? "lb assist" : exercise.weighted ? "lb" : "lb added" }
+    private var setsDone: Int { todaySets.count }
+    private var exerciseComplete: Bool { isDone || setsDone >= exercise.sets }
+    private var weightValue: Double { Double(weightText.replacingOccurrences(of: ",", with: ".")) ?? current ?? 0 }
+
+    /// Target hold time: the top number in "30–60 s".
+    private var timedTarget: Int {
+        exercise.reps.split(whereSeparator: { !$0.isNumber }).compactMap { Int($0) }.max() ?? 30
+    }
+
+    var body: some View {
+        TimelineView(.periodic(from: .now, by: 0.1)) { ctx in
+            let restLeft = max(0, restEnd - ctx.date.timeIntervalSince1970)
+            VStack(spacing: 0) {
+                topBar
+                ScrollView {
+                    VStack(spacing: 18) {
+                        if restLeft > 0 {
+                            restPanel(left: restLeft)
+                                .transition(.asymmetric(insertion: .scale(scale: 0.95).combined(with: .opacity),
+                                                        removal: .opacity))
+                        } else if exerciseComplete {
+                            completePanel
+                                .transition(.opacity)
+                        } else {
+                            figure
+                            if exercise.isTimed {
+                                stopwatch(now: ctx.date)
+                            } else {
+                                repsPanel
+                            }
+                        }
+                        setList
+                    }
+                    .padding(.horizontal, 20)
+                    .padding(.bottom, 30)
+                    .animation(Design.spring, value: restLeft > 0)
+                    .animation(Design.spring, value: exerciseComplete)
+                }
+                .scrollDismissesKeyboard(.immediately)
+            }
+        }
+        .background {
+            ZStack {
+                Design.canvas
+                RadialGradient(colors: [tint.opacity(0.28), .clear], center: .top, startRadius: 10, endRadius: 420)
+            }
+            .ignoresSafeArea()
+        }
+        .sensoryFeedback(.success, trigger: loggedPulse)
+        .onAppear(perform: resetInputs)
+        .onChange(of: exercise.id) { _, _ in resetInputs() }
+    }
+
+    // MARK: Pieces
+
+    private var topBar: some View {
+        VStack(spacing: 12) {
+            HStack(spacing: 12) {
+                Button(action: onClose) {
+                    Image(systemName: "chevron.down")
+                        .font(.subheadline.weight(.bold))
+                        .frame(width: 38, height: 38)
+                        .background(Design.tileFill, in: Circle())
+                }
+                .buttonStyle(PressableStyle())
+                .accessibilityLabel("Close full screen")
+                VStack(alignment: .leading, spacing: 1) {
+                    Text("EXERCISE \(position) OF \(total)").font(.caption2.weight(.heavy)).foregroundStyle(.secondary)
+                    Text(exercise.name).font(.headline).lineLimit(1).minimumScaleFactor(0.8)
+                }
+                Spacer(minLength: 6)
+                Text("\(min(setsDone, exercise.sets))/\(exercise.sets) sets")
+                    .font(.caption.weight(.bold).monospacedDigit())
+                    .padding(.horizontal, 10).padding(.vertical, 6)
+                    .background(tint.opacity(0.16), in: Capsule())
+                    .foregroundStyle(tint)
+            }
+            SegmentedProgress(segments: (0..<exercise.sets).map { $0 < setsDone ? 1 : 0 }, tint: tint, height: 6)
+        }
+        .padding(.horizontal, 20)
+        .padding(.top, 12)
+        .padding(.bottom, 10)
+    }
+
+    private var figure: some View {
+        ExerciseFigure(move: exercise.animation, muscles: exercise.muscleGroups)
+            .frame(height: 190)
+            .frame(maxWidth: .infinity)
+            .background(Design.tileFill.opacity(0.6), in: RoundedRectangle(cornerRadius: Design.cardCorner, style: .continuous))
+            .overlay(alignment: .bottomLeading) {
+                if !exercise.muscleGroups.isEmpty {
+                    MuscleChips(muscles: exercise.muscleGroups).padding(10)
+                }
+            }
+    }
+
+    // Weight and reps, then one big Log set button.
+    private var repsPanel: some View {
+        VStack(spacing: 14) {
+            Text("Set \(setsDone + 1) · target \(exercise.reps) reps")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.secondary)
+            HStack(spacing: 12) {
+                MetricStepperCard(label: "Weight (\(weightUnit))", minusLabel: "Less weight", plusLabel: "More weight",
+                                  onMinus: { stepWeight(-weightStep) }, onPlus: { stepWeight(weightStep) }) {
+                    TextField("0", text: $weightText)
+                        .keyboardType(.decimalPad)
+                        .multilineTextAlignment(.center)
+                        .font(.system(size: 34, weight: .bold, design: .rounded).monospacedDigit())
+                        .focused($weightFocused)
+                }
+                MetricStepperCard(label: "Reps", minusLabel: "Fewer reps", plusLabel: "More reps",
+                                  onMinus: { reps = max(1, reps - 1) }, onPlus: { reps = min(100, reps + 1) }) {
+                    Text("\(reps)")
+                        .font(.system(size: 34, weight: .bold, design: .rounded).monospacedDigit())
+                        .contentTransition(.numericText(value: Double(reps)))
+                        .animation(.snappy, value: reps)
+                }
+            }
+            Button(action: logRepsSet) {
+                CenteredLabel("Log set \(setsDone + 1)", systemImage: "checkmark.circle.fill")
+            }
+            .buttonStyle(PrimaryButtonStyle(tint: tint, height: 58))
+        }
+    }
+
+    // A stopwatch for planks and other holds: Start, Pause, Complete records the exact time.
+    private func stopwatch(now: Date) -> some View {
+        let elapsed = banked + (startedAt.map { now.timeIntervalSince($0) } ?? 0)
+        let running = startedAt != nil
+        let progress = min(1, elapsed / Double(max(1, timedTarget)))
+        return VStack(spacing: 18) {
+            Text("Set \(setsDone + 1) · target \(exercise.reps)")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.secondary)
+            ZStack {
+                TickRing(progress: progress, tint: elapsed >= Double(timedTarget) ? .green : tint)
+                VStack(spacing: 4) {
+                    Text(stopwatchText(elapsed))
+                        .font(.system(size: 54, weight: .bold, design: .rounded).monospacedDigit())
+                        .contentTransition(.numericText())
+                    Text(running ? "Holding…" : elapsed > 0 ? "Paused" : "Ready")
+                        .font(.subheadline)
+                        .foregroundStyle(elapsed >= Double(timedTarget) ? .green : .secondary)
+                }
+            }
+            .frame(maxWidth: 270)
+            if exercise.weighted {
+                MetricStepperCard(label: "Weight (\(weightUnit))", minusLabel: "Less weight", plusLabel: "More weight",
+                                  onMinus: { stepWeight(-weightStep) }, onPlus: { stepWeight(weightStep) }) {
+                    TextField("0", text: $weightText)
+                        .keyboardType(.decimalPad)
+                        .multilineTextAlignment(.center)
+                        .font(.system(size: 28, weight: .bold, design: .rounded).monospacedDigit())
+                        .focused($weightFocused)
+                }
+                .frame(maxWidth: 220)
+            }
+            HStack(spacing: 10) {
+                if running {
+                    Button(action: pause) { CenteredLabel("Pause", systemImage: "pause.fill") }
+                        .buttonStyle(SecondaryButtonStyle(height: 56))
+                } else {
+                    Button(action: start) { CenteredLabel(elapsed > 0 ? "Resume" : "Start", systemImage: "play.fill") }
+                        .buttonStyle(PrimaryButtonStyle(tint: tint, height: 56))
+                }
+                if elapsed > 0 {
+                    Button { complete(elapsed) } label: { CenteredLabel("Complete", systemImage: "checkmark") }
+                        .buttonStyle(PrimaryButtonStyle(tint: .green, height: 56))
+                }
+            }
+            if elapsed > 0 && !running {
+                Button("Reset", role: .destructive, action: resetStopwatch)
+                    .font(.subheadline.weight(.semibold))
+            }
+        }
+        .onChange(of: elapsed >= Double(timedTarget)) { _, reached in
+            if reached && running && !hitTarget {
+                hitTarget = true
+                UINotificationFeedbackGenerator().notificationOccurred(.success)
+            }
+        }
+    }
+
+    private func restPanel(left: Double) -> some View {
+        let secs = Int(left.rounded(.up))
+        let fraction = restTotal > 0 ? left / restTotal : 0
+        let nextIsNew = restKind == "next"
+        return VStack(spacing: 18) {
+            Text("REST").font(.caption.weight(.heavy)).foregroundStyle(.secondary)
+            ZStack {
+                TickRing(progress: fraction, tint: tint)
+                VStack(spacing: 4) {
+                    Text(formatClock(secs))
+                        .font(.system(size: 58, weight: .bold, design: .rounded).monospacedDigit())
+                        .contentTransition(.numericText(countsDown: true))
+                        .animation(.snappy, value: secs)
+                    Text("Time remaining").font(.subheadline).foregroundStyle(.secondary)
+                }
+            }
+            .frame(maxWidth: 280)
+            HStack(spacing: 12) {
+                IconBadge(systemName: restKind == "done" ? "flag.checkered" : "arrow.right.circle.fill", tint: tint, size: 40)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(nextIsNew ? "Up next" : restKind == "done" ? "Last exercise done" : "Next set")
+                        .font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                    Text(nextIsNew ? restLabel : restKind == "done" ? "Finish when you're ready"
+                         : "Set \(setsDone + 1) of \(exercise.sets) · \(exercise.name)")
+                        .font(.subheadline.weight(.semibold))
+                        .lineLimit(2)
+                }
+                Spacer(minLength: 0)
+            }
+            .card()
+            HStack(spacing: 10) {
+                Button("+30s", action: onAddRest).buttonStyle(SecondaryButtonStyle(height: 54))
+                Button(nextIsNew ? "Start next exercise" : "Skip rest") {
+                    onSkipRest()
+                    if nextIsNew { onNext() }
+                }
+                .buttonStyle(PrimaryButtonStyle(tint: tint, height: 54))
+            }
+        }
+        .padding(.top, 8)
+    }
+
+    private var completePanel: some View {
+        VStack(spacing: 16) {
+            Image(systemName: "checkmark.circle.fill")
+                .font(.system(size: 72, weight: .bold))
+                .foregroundStyle(.green)
+                .symbolEffect(.bounce, value: exerciseComplete)
+                .padding(.top, 20)
+            Text("\(exercise.name) done").font(.title2.bold()).multilineTextAlignment(.center)
+            Text("\(setsDone) sets logged").font(.subheadline).foregroundStyle(.secondary)
+            if let nextName {
+                Button(action: onNext) { CenteredLabel("Next: \(nextName)", systemImage: "arrow.right") }
+                    .buttonStyle(PrimaryButtonStyle(tint: tint, height: 56))
+            } else {
+                Button(action: onClose) { CenteredLabel("All exercises done", systemImage: "flag.checkered") }
+                    .buttonStyle(PrimaryButtonStyle(tint: .green, height: 56))
+            }
+            Button {
+                // One more set than planned.
+                withAnimation { reps = todaySets.last?.reps ?? reps }
+                onLogSet(weightValue, todaySets.last?.reps ?? reps)
+            } label: {
+                Text("Log an extra set").font(.subheadline.weight(.semibold))
+            }
+            .opacity(exercise.isTimed ? 0 : 1)
+            .disabled(exercise.isTimed)
+        }
+    }
+
+    private var setList: some View {
+        Group {
+            if !todaySets.isEmpty {
+                VStack(alignment: .leading, spacing: 10) {
+                    Text("Today").font(.caption.weight(.heavy)).foregroundStyle(.secondary)
+                    ForEach(todaySets) { s in
+                        HStack(spacing: 12) {
+                            Image(systemName: "checkmark.circle.fill").foregroundStyle(tint)
+                            Text("Set \(s.setIndex)").font(.subheadline.weight(.semibold))
+                            Spacer()
+                            Text(exercise.isTimed
+                                 ? "\(formatClock(s.reps))\(s.weight > 0 ? " · \(formatWeight(s.weight)) lb" : "")"
+                                 : "\(formatWeight(s.weight)) lb × \(s.reps)")
+                                .font(.subheadline.monospacedDigit())
+                            if isPR(s) { Image(systemName: "trophy.fill").foregroundStyle(.yellow).font(.caption) }
+                            Button { onDeleteSet(s) } label: {
+                                Image(systemName: "xmark.circle.fill").foregroundStyle(.tertiary)
+                            }
+                            .buttonStyle(.borderless)
+                            .accessibilityLabel("Delete set \(s.setIndex)")
+                        }
+                        .transition(.move(edge: .top).combined(with: .opacity))
+                    }
+                }
+                .card()
+                .animation(Design.spring, value: todaySets.count)
+            }
+        }
+    }
+
+    // MARK: Actions
+
+    private func resetInputs() {
+        weightText = formatWeight(current)
+        reps = todaySets.last?.reps ?? exercise.repTop ?? 8
+        resetStopwatch()
+    }
+
+    private func stepWeight(_ delta: Double) {
+        let v = max(0, weightValue + delta)
+        weightText = formatWeight(v)
+        onSetWeight(v)
+    }
+
+    private func commitWeight() {
+        weightFocused = false
+        let t = weightText.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: ",", with: ".")
+        if let v = Double(t) { onSetWeight(max(0, v)) }
+    }
+
+    private func logRepsSet() {
+        commitWeight()
+        onLogSet(weightValue, reps)
+        loggedPulse += 1
+    }
+
+    private func start() {
+        startedAt = .now
+        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+    }
+
+    private func pause() {
+        if let s = startedAt { banked += Date.now.timeIntervalSince(s) }
+        startedAt = nil
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+    }
+
+    private func complete(_ elapsed: TimeInterval) {
+        commitWeight()
+        let secs = max(1, Int(elapsed.rounded()))
+        resetStopwatch()
+        onLogSet(exercise.weighted ? weightValue : 0, secs)
+        loggedPulse += 1
+    }
+
+    private func resetStopwatch() {
+        startedAt = nil
+        banked = 0
+        hitTarget = false
+    }
+
+    private func stopwatchText(_ t: TimeInterval) -> String {
+        let total = Int(t)
+        let tenths = Int((t - Double(total)) * 10)
+        return String(format: "%d:%02d.%d", total / 60, total % 60, tenths)
+    }
+
+    private func isPR(_ s: SetEntry) -> Bool {
+        guard let best = bestBefore else { return false }
+        func score(_ x: SetEntry) -> Double { setScore(weight: x.weight, reps: x.reps, exercise: exercise) }
+        let top = todaySets.max { score($0) < score($1) }
+        return top?.id == s.id && score(s) > best
+    }
+}

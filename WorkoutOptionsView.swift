@@ -14,6 +14,7 @@ struct WorkoutOptionsSheet: View {
     @AppStorage(GymMusic.autoKey) private var musicAutoPlay = false
     @AppStorage("autoRest") private var autoRest = true
     @AppStorage("restFullScreen") private var restFullScreen = true
+    @AppStorage("exerciseFullScreen") private var exerciseFullScreen = true
     @AppStorage(AIMoves.autoKey) private var aiAnimations = true
     @FocusState private var linkFocused: Bool
 
@@ -37,6 +38,7 @@ struct WorkoutOptionsSheet: View {
                             Text("2 sessions in a row").tag(2)
                         }
                     }
+                    Toggle("Full-screen exercise mode", isOn: $exerciseFullScreen)
                     Toggle("Start rest timer after each set", isOn: $autoRest)
                     if autoRest {
                         Toggle("Show it full screen", isOn: $restFullScreen)
@@ -44,7 +46,7 @@ struct WorkoutOptionsSheet: View {
                 } header: {
                     Text("Progression")
                 } footer: {
-                    Text("When you hit the top of your rep range on every set, the next workout starts one step heavier (or with less assistance on assisted moves). You'll see a green \"Auto\" note on that exercise. After the last set of an exercise, the rest timer counts down to the next exercise and its alert names it.")
+                    Text("When you hit the top of your rep range on every set, the next workout starts one step heavier (or with less assistance on assisted moves). You'll see a green \"Auto\" note on that exercise. Full-screen mode adds a Start button to each exercise: log sets, rest and move on from one clean screen, with a stopwatch for planks and other timed holds. After the last set of an exercise, the rest timer counts down to the next exercise and its alert names it.")
                 }
 
                 Section {
