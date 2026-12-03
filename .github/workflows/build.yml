@@ -45,6 +45,19 @@ jobs:
           codesign -f -s - --entitlements GymLogWidget.entitlements "$APP/PlugIns/GymLogWidget.appex"
           codesign -f -s - --entitlements GymLog.entitlements "$APP"
 
+      - name: Check the embedded Watch app
+        # What the phone checks before installing the Watch app: it's there, its bundle ID starts with the iPhone
+        # app's, it names the iPhone app as its companion, versions match, and it's built for Apple Watch chips.
+        run: |
+          APP=build/Build/Products/Release-iphoneos/GymLog.app
+          W="$APP/Watch/GymLogWatch.app"
+          if [ ! -d "$W" ]; then echo "::error::No Watch app inside GymLog.app"; ls "$APP"; exit 1; fi
+          echo "== iPhone app"; plutil -p "$APP/Info.plist" | grep -E "CFBundleIdentifier|CFBundleShortVersionString|CFBundleVersion|MinimumOSVersion"
+          echo "== Watch app"; plutil -p "$W/Info.plist" | grep -E "CFBundleIdentifier|CFBundleShortVersionString|CFBundleVersion|MinimumOSVersion|WK|UIDeviceFamily|CFBundleSupportedPlatforms|DTPlatformName" -A2
+          echo "== Watch binary"; lipo -info "$W/GymLogWatch"
+          echo "== Watch signature"; codesign -dv "$W" 2>&1 | grep -E "Identifier|Format|Signature" || true
+          ls "$W"
+
       - name: Package IPA
         run: |
           mkdir -p Payload
