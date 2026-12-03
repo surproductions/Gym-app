@@ -54,7 +54,9 @@ final class FinishWorkoutUITests: XCTestCase {
         let done = app.buttons["Done"]
         XCTAssertTrue(done.waitForExistence(timeout: 8))
         done.tap()
-        XCTAssertTrue(app.tabBars.buttons["Home"].waitForExistence(timeout: 10), "The app stopped responding after closing")
+        // Still responding after closing: the summary is gone and the Workout tab answers.
+        XCTAssertTrue(app.staticTexts["Workout Complete"].waitForNonExistence(timeout: 10), "Workout Complete didn't close")
+        XCTAssertTrue(app.navigationBars.firstMatch.waitForExistence(timeout: 10), "The app stopped responding after closing")
     }
 
     func testCompleteWorkoutFromAllDoneScreen() {
@@ -100,7 +102,7 @@ final class FinishWorkoutUITests: XCTestCase {
         let close = app.buttons["Close full screen"]
         XCTAssertTrue(close.waitForExistence(timeout: 15), "The app stopped responding after logging a set")
         close.tap()
-        XCTAssertTrue(app.tabBars.buttons["Home"].waitForExistence(timeout: 15))
+        XCTAssertTrue(app.navigationBars.firstMatch.waitForExistence(timeout: 15))
     }
 
     /// Log weight from the Progress tab opens and saves without freezing.
@@ -109,7 +111,7 @@ final class FinishWorkoutUITests: XCTestCase {
         let progress = app.tabBars.buttons["Progress"]
         XCTAssertTrue(progress.waitForExistence(timeout: 20))
         progress.tap()
-        let log = button(app, containing: "Log weight")
+        let log = button(app, containing: "Log body weight")
         scrollTo(log, in: app)
         XCTAssertTrue(log.exists, "No Log weight button on Progress")
         log.tap()
@@ -119,7 +121,8 @@ final class FinishWorkoutUITests: XCTestCase {
         let done = app.buttons["Done"]
         XCTAssertTrue(done.waitForExistence(timeout: 15), "The app stopped responding after saving")
         done.tap()
-        XCTAssertTrue(app.tabBars.buttons["Home"].waitForExistence(timeout: 15))
+        XCTAssertTrue(save.waitForNonExistence(timeout: 10), "Body weight screen didn't close")
+        XCTAssertTrue(app.navigationBars.firstMatch.waitForExistence(timeout: 15))
     }
 
     func testFinishWorkoutButtonInList() {

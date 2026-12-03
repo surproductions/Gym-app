@@ -120,3 +120,9 @@ jobs:
                  for f in $(ls -t samples/*.txt 2>/dev/null | head -3); do echo "==== SAMPLE $f"; \
                    awk '/^Call graph:/{p=1} /^Total number in stack/{p=0} p' "$f" | head -120; done; exit 1; }
           kill $SAMPLER 2>/dev/null || true
+
+      - name: Test details
+        if: always()
+        run: |
+          grep -E "ANATOMY|^(Back|Bench|Pull|Push|Squat|.*: (near|far|hand|foot|body) )" test.log | head -120 || true
+          grep -A60 "Unnatural movement" test.log | head -80 || true
