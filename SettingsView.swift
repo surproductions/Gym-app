@@ -82,6 +82,13 @@ struct SettingsView: View {
                 ThemeSection()
 
                 BackupSection()
+
+                Section {
+                } footer: {
+                    Text("Gym Log \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "") (\(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? ""))")
+                        .frame(maxWidth: .infinity)
+                        .multilineTextAlignment(.center)
+                }
             }
             .labelStyle(BadgeLabelStyle())
             .cleanSections()
