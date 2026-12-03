@@ -222,6 +222,13 @@ struct WorkoutView: View {
                                      onAddRest: { addRest(30) }, onSkipRest: { stopRest() }))
             .fullScreenCover(item: $focus) { t in focusScreen(t) }
             .sheet(isPresented: $showAllDone) { allDoneSheet }
+            #if DEBUG
+            // Lets the UI tests press Finish / Complete exactly the way the buttons do.
+            .onReceive(NotificationCenter.default.publisher(for: .testFinishWorkout)) { note in
+                guard let s = activeSession else { return }
+                if (note.object as? String) == "complete" { completeAfterSheet() } else { finish(s) }
+            }
+            #endif
             .onChange(of: allDoneNow) { _, done in
                 // The full-screen mode shows its own "Complete workout" button.
                 if done && focus == nil && summary == nil { showAllDone = true }
@@ -1117,6 +1124,12 @@ struct WorkoutView: View {
         }
     }
 }
+
+#if DEBUG
+extension Notification.Name {
+    static let testFinishWorkout = Notification.Name("testFinishWorkout")
+}
+#endif
 
 // MARK: - One exercise card
 

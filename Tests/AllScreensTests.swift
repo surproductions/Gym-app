@@ -162,6 +162,48 @@ final class AllScreensTests: XCTestCase {
         spin("weighed in", 1)
     }
 
+    /// Runs the real Finish workout (or Complete workout) code with every tab on screen, like tapping the button.
+    private func finishForReal(_ how: String) {
+        var tab = AppTab.workout
+        let binding = Binding(get: { tab }, set: { tab = $0 })
+        let day = Program.days[0]
+        UserDefaults.standard.set(day.id, forKey: "selectedDayID")
+        let ctx = container.mainContext
+        let session = Session(personID: person.id, dayID: day.id, totalCount: day.exercises.count,
+                              startedAt: .now.addingTimeInterval(-50 * 60))
+        ctx.insert(session)
+        for ex in day.exercises {
+            for i in 1...ex.sets {
+                ctx.insert(SetEntry(personID: person.id, exerciseID: ex.id, setIndex: i, weight: 135, reps: 8))
+            }
+        }
+        session.completedIDs = day.exercises.map(\.id)
+
+        let all = ZStack {
+            HomeView(tab: binding)
+            LiftsView()
+            FoodView()
+            CalendarView()
+            WorkoutView()
+        }
+        let host = UIHostingController(rootView: all.modelContainer(container))
+        let window = UIWindow(frame: UIScreen.main.bounds)
+        window.rootViewController = host
+        window.makeKeyAndVisible()
+        windows.append(window)
+        spin("\(how): workout on screen", 3)
+
+        NotificationCenter.default.post(name: .testFinishWorkout, object: how)
+        spin("\(how): tapped", 2)
+        spin("\(how): Workout Complete showing", 5)
+        XCTAssertNotNil(session.endedAt, "\(how) didn't end the workout")
+        XCTAssertNotNil(host.presentedViewController, "\(how) didn't show the Workout Complete screen")
+    }
+
+    func testFinishWorkoutButton() { finishForReal("finish") }
+
+    func testCompleteWorkoutButton() { finishForReal("complete") }
+
     private func focus(_ ex: Exercise) -> some View {
         ExerciseFocusView(exercise: ex, tint: .blue, current: 100, todaySets: [], bestBefore: 800, position: 1, total: 5,
                           isDone: false, nextName: "Overhead press", onSetWeight: { _ in }, onLogSet: { _, _ in },
