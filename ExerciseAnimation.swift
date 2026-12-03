@@ -162,7 +162,9 @@ enum ExerciseMoves {
         func arms(_ x: CGFloat, _ y: CGFloat, _ l: Double) -> (LimbSpec, Gear) {
             let s = shoulder(x, y, l)
             switch style {
-            case .backBar: return (ik(s.x - 3, s.y, -8, 6), .backBar)
+            // Hands on the bar at the shoulders, elbows pointing down (a side view can't show the hands behind the
+            // neck: that needs the arm rotated out to the side).
+            case .backBar: return (fk(l - 30, l + 130), .backBar)
             case .goblet: return (ik(s.x + 7, s.y + 9, -2, 12), .kettle)
             case .bodyweight, .frontArms: return (ik(s.x + 26, s.y + 2, 4, 6), .none)
             }
@@ -318,9 +320,10 @@ enum ExerciseMoves {
             return Move(frames: [base, tap, base, tap2], seconds: 2.4, cycle: true)
         }
         // Forearm plank: elbows on the floor under the shoulders, body one straight line from the feet.
-        let s = straightBodyShoulder(feet: f, y: side ? 70 : 75)
+        // Elbow on the floor right under the shoulder, forearm flat; for a side plank the top hand rests on the hip.
+        let s = straightBodyShoulder(feet: f, y: 75)
         let (hx, hy, lean) = plank(shoulder: s, feet: f)
-        let a = P(hx, hy, lean, arm: ik(s.x + 13, 89, 0, 16), farArm: side ? fk(170, 170) : nil,
+        let a = P(hx, hy, lean, arm: ik(s.x + 13, 89, 0, 16), farArm: side ? ik(hx, hy - 2, -4, 8) : nil,
                   leg: straightLeg(hip: CGPoint(x: hx, y: hy), to: f))
         var b = a
         b.hip.y -= 1.2
