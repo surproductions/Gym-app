@@ -345,6 +345,29 @@ final class BackupCompatibilityTests: XCTestCase {
         var settings: SettingsRec?
     }
 
+    /// Version 4: the friends key travels with the backup, so a new phone reconnects to your friends.
+    func testFriendsKeyRestoresOnANewPhone() throws {
+        let person = UUID(uuidString: Self.personID)!
+        let account = "friends-secret-\(person.uuidString)"
+        let before = Keychain.get(account)
+        Keychain.set(nil, for: account)
+        defer { Keychain.set(before, for: account) }
+
+        var file = try read(Self.v1)
+        file.version = 4
+        file.friends = [.init(personID: person, secret: "test-secret-123", me: nil)]
+        let reread = try Backup.read(try Backup.encoder.encode(file))
+        XCTAssertEqual(reread.friends?.first?.secret, "test-secret-123")
+
+        _ = try Backup.restore(reread, into: try emptyStore())
+        XCTAssertEqual(Keychain.get(account), "test-secret-123")
+
+        // A key already in use on this phone is never replaced.
+        file.friends = [.init(personID: person, secret: "someone-else", me: nil)]
+        _ = try Backup.restore(file, into: try emptyStore())
+        XCTAssertEqual(Keychain.get(account), "test-secret-123")
+    }
+
     func testNewBackupsStillOpenInOlderVersions() throws {
         var file = try read(Self.v1)
         file.version = 3

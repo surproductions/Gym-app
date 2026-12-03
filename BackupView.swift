@@ -76,7 +76,7 @@ struct BackupSection: View {
         } header: {
             Text("Backup & restore")
         } footer: {
-            Text("Pick a folder in iCloud Drive for auto-backup. It saves every time you log something and stays safe even if the app gets deleted. After reinstalling, pick the same folder and the app offers to bring everything back.")
+            Text("Pick a folder in iCloud Drive for auto-backup. It saves every time you log something and stays safe even if the app gets deleted. After reinstalling, pick the same folder and the app offers to bring everything back. Backups include your friends key, so restoring on a new phone keeps your friends; keep backup files private.")
         }
         .fileImporter(isPresented: $showImporter,
                       allowedContentTypes: importMode == .folder ? [.folder] : [.json, .commaSeparatedText, .plainText]) { result in

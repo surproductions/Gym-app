@@ -27,6 +27,12 @@ struct BackupFile: Codable {
     }
     struct WeightRec: Codable { var personID: UUID; var exerciseID: String; var weight: Double; var date: Date }
     struct BodyRec: Codable { var personID: UUID; var weight: Double; var date: Date }
+    /// A person's friends key, so friends reconnect after restoring on a new phone.
+    struct FriendKeyRec: Codable {
+        var personID: UUID
+        var secret: String
+        var me: FriendMe?
+    }
     struct SettingsRec: Codable {
         var trainingDays: String; var remindersOn: Bool; var reminderMinutes: Int; var activePersonID: String
     }
@@ -47,6 +53,8 @@ struct BackupFile: Codable {
     var water: [WaterRec]? = nil
     // Added in version 3: animations Claude made for your exercises.
     var aiAnimations: [String: MoveSpec]? = nil
+    // Added in version 4: friends keys (restoring on a new phone keeps your friends).
+    var friends: [FriendKeyRec]? = nil
     /// Damaged entries left out while reading the file (never saved in it).
     var skipped = 0
 
@@ -54,7 +62,7 @@ struct BackupFile: Codable {
     /// and older versions of the app ignore sections they don't know.
     enum CodingKeys: String, CodingKey {
         case app, version, exportedAt, people, sessions, weights, bodyWeights, settings
-        case sets, foods, program, extras, water, aiAnimations
+        case sets, foods, program, extras, water, aiAnimations, friends
     }
 
     var summary: String {
@@ -64,6 +72,7 @@ struct BackupFile: Codable {
         if let n = sets?.count, n > 0 { parts.append("\(n) sets") }
         if let n = foods?.count, n > 0 { parts.append("\(n) meals") }
         if let n = aiAnimations?.count, n > 0 { parts.append("\(n) AI animations") }
+        if let n = friends?.count, n > 0 { parts.append("friends for \(n) \(n == 1 ? "person" : "people")") }
         if skipped > 0 { parts.append("\(skipped) damaged \(skipped == 1 ? "entry" : "entries") skipped") }
         return parts.joined(separator: ", ")
     }
@@ -99,6 +108,7 @@ extension BackupFile {
         } else {
             aiAnimations = nil
         }
+        friends = list(.friends)
         skipped = skippedCount
     }
 }
@@ -196,7 +206,7 @@ enum Backup {
         let foods = try context.fetch(FetchDescriptor<FoodEntry>())
         let d = UserDefaults.standard
         return BackupFile(
-            version: 3,
+            version: 4,
             people: people.map {
                 .init(id: $0.id, name: $0.name, goalWeight: $0.goalWeight, createdAt: $0.createdAt,
                       calorieTarget: $0.calorieTarget, proteinTarget: $0.proteinTarget, waterGoal: $0.waterGoal)
@@ -228,8 +238,31 @@ enum Backup {
             water: try context.fetch(FetchDescriptor<WaterEntry>()).map {
                 .init(id: $0.id, personID: $0.personID, date: $0.date, ounces: $0.ounces)
             },
-            aiAnimations: AIMoves.shared.specs.isEmpty ? nil : AIMoves.shared.specs
+            aiAnimations: AIMoves.shared.specs.isEmpty ? nil : AIMoves.shared.specs,
+            friends: friendKeys(people.map(\.id))
         )
+    }
+
+    /// Friends keys for people who joined friends on this phone.
+    static func friendKeys(_ people: [UUID]) -> [BackupFile.FriendKeyRec]? {
+        let keys = people.compactMap { id -> BackupFile.FriendKeyRec? in
+            guard let secret = FriendsIdentity.secret(for: id) else { return nil }
+            return .init(personID: id, secret: secret, me: FriendsIdentity.cachedMe(id))
+        }
+        return keys.isEmpty ? nil : keys
+    }
+
+    /// Puts friends keys back for people who don't have one on this phone yet (never replaces one in use).
+    @discardableResult
+    static func restoreFriendKeys(_ keys: [BackupFile.FriendKeyRec]) -> Int {
+        var restored = 0
+        for k in keys where !k.secret.isEmpty && FriendsIdentity.secret(for: k.personID) == nil {
+            Keychain.set(k.secret, for: "friends-secret-\(k.personID.uuidString)")
+            if let me = k.me { FriendsIdentity.cache(me, for: k.personID) }
+            restored += 1
+        }
+        if restored > 0 { FriendsSync.requestPush() }
+        return restored
     }
 
     static func data(context: ModelContext) throws -> Data {
@@ -427,6 +460,8 @@ enum Backup {
         }
         // Version 3: AI animations (ones already on this phone are kept).
         let addedAnimations = AIMoves.shared.merge(file.aiAnimations ?? [:])
+        // Version 4: friends keys, for people in this backup.
+        let reconnected = restoreFriendKeys((file.friends ?? []).filter { k in file.people.contains { $0.id == k.personID } })
 
         if let s = file.settings {
             let d = UserDefaults.standard
@@ -442,6 +477,7 @@ enum Backup {
         if addedSets > 0 { msg += ", \(addedSets) sets" }
         if addedFoods > 0 { msg += ", \(addedFoods) meals" }
         if addedAnimations > 0 { msg += ", \(addedAnimations) AI animations" }
+        if reconnected > 0 { msg += ", and reconnected your friends" }
         msg += "."
         if file.skipped > 0 {
             msg += " \(file.skipped) damaged \(file.skipped == 1 ? "entry was" : "entries were") skipped."
