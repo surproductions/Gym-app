@@ -59,9 +59,10 @@ jobs:
   # Runs after the build; the IPA is uploaded either way. Includes the backup-compatibility tests.
   test:
     # After the build, not beside it: two Mac jobs at once left one waiting until GitHub cancelled it.
-    # always(): the tests still run (and report) when the build fails.
+    # The tests still run (and report) when the build fails, but not when the run was cancelled: a cancelled run's
+    # tests would hold the only Mac and leave the next build waiting until GitHub cancels it too.
     needs: build
-    if: always()
+    if: ${{ !cancelled() }}
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
