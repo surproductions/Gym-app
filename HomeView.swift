@@ -639,12 +639,14 @@ struct FriendsHomeCard: View {
                         .font(.caption2).foregroundStyle(r.recap.prs > 0 ? Color.yellow : Color.secondary)
                 }
             }
-            if chevron {
-                Image(systemName: "chevron.right").font(.caption.weight(.bold)).foregroundStyle(.tertiary)
-            }
+            // Every row keeps the arrow's space (hidden on your own row), so the numbers line up.
+            Image(systemName: "chevron.right").font(.caption.weight(.bold)).foregroundStyle(.tertiary)
+                .opacity(chevron ? 1 : 0)
+                .accessibilityHidden(!chevron)
         }
         .padding(.vertical, 4)
-        .padding(.horizontal, r.recap.isMe ? 6 : 0)
+        // The same inset on every row, so rank, avatar and name line up with your highlighted row.
+        .padding(.horizontal, 6)
         .background(r.recap.isMe ? Color.blue.opacity(0.08) : .clear,
                     in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         .contentShape(Rectangle())
