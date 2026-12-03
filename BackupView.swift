@@ -32,6 +32,7 @@ struct BackupSection: View {
     @State private var pending: BackupFile?
     @State private var message: String?
     @State private var refresh = 0   // bumps the status text after a backup
+    @State private var searching = false
 
     private var hasHistory: Bool { !sessions.isEmpty || !entries.isEmpty || !bodies.isEmpty }
 
@@ -49,6 +50,14 @@ struct BackupSection: View {
                 } label: {
                     Label("Reinstalled? Restore your backup", systemImage: "arrow.counterclockwise.icloud")
                         .bold()
+                }
+            }
+
+            if searching {
+                HStack(spacing: 10) {
+                    ProgressView()
+                    Text("Looking for your backup… (downloading from iCloud if needed)")
+                        .font(.subheadline).foregroundStyle(.secondary)
                 }
             }
 
@@ -193,10 +202,16 @@ struct BackupSection: View {
             do {
                 try AutoBackup.setFolder(url)
                 refresh += 1
-                // Fresh install + a backup already in that folder → offer to bring it back.
-                if !hasHistory, let data = AutoBackup.existingBackupData(), let file = try? Backup.read(data) {
-                    pending = file
-                } else {
+                searching = true
+                Task {
+                    // A backup already in that folder → offer to bring it back first (it merges, nothing is
+                    // duplicated), so it's never replaced by this phone's data.
+                    let data = await AutoBackup.loadExisting()
+                    searching = false
+                    if let data, let file = try? Backup.read(data) {
+                        pending = file
+                        return
+                    }
                     AutoBackup.run(context: context)
                     refresh += 1
                     message = AutoBackup.lastError
@@ -214,17 +229,20 @@ struct BackupSection: View {
         case .failure(let error):
             message = "Couldn't open that file: \(error.localizedDescription)"
         case .success(let url):
-            let ok = url.startAccessingSecurityScopedResource()
-            defer { if ok { url.stopAccessingSecurityScopedResource() } }
-            do {
-                let data = try Data(contentsOf: url)
-                if url.pathExtension.lowercased() == "json" || data.first == UInt8(ascii: "{") {
-                    pending = try Backup.read(data)
-                } else {
-                    pending = try Backup.readCSV(String(decoding: data, as: UTF8.self), context: context)
+            searching = true
+            Task {
+                defer { searching = false }
+                do {
+                    // Waits for iCloud to download the file if the phone only has a placeholder.
+                    let data = try await Backup.loadPicked(url)
+                    if url.pathExtension.lowercased() == "json" || data.first == UInt8(ascii: "{") {
+                        pending = try Backup.read(data)
+                    } else {
+                        pending = try Backup.readCSV(String(decoding: data, as: UTF8.self), context: context)
+                    }
+                } catch {
+                    message = error.localizedDescription
                 }
-            } catch {
-                message = error.localizedDescription
             }
         }
     }

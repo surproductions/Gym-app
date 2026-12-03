@@ -288,6 +288,24 @@ enum Backup {
         return file
     }
 
+    /// Reads a file picked in Files, waiting for iCloud to download it first if the phone only has a placeholder.
+    static func loadPicked(_ url: URL) async throws -> Data {
+        try await Task.detached(priority: .userInitiated) {
+            let ok = url.startAccessingSecurityScopedResource()
+            defer { if ok { url.stopAccessingSecurityScopedResource() } }
+            try? FileManager.default.startDownloadingUbiquitousItem(at: url)
+            var data: Data?
+            var readError: Error?
+            var coordError: NSError?
+            NSFileCoordinator().coordinate(readingItemAt: url, options: [], error: &coordError) { u in
+                do { data = try Data(contentsOf: u) } catch { readError = error }
+            }
+            if let data { return data }
+            if let e = readError ?? coordError { throw e }
+            return try Data(contentsOf: url)
+        }.value
+    }
+
     // MARK: Spreadsheet import (the CSV that "Export spreadsheet" makes)
 
     static func readCSV(_ text: String, context: ModelContext) throws -> BackupFile {
@@ -541,6 +559,8 @@ enum AutoBackup {
     private static let bookmarkKey = "backupFolderBookmark"
     private static let lastKey = "lastAutoBackup"
     private static let errorKey = "lastAutoBackupError"
+    /// Set once this phone's data is at least as complete as the backup already in the folder.
+    private static let verifiedKey = "backupFolderVerified"
 
     static var folderName: String? {
         guard let url = resolveFolder() else { return nil }
@@ -559,6 +579,7 @@ enum AutoBackup {
         defer { if ok { url.stopAccessingSecurityScopedResource() } }
         let data = try url.bookmarkData(options: [], includingResourceValuesForKeys: nil, relativeTo: nil)
         UserDefaults.standard.set(data, forKey: bookmarkKey)
+        UserDefaults.standard.set(false, forKey: verifiedKey)
     }
 
     static func clearFolder() {
@@ -577,12 +598,53 @@ enum AutoBackup {
         return url
     }
 
-    /// The backup file inside the chosen folder, if there is one (for restoring).
+    /// The backup file inside the chosen folder, if there is one (for restoring). Downloads it from iCloud first
+    /// when the phone only has a placeholder, so this can take a moment: call `loadExisting()` from the screen.
     static func existingBackupData() -> Data? {
         guard let folder = resolveFolder() else { return nil }
         let ok = folder.startAccessingSecurityScopedResource()
         defer { if ok { folder.stopAccessingSecurityScopedResource() } }
-        return try? Data(contentsOf: folder.appendingPathComponent(Backup.fileName))
+        let file = folder.appendingPathComponent(Backup.fileName)
+        try? FileManager.default.startDownloadingUbiquitousItem(at: file)
+        var result: Data?
+        var coordError: NSError?
+        // A coordinated read waits for iCloud to finish downloading the file.
+        NSFileCoordinator().coordinate(readingItemAt: file, options: [], error: &coordError) { url in
+            result = try? Data(contentsOf: url)
+        }
+        return result ?? (try? Data(contentsOf: file))
+    }
+
+    /// `existingBackupData()` off the main thread, so the screen stays responsive while iCloud downloads.
+    static func loadExisting() async -> Data? {
+        await Task.detached(priority: .userInitiated) { existingBackupData() }.value
+    }
+
+    /// Records in a backup, to tell a fuller backup from a newer but emptier phone.
+    private static func size(_ f: BackupFile) -> Int {
+        f.sessions.count + f.weights.count + f.bodyWeights.count + (f.sets?.count ?? 0) + (f.foods?.count ?? 0)
+    }
+
+    /// Before the first write to a folder: is the backup already there fuller than this phone? Never overwrite it.
+    /// Returns a reason to hold off, or nil when it's safe to write.
+    private static func holdOff(folder: URL, snapshot: BackupFile) -> String? {
+        let d = UserDefaults.standard
+        if d.bool(forKey: verifiedKey) { return nil }
+        // Already backing up from this phone before this check existed: the file there is this phone's own.
+        if d.object(forKey: verifiedKey) == nil && d.double(forKey: lastKey) > 0 { return nil }
+        let file = folder.appendingPathComponent(Backup.fileName)
+        let placeholder = folder.appendingPathComponent(".\(Backup.fileName).icloud")
+        if let data = try? Data(contentsOf: file) {
+            if let existing = try? Backup.read(data), size(existing) > size(snapshot) {
+                return "This folder already has a fuller backup, so it wasn't replaced. Restore it first: Settings → Backup & restore → Restore."
+            }
+            return nil
+        }
+        if FileManager.default.fileExists(atPath: placeholder.path) {
+            try? FileManager.default.startDownloadingUbiquitousItem(at: file)
+            return "Waiting for the backup already in this folder to download from iCloud before saving over it."
+        }
+        return nil
     }
 
     /// Writes GymLog-Backup.json into the chosen folder. Quietly does nothing if no folder is set.
@@ -597,6 +659,10 @@ enum AutoBackup {
 
             let ok = folder.startAccessingSecurityScopedResource()
             defer { if ok { folder.stopAccessingSecurityScopedResource() } }
+            if let reason = holdOff(folder: folder, snapshot: snapshot) {
+                defaults.set(reason, forKey: errorKey)
+                return
+            }
             let target = folder.appendingPathComponent(Backup.fileName)
             var coordError: NSError?
             var writeError: Error?
@@ -606,6 +672,7 @@ enum AutoBackup {
             if let e = coordError { throw e }
             if let e = writeError { throw e }
             defaults.set(Date.now.timeIntervalSince1970, forKey: lastKey)
+            defaults.set(true, forKey: verifiedKey)
             defaults.removeObject(forKey: errorKey)
         } catch {
             defaults.set("Couldn't save the backup: \(error.localizedDescription). Try choosing the folder again.",

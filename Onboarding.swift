@@ -1206,6 +1206,7 @@ private struct RestorePage: View {
     @State private var pending: BackupFile?
     @State private var restored: String?
     @State private var error: String?
+    @State private var searching = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -1234,7 +1235,16 @@ private struct RestorePage: View {
 
                     if restored == nil {
                         VStack(spacing: 10) {
-                            if let file = pending {
+                            if searching {
+                                HStack(spacing: 10) {
+                                    ProgressView()
+                                    Text("Looking for your backup…").font(.subheadline).foregroundStyle(.secondary)
+                                }
+                                .frame(maxWidth: .infinity)
+                                .padding(16)
+                                .background(Design.raised, in: RoundedRectangle(cornerRadius: Design.cardCorner, style: .continuous))
+                                .transition(.opacity)
+                            } else if let file = pending {
                                 pendingCard(file)
                                     .transition(.scale(scale: 0.95).combined(with: .opacity))
                             } else {
@@ -1333,19 +1343,21 @@ private struct RestorePage: View {
         case .failure(let e):
             error = "Couldn't open that file: \(e.localizedDescription)"
         case .success(let url):
-            let ok = url.startAccessingSecurityScopedResource()
-            defer { if ok { url.stopAccessingSecurityScopedResource() } }
-            do {
-                let data = try Data(contentsOf: url)
-                let file: BackupFile
-                if url.pathExtension.lowercased() == "json" || data.first == UInt8(ascii: "{") {
-                    file = try Backup.read(data)
-                } else {
-                    file = try Backup.readCSV(String(decoding: data, as: UTF8.self), context: context)
+            withAnimation(Design.spring) { searching = true }
+            Task {
+                defer { withAnimation(Design.spring) { searching = false } }
+                do {
+                    let data = try await Backup.loadPicked(url)
+                    let file: BackupFile
+                    if url.pathExtension.lowercased() == "json" || data.first == UInt8(ascii: "{") {
+                        file = try Backup.read(data)
+                    } else {
+                        file = try Backup.readCSV(String(decoding: data, as: UTF8.self), context: context)
+                    }
+                    withAnimation(Design.spring) { pending = file }
+                } catch {
+                    self.error = error.localizedDescription
                 }
-                withAnimation(Design.spring) { pending = file }
-            } catch {
-                self.error = error.localizedDescription
             }
         }
     }
@@ -1362,10 +1374,17 @@ private struct RestorePage: View {
             }
             do {
                 try AutoBackup.setFolder(url)
-                if let data = AutoBackup.existingBackupData(), let file = try? Backup.read(data) {
-                    withAnimation(Design.spring) { pending = file }
-                } else {
-                    error = "No Gym Log backup in \"\(url.lastPathComponent)\". Auto-backup will save there from now on."
+                withAnimation(Design.spring) { searching = true }
+                Task {
+                    let data = await AutoBackup.loadExisting()
+                    withAnimation(Design.spring) { searching = false }
+                    if let data, let file = try? Backup.read(data) {
+                        withAnimation(Design.spring) { pending = file }
+                    } else if data != nil {
+                        error = "The file in \"\(url.lastPathComponent)\" isn't a Gym Log backup. Try Import a backup file instead."
+                    } else {
+                        error = "Couldn't find GymLog-Backup.json in \"\(url.lastPathComponent)\". If it's there, check you're online, or use Import a backup file and tap it."
+                    }
                 }
             } catch {
                 self.error = "Couldn't use that folder: \(error.localizedDescription)"
