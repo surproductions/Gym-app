@@ -216,6 +216,20 @@ final class AIMoves {
     }
     func isWorking(_ name: String) -> Bool { working.contains(Self.key(name)) }
 
+    /// Adds animations from a backup; ones already on this phone are kept. Returns how many were added.
+    @discardableResult
+    func merge(_ incoming: [String: MoveSpec]) -> Int {
+        var added = 0
+        for (name, spec) in incoming {
+            let k = Self.key(name)
+            guard !k.isEmpty, specs[k] == nil, spec.move() != nil else { continue }
+            specs[k] = spec
+            added += 1
+        }
+        if added > 0 { save() }
+        return added
+    }
+
     /// Goes back to the built-in (or general) animation.
     func remove(_ name: String) {
         let k = Self.key(name)

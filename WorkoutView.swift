@@ -347,7 +347,7 @@ struct WorkoutView: View {
                         .foregroundStyle(.red)
                         .symbolEffect(.pulse)
                 }
-                LiveBadge(tint: day.color)
+                PulseBadge(tint: day.color)
             }
             Text(s.startedAt, style: .timer)
                 .font(.system(size: 46, weight: .bold, design: .rounded).monospacedDigit())

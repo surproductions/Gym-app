@@ -59,12 +59,93 @@ struct ContentView: View {
 
     enum AppTab: Hashable { case workout, progress, food, calendar, people }
 
+    // Split into a few steps: as one long chain this was too much for the compiler to type-check in time.
     var body: some View {
+        let themed = tabs
+            .sensoryFeedback(.selection, trigger: tab)
+            .tint(Theme.named(themeID).accent)
+            .fontDesign(Theme.named(themeID).font)
+            .preferredColorScheme(Theme.named(themeID).scheme)
+        let started = themed
+            .task {
+                if people.isEmpty {
+                    let me = Person(name: "Me", goalWeight: 160)
+                    context.insert(me)
+                    activePersonID = me.id.uuidString
+                }
+                PhoneBridge.shared.activate()
+                ingestWidgetWater()
+                syncWater()
+                AIMoves.shared.autoCreate()
+            }
+            .onChange(of: people.map(\.id)) { _, ids in
+                if !ids.contains(where: { $0.uuidString == activePersonID }), let first = ids.first {
+                    activePersonID = first.uuidString
+                }
+            }
+            // New exercises (program edits, swaps) get an AI animation when the option is on.
+            .onChange(of: exerciseNames) { _, _ in AIMoves.shared.autoCreate() }
+        let synced = started
+            .onChange(of: sessionSignature) { _, _ in sync() }
+            .onChange(of: activePersonID) { _, _ in sync() }
+            .onChange(of: trainingDaysRaw) { _, _ in sync() }
+            .onChange(of: remindersOn) { _, _ in sync() }
+            .onChange(of: reminderMinutes) { _, _ in sync() }
+            .onChange(of: smartReminders) { _, _ in sync() }
+        let watched = synced
+            .onChange(of: calendarSyncOn) { _, _ in sync() }
+            .onChange(of: calendarMinutes) { _, _ in sync() }
+            .onChange(of: calendarLength) { _, _ in sync() }
+            .onChange(of: calendarNonce) { _, _ in sync() }
+            .onChange(of: splitMode) { _, _ in sync() }
+            .onChange(of: waterSignature) { _, _ in syncWater() }
+        watched
+            .onChange(of: scenePhase) { _, phase in
+                if phase == .active {
+                    ingestWidgetWater()
+                    syncWater()
+                    Task {
+                        await HealthStore.shared.refresh()
+                        await pushFriends()
+                        await FriendsSync.checkInbox(people: people)
+                        await PushRegistration.upload()
+                        if let r = await AppUpdate.check(), (r.build ?? 0) > dismissedUpdateBuild { update = r }
+                    }
+                }
+                if phase == .background {
+                    AutoBackup.run(context: context)
+                    FriendsBackground.schedule()
+                }
+            }
+            // Auto-backup a couple of seconds after anything changes (rapid edits are combined).
+            .task(id: dataSignature) {
+                try? await Task.sleep(nanoseconds: 2_000_000_000)
+                guard !Task.isCancelled else { return }
+                AutoBackup.run(context: context)
+                PhoneBridge.shared.pushContext()
+                await pushFriends()
+            }
+            .task(id: friendsNonce) { await pushFriends() }
+            .alert("Gym Log \(update?.version ?? "") is out", isPresented: Binding(get: { update != nil }, set: { if !$0 { update = nil } })) {
+                Button("Install") {
+                    UIApplication.shared.open(AppUpdate.installURL)
+                    update = nil
+                }
+                Button("Later", role: .cancel) {
+                    dismissedUpdateBuild = update?.build ?? 0
+                    update = nil
+                }
+            } message: {
+                Text((update?.notes.map { $0 + "\n\n" } ?? "") + "Tap Install, then Install again on the pop-up. Your data stays.")
+            }
+    }
+
+    /// The five tabs. While a workout is going, the other tabs show a Resume bar that jumps back to it.
+    private var tabs: some View {
         TabView(selection: $tab) {
             WorkoutView()
                 .tabItem { Label("Workout", systemImage: "dumbbell") }
                 .tag(AppTab.workout)
-            // While a workout is going, the other tabs show a Resume bar that jumps back to it.
             LiftsView()
                 .resumeBar(liveSession) { tab = .workout }
                 .tabItem { Label("Progress", systemImage: "chart.line.uptrend.xyaxis") }
@@ -81,78 +162,6 @@ struct ContentView: View {
                 .resumeBar(liveSession) { tab = .workout }
                 .tabItem { Label("People", systemImage: "person.2") }
                 .tag(AppTab.people)
-        }
-        .sensoryFeedback(.selection, trigger: tab)
-        // New exercises (program edits, swaps) get an AI animation when the option is on.
-        .onChange(of: exerciseNames) { _, _ in AIMoves.shared.autoCreate() }
-        .tint(Theme.named(themeID).accent)
-        .fontDesign(Theme.named(themeID).font)
-        .preferredColorScheme(Theme.named(themeID).scheme)
-        .task {
-            if people.isEmpty {
-                let me = Person(name: "Me", goalWeight: 160)
-                context.insert(me)
-                activePersonID = me.id.uuidString
-            }
-            PhoneBridge.shared.activate()
-            ingestWidgetWater()
-            syncWater()
-            AIMoves.shared.autoCreate()
-        }
-        .onChange(of: people.map(\.id)) { _, ids in
-            if !ids.contains(where: { $0.uuidString == activePersonID }), let first = ids.first {
-                activePersonID = first.uuidString
-            }
-        }
-        .onChange(of: sessionSignature) { _, _ in sync() }
-        .onChange(of: activePersonID) { _, _ in sync() }
-        .onChange(of: trainingDaysRaw) { _, _ in sync() }
-        .onChange(of: remindersOn) { _, _ in sync() }
-        .onChange(of: reminderMinutes) { _, _ in sync() }
-        .onChange(of: smartReminders) { _, _ in sync() }
-        .onChange(of: calendarSyncOn) { _, _ in sync() }
-        .onChange(of: calendarMinutes) { _, _ in sync() }
-        .onChange(of: calendarLength) { _, _ in sync() }
-        .onChange(of: calendarNonce) { _, _ in sync() }
-        .onChange(of: splitMode) { _, _ in sync() }
-        .onChange(of: waterSignature) { _, _ in syncWater() }
-        .onChange(of: scenePhase) { _, phase in
-            if phase == .active {
-                ingestWidgetWater()
-                syncWater()
-                Task {
-                    await HealthStore.shared.refresh()
-                    await pushFriends()
-                    await FriendsSync.checkInbox(people: people)
-                    await PushRegistration.upload()
-                    if let r = await AppUpdate.check(), (r.build ?? 0) > dismissedUpdateBuild { update = r }
-                }
-            }
-            if phase == .background {
-                AutoBackup.run(context: context)
-                FriendsBackground.schedule()
-            }
-        }
-        // Auto-backup a couple of seconds after anything changes (rapid edits are combined).
-        .task(id: dataSignature) {
-            try? await Task.sleep(nanoseconds: 2_000_000_000)
-            guard !Task.isCancelled else { return }
-            AutoBackup.run(context: context)
-            PhoneBridge.shared.pushContext()
-            await pushFriends()
-        }
-        .task(id: friendsNonce) { await pushFriends() }
-        .alert("Gym Log \(update?.version ?? "") is out", isPresented: Binding(get: { update != nil }, set: { if !$0 { update = nil } })) {
-            Button("Install") {
-                UIApplication.shared.open(AppUpdate.installURL)
-                update = nil
-            }
-            Button("Later", role: .cancel) {
-                dismissedUpdateBuild = update?.build ?? 0
-                update = nil
-            }
-        } message: {
-            Text((update?.notes.map { $0 + "\n\n" } ?? "") + "Tap Install, then Install again on the pop-up. Your data stays.")
         }
     }
 

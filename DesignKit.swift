@@ -464,8 +464,8 @@ struct ScoreRing: View {
     }
 }
 
-/// A pulsing "LIVE" badge for a workout in progress.
-struct LiveBadge: View {
+/// A pulsing "LIVE" badge for a workout in progress. (FriendsFeed has its own LiveBadge for friends.)
+struct PulseBadge: View {
     var tint: Color = .red
 
     var body: some View {

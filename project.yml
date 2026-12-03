@@ -25,6 +25,7 @@ targets:
         excludes:
           - "Widget*.swift"
           - "Watch/**"
+          - "Tests/**"
       - path: Watch/WatchShared.swift
       - Assets.xcassets
     dependencies:
@@ -53,7 +54,9 @@ targets:
         aps-environment: development
         com.apple.developer.healthkit: true
         com.apple.developer.healthkit.access: []
-    scheme: {}
+    scheme:
+      testTargets:
+        - GymLogTests
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.surproductions.gymlog
@@ -129,3 +132,15 @@ targets:
         INFOPLIST_KEY_NSHealthUpdateUsageDescription: Gym Log saves your strength workouts to Apple Health.
         TARGETED_DEVICE_FAMILY: "4"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+  # Unit tests (Product → Test in Xcode, or the "Tests" workflow): old backups must keep importing.
+  GymLogTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: Tests
+    dependencies:
+      - target: GymLog
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.surproductions.gymlog.tests
+        GENERATE_INFOPLIST_FILE: YES

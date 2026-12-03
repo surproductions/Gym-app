@@ -45,6 +45,17 @@ struct BackupFile: Codable {
     var program: [WorkoutDay]? = nil
     var extras: [Exercise]? = nil
     var water: [WaterRec]? = nil
+    // Added in version 3: animations Claude made for your exercises.
+    var aiAnimations: [String: MoveSpec]? = nil
+    /// Damaged entries left out while reading the file (never saved in it).
+    var skipped = 0
+
+    /// Everything that goes in the file. New sections are always optional, so every older backup still reads,
+    /// and older versions of the app ignore sections they don't know.
+    enum CodingKeys: String, CodingKey {
+        case app, version, exportedAt, people, sessions, weights, bodyWeights, settings
+        case sets, foods, program, extras, water, aiAnimations
+    }
 
     var summary: String {
         let workouts = sessions.filter { $0.endedAt != nil }.count
@@ -52,8 +63,74 @@ struct BackupFile: Codable {
                      "\(weights.count) weight logs"]
         if let n = sets?.count, n > 0 { parts.append("\(n) sets") }
         if let n = foods?.count, n > 0 { parts.append("\(n) meals") }
+        if let n = aiAnimations?.count, n > 0 { parts.append("\(n) AI animations") }
+        if skipped > 0 { parts.append("\(skipped) damaged \(skipped == 1 ? "entry" : "entries") skipped") }
         return parts.joined(separator: ", ")
     }
+}
+
+extension BackupFile {
+    /// Reads a backup from any version of the app. Sections an older version didn't write come back empty,
+    /// and an entry that can't be read is skipped instead of failing the whole file.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        var skippedCount = 0
+        func list<T: Decodable>(_ key: CodingKeys) -> [T]? {
+            guard c.contains(key), let lossy = try? c.decode(LossyArray<T>.self, forKey: key) else { return nil }
+            skippedCount += lossy.skipped
+            return lossy.elements
+        }
+        app = (try? c.decodeIfPresent(String.self, forKey: .app)) ?? ""
+        version = (try? c.decodeIfPresent(Int.self, forKey: .version)) ?? 1
+        exportedAt = (try? c.decodeIfPresent(Date.self, forKey: .exportedAt)) ?? Date()
+        people = list(.people) ?? []
+        sessions = list(.sessions) ?? []
+        weights = list(.weights) ?? []
+        bodyWeights = list(.bodyWeights) ?? []
+        settings = try? c.decodeIfPresent(SettingsRec.self, forKey: .settings)
+        sets = list(.sets)
+        foods = list(.foods)
+        // The program is all or nothing, so a damaged one never replaces yours with part of it.
+        program = try? c.decodeIfPresent([WorkoutDay].self, forKey: .program)
+        extras = list(.extras)
+        water = list(.water)
+        if let raw = try? c.decodeIfPresent([String: LossyValue<MoveSpec>].self, forKey: .aiAnimations) {
+            aiAnimations = raw.compactMapValues(\.value)
+        } else {
+            aiAnimations = nil
+        }
+        skipped = skippedCount
+    }
+}
+
+/// An array read one entry at a time: entries that can't be read are counted and skipped.
+struct LossyArray<Element: Decodable>: Decodable {
+    var elements: [Element] = []
+    var skipped = 0
+
+    /// Decodes from any value, so the reader can step past a bad entry.
+    private struct Skip: Decodable {
+        init(from decoder: Decoder) throws {}
+    }
+
+    init(from decoder: Decoder) throws {
+        var c = try decoder.unkeyedContainer()
+        while !c.isAtEnd {
+            if (try? c.decodeNil()) == true { skipped += 1; continue }   // a null entry
+            if let e = try? c.decode(Element.self) {
+                elements.append(e)
+            } else {
+                skipped += 1
+                if (try? c.decode(Skip.self)) == nil { break }   // can't move past it: keep what was read
+            }
+        }
+    }
+}
+
+/// A value that's nil instead of an error when it can't be read.
+struct LossyValue<T: Decodable>: Decodable {
+    let value: T?
+    init(from decoder: Decoder) throws { value = try? T(from: decoder) }
 }
 
 enum BackupError: LocalizedError {
@@ -75,9 +152,38 @@ enum Backup {
 
     static let decoder: JSONDecoder = {
         let d = JSONDecoder()
-        d.dateDecodingStrategy = .iso8601
+        d.dateDecodingStrategy = .custom(Backup.flexibleDate)
         return d
     }()
+
+    /// Dates as every version wrote them (ISO 8601), and also with fractions of a second, a time-zone offset,
+    /// a date only, or a plain timestamp, so a file edited or made by another tool still reads.
+    static func flexibleDate(_ decoder: Decoder) throws -> Date {
+        let c = try decoder.singleValueContainer()
+        if let raw = try? c.decode(String.self) {
+            let text = raw.trimmingCharacters(in: .whitespaces)
+            if let d = try? Date.ISO8601FormatStyle().parse(text) { return d }
+            if let d = try? Date.ISO8601FormatStyle(includingFractionalSeconds: true).parse(text) { return d }
+            let f = ISO8601DateFormatter()
+            let tries: [ISO8601DateFormatter.Options] = [[.withInternetDateTime],
+                                                          [.withInternetDateTime, .withFractionalSeconds],
+                                                          [.withFullDate]]
+            for options in tries {
+                f.formatOptions = options
+                if let d = f.date(from: text) { return d }
+            }
+            if let t = Double(text) { return timestamp(t) }
+            throw DecodingError.dataCorruptedError(in: c, debugDescription: "Unrecognized date: \(raw)")
+        }
+        return timestamp(try c.decode(Double.self))
+    }
+
+    /// Milliseconds or seconds since 1970, or seconds since 2001 (Swift's own default).
+    private static func timestamp(_ t: Double) -> Date {
+        if t > 100_000_000_000 { return Date(timeIntervalSince1970: t / 1000) }
+        if t > 978_307_200 { return Date(timeIntervalSince1970: t) }
+        return Date(timeIntervalSinceReferenceDate: t)
+    }
 
     // MARK: Build
 
@@ -90,7 +196,7 @@ enum Backup {
         let foods = try context.fetch(FetchDescriptor<FoodEntry>())
         let d = UserDefaults.standard
         return BackupFile(
-            version: 2,
+            version: 3,
             people: people.map {
                 .init(id: $0.id, name: $0.name, goalWeight: $0.goalWeight, createdAt: $0.createdAt,
                       calorieTarget: $0.calorieTarget, proteinTarget: $0.proteinTarget, waterGoal: $0.waterGoal)
@@ -121,7 +227,8 @@ enum Backup {
             extras: ProgramStore.shared.extras,
             water: try context.fetch(FetchDescriptor<WaterEntry>()).map {
                 .init(id: $0.id, personID: $0.personID, date: $0.date, ounces: $0.ounces)
-            }
+            },
+            aiAnimations: AIMoves.shared.specs.isEmpty ? nil : AIMoves.shared.specs
         )
     }
 
@@ -130,9 +237,10 @@ enum Backup {
     }
 
     static func read(_ data: Data) throws -> BackupFile {
-        guard let file = try? decoder.decode(BackupFile.self, from: data), file.app == "GymLog" else {
-            throw BackupError.notGymLog
-        }
+        guard let file = try? decoder.decode(BackupFile.self, from: data) else { throw BackupError.notGymLog }
+        // Every version writes "app": "GymLog". Without it, accept the file only if it holds Gym Log records.
+        let hasRecords = !(file.people.isEmpty && file.sessions.isEmpty && file.weights.isEmpty && file.bodyWeights.isEmpty)
+        guard file.app == "GymLog" || (file.app.isEmpty && hasRecords) else { throw BackupError.notGymLog }
         return file
     }
 
@@ -317,6 +425,8 @@ enum Backup {
         for ex in file.extras ?? [] where !Program.allExercises.contains(where: { $0.id == ex.id }) {
             store.extras.append(ex)
         }
+        // Version 3: AI animations (ones already on this phone are kept).
+        let addedAnimations = AIMoves.shared.merge(file.aiAnimations ?? [:])
 
         if let s = file.settings {
             let d = UserDefaults.standard
@@ -331,7 +441,12 @@ enum Backup {
         var msg = "Restored \(addedWorkouts) workouts and \(addedWeights) weight logs"
         if addedSets > 0 { msg += ", \(addedSets) sets" }
         if addedFoods > 0 { msg += ", \(addedFoods) meals" }
-        return msg + "."
+        if addedAnimations > 0 { msg += ", \(addedAnimations) AI animations" }
+        msg += "."
+        if file.skipped > 0 {
+            msg += " \(file.skipped) damaged \(file.skipped == 1 ? "entry was" : "entries were") skipped."
+        }
+        return msg
     }
 
     // MARK: Spreadsheet export
