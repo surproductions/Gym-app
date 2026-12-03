@@ -279,30 +279,12 @@ struct WorkoutView: View {
     }
 
     /// Day chips. The quick toggles under the hero card use the same chip size.
-    /// Up to five days share the row; six or more scroll sideways with full-size buttons, so nothing gets squeezed.
+    /// Every day on screen at once, all the same size: one row for up to five days; six or more wrap onto a
+    /// second row (3 + 3, or 4 + 3 centred), so no day is hidden off the edge.
     private var dayPicker: some View {
         let days = Program.days
-        let scrolls = days.count > 5
-        return Group {
-            if scrolls {
-                ScrollViewReader { proxy in
-                    ScrollView(.horizontal) {
-                        HStack(spacing: 8) {
-                            ForEach(Array(days.enumerated()), id: \.element.id) { index, d in
-                                dayChip(index, d).frame(width: 78).id(d.id)
-                            }
-                        }
-                        .padding(.horizontal, 2)
-                    }
-                    .scrollIndicators(.hidden)
-                    .onAppear { proxy.scrollTo(day.id, anchor: .center) }
-                    .onChange(of: day.id) { _, id in withAnimation(Design.spring) { proxy.scrollTo(id, anchor: .center) } }
-                }
-            } else {
-                HStack(spacing: 8) {
-                    ForEach(Array(days.enumerated()), id: \.element.id) { index, d in dayChip(index, d) }
-                }
-            }
+        return DayGridLayout(perRow: DayGridLayout.perRow(days.count)) {
+            ForEach(Array(days.enumerated()), id: \.element.id) { index, d in dayChip(index, d) }
         }
         .sensoryFeedback(.selection, trigger: selectedDayID)
     }
@@ -1714,5 +1696,47 @@ struct WorkoutMoments: ViewModifier {
             .sheet(item: $summary) { s in
                 WorkoutCompleteSheet(summary: s)
             }
+    }
+}
+
+
+/// Equal-width day buttons in rows, the last row centred (7 days: 4 on top, 3 underneath).
+struct DayGridLayout: Layout {
+    var perRow: Int
+    var spacing: CGFloat = 8
+
+    /// Up to 5 days in one row; 6 as 3 + 3; 7 or 8 as 4 + the rest.
+    static func perRow(_ count: Int) -> Int {
+        switch count {
+        case ...5: max(1, count)
+        case 6: 3
+        default: 4
+        }
+    }
+
+    private func cell(_ width: CGFloat, _ subviews: Subviews) -> CGSize {
+        let n = CGFloat(max(1, perRow))
+        let w = max(0, (width - (n - 1) * spacing) / n)
+        let h = subviews.map { $0.sizeThatFits(ProposedViewSize(width: w, height: nil)).height }.max() ?? 0
+        return CGSize(width: w, height: h)
+    }
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let width = proposal.width ?? 360
+        let c = cell(width, subviews)
+        let rows = (subviews.count + perRow - 1) / max(1, perRow)
+        return CGSize(width: width, height: CGFloat(rows) * c.height + CGFloat(max(0, rows - 1)) * spacing)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let c = cell(bounds.width, subviews)
+        for (i, view) in subviews.enumerated() {
+            let row = i / perRow, col = i % perRow
+            let inRow = min(perRow, subviews.count - row * perRow)
+            let rowWidth = CGFloat(inRow) * c.width + CGFloat(max(0, inRow - 1)) * spacing
+            let x = bounds.minX + (bounds.width - rowWidth) / 2 + CGFloat(col) * (c.width + spacing)
+            let y = bounds.minY + CGFloat(row) * (c.height + spacing)
+            view.place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(width: c.width, height: c.height))
+        }
     }
 }

@@ -24,6 +24,13 @@ final class PhaseOneTests: XCTestCase {
         XCTAssertEqual(formatPounds(135), "135", "Text for Claude and spreadsheets stays in pounds")
     }
 
+    func testDayPickerFitsEveryDayOnScreen() {
+        XCTAssertEqual(DayGridLayout.perRow(3), 3)
+        XCTAssertEqual(DayGridLayout.perRow(5), 5, "Up to five share one row")
+        XCTAssertEqual(DayGridLayout.perRow(6), 3, "Six: two rows of three")
+        XCTAssertEqual(DayGridLayout.perRow(7), 4, "Seven: four on top, three underneath")
+    }
+
     func testPlatesPerSide() {
         let lb = PlateMath.perSide(total: 225, bar: 45, plates: PlateMath.lbPlates)
         XCTAssertEqual(lb.plates, [45, 45])
