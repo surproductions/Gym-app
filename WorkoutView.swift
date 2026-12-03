@@ -1479,6 +1479,26 @@ struct ResumeWorkoutBar: View {
 extension View {
     /// Shows the Resume bar above the tab bar while a workout is in progress.
     func resumeBar(_ session: Session?, onResume: @escaping () -> Void) -> some View {
+        modifier(LegacyResumeBar(session: session, onResume: onResume))
+    }
+}
+
+/// Before iOS 26.1 the Resume bar floats above the tab bar on each tab; newer iOS uses the tab bar accessory.
+struct LegacyResumeBar: ViewModifier {
+    let session: Session?
+    let onResume: () -> Void
+
+    func body(content: Content) -> some View {
+        if #available(iOS 26.1, *) {
+            content
+        } else {
+            content.legacyResumeInset(session, onResume: onResume)
+        }
+    }
+}
+
+extension View {
+    fileprivate func legacyResumeInset(_ session: Session?, onResume: @escaping () -> Void) -> some View {
         safeAreaInset(edge: .bottom, spacing: 0) {
             if let session, !DebugSwitch.on("dbgNoResumeBar") {
                 ResumeWorkoutBar(session: session, onResume: onResume)

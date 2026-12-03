@@ -61,6 +61,7 @@ struct ContentView: View {
     var body: some View {
         let themed = tabs
             .modifier(MinimizeTabBarOnScroll())
+            .modifier(ResumeAccessory(session: liveSession, show: tab != .workout) { tab = .workout })
             // No scroll bars anywhere, for a cleaner look.
             .scrollIndicators(.hidden)
             .sensoryFeedback(.selection, trigger: tab)
@@ -311,6 +312,79 @@ struct MinimizeTabBarOnScroll: ViewModifier {
         #endif
     }
 }
+
+/// iOS 26.1+: the workout in progress sits in the tab bar's own accessory slot (like a music mini-player), so iOS
+/// lines it up with the tab bar when it's full size and right beside the small tab button when it shrinks.
+struct ResumeAccessory: ViewModifier {
+    let session: Session?
+    let show: Bool
+    let onResume: () -> Void
+
+    func body(content: Content) -> some View {
+        #if compiler(>=6.2)
+        if #available(iOS 26.1, *) {
+            content.tabViewBottomAccessory(isEnabled: show && session != nil) {
+                if let session { ResumeAccessoryContent(session: session, onResume: onResume) }
+            }
+        } else {
+            content
+        }
+        #else
+        content
+        #endif
+    }
+}
+
+#if compiler(>=6.2)
+@available(iOS 26.0, *)
+struct ResumeAccessoryContent: View {
+    let session: Session
+    let onResume: () -> Void
+    @Environment(\.tabViewBottomAccessoryPlacement) private var placement
+
+    var body: some View {
+        let day = Program.day(session.dayID)
+        let total = max(1, session.totalCount)
+        let done = min(session.completedIDs.count, total)
+        let inline = placement == .inline
+        HStack(spacing: 10) {
+            ZStack {
+                Circle().stroke(day.color.opacity(0.25), lineWidth: 3)
+                Circle()
+                    .trim(from: 0, to: Double(done) / Double(total))
+                    .stroke(day.color, style: StrokeStyle(lineWidth: 3, lineCap: .round))
+                    .rotationEffect(.degrees(-90))
+                Image(systemName: "dumbbell.fill")
+                    .font(.system(size: 10, weight: .bold))
+                    .foregroundStyle(day.color)
+            }
+            .frame(width: 28, height: 28)
+            VStack(alignment: .leading, spacing: 0) {
+                Text(day.title).font(.subheadline.weight(.semibold)).lineLimit(1)
+                if !inline {
+                    HStack(spacing: 4) {
+                        Text("\(done) of \(total) done ·")
+                        Text(session.startedAt, style: .timer).monospacedDigit()
+                    }
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                }
+            }
+            Spacer(minLength: 6)
+            Text("Resume")
+                .font(.subheadline.weight(.bold))
+                .foregroundStyle(day.color)
+        }
+        .padding(.horizontal, 14)
+        .contentShape(Rectangle())
+        .onTapGesture(perform: onResume)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityLabel("Resume \(day.title), \(done) of \(total) exercises done")
+    }
+}
+#endif
 
 /// The tabs along the bottom. People, friends and settings live behind the profile picture at the top.
 enum AppTab: Hashable { case home, workout, progress, food, calendar }

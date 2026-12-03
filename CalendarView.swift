@@ -346,11 +346,12 @@ struct CalendarView: View {
 
     private func trendLine(recent: Int, before: Int) -> String {
         if recent == 0 && before == 0 { return "No workouts in the last 6 months yet." }
-        if before == 0 { return "\(recent) workout days in the last 3 months." }
+        let days = recent == 1 ? "1 workout day" : "\(recent) workout days"
+        if before == 0 { return "\(days) in the last 3 months." }
         let change = Double(recent - before) / Double(before)
-        if change <= -0.15 { return "\(recent) workout days in the last 3 months, down \(Int(-change * 100))% from the 3 before. Time to get back at it." }
-        if change >= 0.15 { return "\(recent) workout days in the last 3 months, up \(Int(change * 100))% from the 3 before." }
-        return "\(recent) workout days in the last 3 months, about the same as the 3 before."
+        if change <= -0.15 { return "\(days) in the last 3 months, down \(Int(-change * 100))% from the 3 before. Time to get back at it." }
+        if change >= 0.15 { return "\(days) in the last 3 months, up \(Int(change * 100))% from the 3 before." }
+        return "\(days) in the last 3 months, about the same as the 3 before."
     }
 
     private func legendItem(_ color: Color, _ label: String) -> some View {
