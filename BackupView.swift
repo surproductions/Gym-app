@@ -33,6 +33,7 @@ struct BackupSection: View {
     @State private var message: String?
     @State private var refresh = 0   // bumps the status text after a backup
     @State private var searching = false
+    @State private var restoredCount = 0
 
     private var hasHistory: Bool { !sessions.isEmpty || !entries.isEmpty || !bodies.isEmpty }
 
@@ -44,6 +45,42 @@ struct BackupSection: View {
 
     var body: some View {
         Section {
+            // Shown in the list, not as a pop-up: a pop-up right after the file picker closes gets dropped by iOS.
+            if let p = pending {
+                VStack(alignment: .leading, spacing: 10) {
+                    Label("Backup found", systemImage: "externaldrive.fill.badge.checkmark")
+                        .font(.headline).foregroundStyle(.green)
+                    Text("From \(p.exportedAt.formatted(date: .abbreviated, time: .shortened)): \(p.summary). Anything already in the app is kept; nothing gets duplicated.")
+                        .font(.subheadline).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    HStack(spacing: 10) {
+                        Button("Cancel") { withAnimation { pending = nil } }
+                            .buttonStyle(.bordered)
+                        Button {
+                            restore(p)
+                        } label: {
+                            Label("Restore", systemImage: "arrow.counterclockwise").frame(maxWidth: .infinity)
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .tint(.green)
+                    }
+                }
+                .padding(.vertical, 4)
+            }
+
+            if let note = message {
+                HStack(alignment: .top, spacing: 10) {
+                    Image(systemName: "info.circle.fill").foregroundStyle(.blue)
+                    Text(note).font(.subheadline).fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 0)
+                    Button { withAnimation { message = nil } } label: {
+                        Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.borderless)
+                    .accessibilityLabel("Dismiss")
+                }
+            }
+
             if !hasHistory {
                 Button {
                     openImporter(.restore)
@@ -107,26 +144,23 @@ struct BackupSection: View {
                 message = exportKind == .backup ? "Backup file saved." : "Spreadsheet saved."
             }
         }
-        .confirmationDialog("Restore this backup?", isPresented: Binding(get: { pending != nil },
-                                                                       set: { if !$0 { pending = nil } }),
-                            titleVisibility: .visible) {
-            Button("Restore") {
-                if let file = pending {
-                    do { message = try Backup.restore(file, into: context) }
-                    catch { message = "Restore failed: \(error.localizedDescription)" }
-                }
-                pending = nil
-            }
-        } message: {
-            if let p = pending {
-                Text("From \(p.exportedAt.formatted(date: .abbreviated, time: .shortened)): \(p.summary). Anything already in the app is kept; nothing gets duplicated.")
-            }
+        .sensoryFeedback(.success, trigger: restoredCount)
+        .animation(.default, value: pending == nil)
+        .animation(.default, value: message)
+    }
+
+    private func restore(_ file: BackupFile) {
+        do {
+            message = try Backup.restore(file, into: context)
+            try? context.save()
+            restoredCount += 1
+            // Now that this phone has everything, auto-backup can save to the folder again.
+            AutoBackup.run(context: context)
+            refresh += 1
+        } catch {
+            message = "Restore failed: \(error.localizedDescription)"
         }
-        .alert("Gym Log", isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } })) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text(message ?? "")
-        }
+        withAnimation { pending = nil }
     }
 
     @ViewBuilder
@@ -177,6 +211,8 @@ struct BackupSection: View {
     // MARK: Actions
 
     private func openImporter(_ mode: ImportMode) {
+        message = nil
+        pending = nil
         importMode = mode
         // Let SwiftUI apply the new content type before the picker opens.
         DispatchQueue.main.async { showImporter = true }
