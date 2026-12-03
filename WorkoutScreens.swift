@@ -120,6 +120,12 @@ struct RestTimerSheet: View {
 
 // MARK: - Workout complete
 
+struct WorkoutRecord: Hashable {
+    let name: String
+    /// "185 lb × 5"
+    let detail: String
+}
+
 struct WorkoutSummary: Identifiable {
     let id = UUID()
     let title: String
@@ -128,100 +134,278 @@ struct WorkoutSummary: Identifiable {
     let volume: Double
     let exercises: Int
     let sets: Int
-    /// "Bench press: 185 lb × 5"
-    let records: [String]
+    let records: [WorkoutRecord]
 
     var shareText: String {
         var lines = ["Workout complete: \(title) (\(date.formatted(date: .abbreviated, time: .omitted)))",
-                     "\(formatDuration(duration)) · \(compactNumber(volume)) lb volume · \(exercises) exercises · \(sets) sets"]
-        if !records.isEmpty { lines.append("New records: " + records.joined(separator: "; ")) }
+                     "\(clock(duration)) · \(compactNumber(volume)) lb volume · \(exercises) exercises · \(sets) sets"]
+        if !records.isEmpty { lines.append("New records: " + records.map { "\($0.name) \($0.detail)" }.joined(separator: "; ")) }
         lines.append("Logged with Gym Log")
         return lines.joined(separator: "\n")
     }
 }
 
+/// "45:32", or "1:05:12" past an hour.
+func clock(_ t: TimeInterval) -> String {
+    let s = max(0, Int(t))
+    return s >= 3600 ? String(format: "%d:%02d:%02d", s / 3600, (s % 3600) / 60, s % 60)
+                     : String(format: "%d:%02d", s / 60, s % 60)
+}
+
+/// Text whose number counts up when `value` animates (0 → final).
+struct CountUpText: View, Animatable {
+    var value: Double
+    let format: (Double) -> String
+
+    var animatableData: Double {
+        get { value }
+        set { value = newValue }
+    }
+
+    var body: some View { Text(format(value)) }
+}
+
+/// The finish screen from the reference: a hexagon trophy badge, stats that count up one tile after another,
+/// then a "New record" card with a sticker that pops in.
 struct WorkoutCompleteSheet: View {
     let summary: WorkoutSummary
     @Environment(\.dismiss) private var dismiss
-    @State private var shown = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @State private var badge = false
+    @State private var counted = false
+    @State private var shownTiles = 0
+    @State private var recordShown = false
+    @State private var stickerShown = false
 
     private let warm = [Color(hex: 0xFF9A3D), Color(hex: 0xE8432E)]
 
     var body: some View {
         ScrollView {
-            VStack(spacing: 20) {
-                ZStack {
-                    Hexagon()
-                        .fill(LinearGradient(colors: warm, startPoint: .top, endPoint: .bottom))
-                    Hexagon()
-                        .stroke(Color.white.opacity(0.3), style: StrokeStyle(lineWidth: 2, lineJoin: .round))
-                        .padding(8)
-                    Image(systemName: "trophy.fill")
-                        .font(.system(size: 40, weight: .bold))
-                        .foregroundStyle(.white)
-                        .symbolEffect(.bounce, value: shown)
-                }
-                .frame(width: 112, height: 112)
-                .shadow(color: warm[1].opacity(0.45), radius: 22, y: 10)
-                .scaleEffect(shown ? 1 : 0.3)
-                .rotationEffect(.degrees(shown ? 0 : -40))
-                .opacity(shown ? 1 : 0)
-                .padding(.top, 12)
+            VStack(spacing: 18) {
+                badgeView
+                    .padding(.top, 16)
 
                 VStack(spacing: 4) {
                     Text("Workout Complete").font(.title2.weight(.bold))
-                    Text("\(summary.title) · \(summary.date.formatted(.dateTime.month(.abbreviated).day()))")
-                        .font(.subheadline)
+                    Text("\(summary.title)   \(summary.date.formatted(.dateTime.month(.abbreviated).day().year()))")
+                        .font(.footnote)
                         .foregroundStyle(.secondary)
                 }
+                .opacity(badge ? 1 : 0)
 
                 Grid(horizontalSpacing: 10, verticalSpacing: 10) {
                     GridRow {
-                        BentoStat(title: "Duration", value: formatDuration(summary.duration), systemImage: "clock.fill",
-                                  tint: .blue).staggeredAppear(0)
-                        BentoStat(title: "Volume", value: "\(compactNumber(summary.volume)) lb", systemImage: "scalemass.fill",
-                                  tint: .purple, numeric: summary.volume).staggeredAppear(1)
+                        tile(0, "Duration", "clock.fill", Color(hex: 0x3D8BFF), summary.duration) { clock($0) }
+                        tile(1, "Volume (lb)", "dumbbell.fill", Color(hex: 0x8B6CFF), summary.volume) { compactNumber($0) }
                     }
                     GridRow {
-                        BentoStat(title: "Exercises", value: "\(summary.exercises)", systemImage: "figure.strengthtraining.traditional",
-                                  tint: .teal, numeric: Double(summary.exercises)).staggeredAppear(2)
-                        BentoStat(title: "Total sets", value: "\(summary.sets)", systemImage: "flame.fill",
-                                  tint: .orange, numeric: Double(summary.sets)).staggeredAppear(3)
+                        tile(2, "Exercises", "figure.strengthtraining.traditional", Color(hex: 0x2EC4D6), Double(summary.exercises)) { "\(Int($0.rounded()))" }
+                        tile(3, "Total sets", "flame.fill", Color(hex: 0xFF6A2B), Double(summary.sets)) { "\(Int($0.rounded()))" }
                     }
                 }
 
-                if !summary.records.isEmpty {
-                    VStack(alignment: .leading, spacing: 10) {
-                        Label("New record\(summary.records.count == 1 ? "" : "s")", systemImage: "trophy.fill")
-                            .font(.subheadline.weight(.bold))
-                            .foregroundStyle(warm[1])
-                        ForEach(summary.records, id: \.self) { r in
-                            Text(r).font(.subheadline.monospacedDigit())
-                        }
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(16)
-                    .background(warm[0].opacity(0.12), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
-                    .staggeredAppear(4)
+                if let record = summary.records.first {
+                    recordCard(record)
+                        .opacity(recordShown ? 1 : 0)
+                        .offset(y: recordShown ? 0 : 24)
                 }
 
                 HStack(spacing: 10) {
                     Button("Done") { dismiss() }
                         .buttonStyle(SecondaryButtonStyle())
                     ShareLink(item: summary.shareText) {
-                        Text("Share summary")
+                        Text("Share Summary").foregroundStyle(.black)
                     }
-                    .buttonStyle(PrimaryButtonStyle(tint: warm[1]))
+                    .buttonStyle(PrimaryButtonStyle(tint: Color(white: 0.92)))
                 }
-                .padding(.top, 4)
+                .padding(.top, 6)
+                .opacity(counted ? 1 : 0)
             }
             .padding(24)
         }
-        .onAppear {
-            withAnimation(.spring(response: 0.6, dampingFraction: 0.62).delay(0.1)) { shown = true }
+        .background {
+            ZStack {
+                Color(hex: 0x0E0F12)
+                RadialGradient(colors: [warm[1].opacity(0.35), .clear], center: .top, startRadius: 10, endRadius: 420)
+                RadialGradient(colors: [warm[0].opacity(0.18), .clear], center: .bottom, startRadius: 10, endRadius: 380)
+            }
+            .ignoresSafeArea()
         }
-        .sensoryFeedback(.success, trigger: shown)
+        .environment(\.colorScheme, .dark)
         .presentationDetents([.large])
         .presentationCornerRadius(32)
+        .task { await play() }
+        .sensoryFeedback(.success, trigger: badge)
+        .sensoryFeedback(.impact(weight: .heavy), trigger: stickerShown)
+    }
+
+    // MARK: Pieces
+
+    private var badgeView: some View {
+        ZStack {
+            Hexagon().fill(LinearGradient(colors: warm, startPoint: .top, endPoint: .bottom))
+            Hexagon()
+                .stroke(Color.white.opacity(0.28), style: StrokeStyle(lineWidth: 2, lineJoin: .round))
+                .padding(7)
+            VStack(spacing: -4) {
+                Image(systemName: "trophy.fill").font(.system(size: 34, weight: .bold))
+                Image(systemName: "dumbbell.fill").font(.system(size: 22, weight: .bold))
+            }
+            .foregroundStyle(.white)
+            .symbolEffect(.bounce, value: badge)
+            Sparkles(color: .white.opacity(0.9))
+        }
+        .frame(width: 112, height: 112)
+        .shadow(color: warm[1].opacity(0.5), radius: 24, y: 10)
+        .scaleEffect(badge ? 1 : 0.3)
+        .rotationEffect(.degrees(badge ? 0 : -35))
+        .opacity(badge ? 1 : 0)
+    }
+
+    private func tile(_ index: Int, _ label: String, _ icon: String, _ color: Color, _ value: Double,
+                      format: @escaping (Double) -> String) -> some View {
+        HStack(spacing: 10) {
+            SymbolBox(name: icon, size: 20).foregroundStyle(color)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(label).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
+                CountUpText(value: counted ? value : 0, format: format)
+                    .font(.system(size: 20, weight: .bold, design: .rounded).monospacedDigit())
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .opacity(shownTiles > index ? 1 : 0.25)
+        .scaleEffect(shownTiles > index ? 1 : 0.96)
+    }
+
+    private func recordCard(_ r: WorkoutRecord) -> some View {
+        HStack(alignment: .center) {
+            VStack(alignment: .leading, spacing: 10) {
+                Label("New record", systemImage: "medal.fill")
+                    .font(.subheadline.weight(.bold))
+                    .foregroundStyle(.white)
+                    .labelStyle(TintedIconLabel(tint: warm[0]))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(r.name).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    Text(r.detail).font(.subheadline.weight(.bold).monospacedDigit())
+                }
+                if summary.records.count > 1 {
+                    Text("+\(summary.records.count - 1) more").font(.caption2).foregroundStyle(.secondary)
+                }
+            }
+            Spacer(minLength: 8)
+            RecordSticker()
+                .frame(width: 112, height: 84)
+                .scaleEffect(stickerShown ? 1 : 0.2)
+                .rotationEffect(.degrees(stickerShown ? -6 : -40))
+                .opacity(stickerShown ? 1 : 0)
+        }
+        .padding(16)
+        .background(Color.white.opacity(0.06), in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 20, style: .continuous).strokeBorder(warm[0].opacity(0.25)))
+    }
+
+    // MARK: Choreography
+
+    @MainActor
+    private func play() async {
+        if reduceMotion {
+            badge = true; counted = true; shownTiles = 4; recordShown = true; stickerShown = true
+            return
+        }
+        try? await Task.sleep(nanoseconds: 150_000_000)
+        withAnimation(.spring(response: 0.6, dampingFraction: 0.6)) { badge = true }
+        try? await Task.sleep(nanoseconds: 450_000_000)
+        withAnimation(.easeOut(duration: 1.4)) { counted = true }
+        for i in 1...4 {
+            withAnimation(.spring(response: 0.4, dampingFraction: 0.8)) { shownTiles = i }
+            try? await Task.sleep(nanoseconds: 220_000_000)
+        }
+        try? await Task.sleep(nanoseconds: 500_000_000)
+        guard !summary.records.isEmpty else { return }
+        withAnimation(.spring(response: 0.5, dampingFraction: 0.85)) { recordShown = true }
+        try? await Task.sleep(nanoseconds: 300_000_000)
+        withAnimation(.spring(response: 0.45, dampingFraction: 0.5)) { stickerShown = true }
+    }
+}
+
+/// Label with its icon in a color of its own.
+private struct TintedIconLabel: LabelStyle {
+    let tint: Color
+    func makeBody(configuration: Configuration) -> some View {
+        HStack(spacing: 6) {
+            configuration.icon.foregroundStyle(tint)
+            configuration.title
+        }
+    }
+}
+
+/// Little stars that twinkle around a badge.
+private struct Sparkles: View {
+    let color: Color
+    private let spots: [(x: CGFloat, y: CGFloat, size: CGFloat, delay: Double)] = [
+        (-0.36, -0.30, 9, 0), (0.38, -0.22, 7, 0.4), (-0.30, 0.34, 6, 0.8), (0.34, 0.30, 8, 0.2),
+    ]
+
+    var body: some View {
+        GeometryReader { geo in
+            ForEach(Array(spots.enumerated()), id: \.offset) { _, s in
+                Image(systemName: "sparkle")
+                    .font(.system(size: s.size, weight: .bold))
+                    .foregroundStyle(color)
+                    .position(x: geo.size.width * (0.5 + s.x), y: geo.size.height * (0.5 + s.y))
+                    .phaseAnimator([0.25, 1.0]) { star, phase in
+                        star.opacity(phase).scaleEffect(0.7 + 0.3 * phase)
+                    } animation: { _ in .easeInOut(duration: 0.9).delay(s.delay) }
+            }
+        }
+        .accessibilityHidden(true)
+    }
+}
+
+/// The "NEW RECORD" sticker: a gold trophy, an orange dumbbell and a tilted banner, drawn with SF Symbols.
+struct RecordSticker: View {
+    private let gold = [Color(hex: 0xFFE27A), Color(hex: 0xF5A623)]
+    private let orange = [Color(hex: 0xFF8A3D), Color(hex: 0xE8432E)]
+
+    var body: some View {
+        ZStack {
+            Image(systemName: "trophy.fill")
+                .font(.system(size: 44, weight: .bold))
+                .foregroundStyle(LinearGradient(colors: gold, startPoint: .top, endPoint: .bottom))
+                .shadow(color: .black.opacity(0.35), radius: 2, y: 2)
+                .offset(x: 14, y: -14)
+            Image(systemName: "dumbbell.fill")
+                .font(.system(size: 30, weight: .black))
+                .foregroundStyle(LinearGradient(colors: orange, startPoint: .top, endPoint: .bottom))
+                .rotationEffect(.degrees(-28))
+                .shadow(color: .black.opacity(0.35), radius: 2, y: 2)
+                .offset(x: -26, y: 6)
+            Image(systemName: "arrow.up.right")
+                .font(.system(size: 14, weight: .heavy))
+                .foregroundStyle(orange[0])
+                .offset(x: 46, y: -30)
+            Text("NEW\nRECORD")
+                .font(.system(size: 13, weight: .black, design: .rounded))
+                .multilineTextAlignment(.center)
+                .lineSpacing(-3)
+                .foregroundStyle(.white)
+                .padding(.horizontal, 8)
+                .padding(.vertical, 3)
+                .background(LinearGradient(colors: orange, startPoint: .top, endPoint: .bottom),
+                            in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).strokeBorder(Color.white, lineWidth: 2))
+                .rotationEffect(.degrees(-10))
+                .offset(x: 12, y: 20)
+            Image(systemName: "sparkle")
+                .font(.system(size: 10, weight: .bold))
+                .foregroundStyle(.white)
+                .offset(x: -44, y: 28)
+        }
+        .accessibilityLabel("New record")
     }
 }

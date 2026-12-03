@@ -880,12 +880,13 @@ struct WorkoutView: View {
             guard !ex.isTimed, !ex.isAssisted else { return total }
             return total + todaySets(for: ex).reduce(0.0) { $0 + $1.weight * Double($1.reps) }
         }
-        var records: [String] = []
+        var records: [WorkoutRecord] = []
         for ex in exercises {
             guard let before = bestBeforeToday(for: ex),
                   let top = todaySets(for: ex).max(by: { score($0, ex) < score($1, ex) }),
                   score(top, ex) > before else { continue }
-            records.append(ex.isTimed ? "\(ex.name): \(top.reps) s" : "\(ex.name): \(formatWeight(top.weight)) lb × \(top.reps)")
+            records.append(WorkoutRecord(name: ex.name,
+                                         detail: ex.isTimed ? "\(top.reps) s" : "\(formatWeight(top.weight)) lb × \(top.reps)"))
         }
         let worked = exercises.filter { !todaySets(for: $0).isEmpty }.count
         return WorkoutSummary(title: day.title, date: s.startedAt, duration: Date.now.timeIntervalSince(s.startedAt),
