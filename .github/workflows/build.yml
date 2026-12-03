@@ -109,5 +109,6 @@ jobs:
             -destination "platform=iOS Simulator,id=${{ steps.sim.outputs.udid }}" \
             -derivedDataPath build \
             CODE_SIGNING_ALLOWED=NO \
-            test 2>&1 | tee test.log | grep -E "Test Case .*(passed|failed)|error:|Executed [0-9]+ test|\*\* TEST" \
+            -test-timeouts-enabled YES -default-test-execution-time-allowance 60 -maximum-test-execution-time-allowance 120 \
+            test 2>&1 | tee test.log | grep -E "Test Case .*(passed|failed)|error:|Executed [0-9]+ test|\*\* TEST|PROBE" \
             || { echo "---- end of the log ----"; tail -60 test.log; exit 1; }
