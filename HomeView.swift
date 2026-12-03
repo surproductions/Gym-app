@@ -202,7 +202,12 @@ private struct HomeContent: View {
             PersonPicker()
             HomeGreeting(name: person.name).staggeredAppear(0)
             TodayGoalsCard(data: data) { tab = .food }.staggeredAppear(1)
-            NextWorkoutCard(data: data) { tab = .workout }.staggeredAppear(2)
+            NextWorkoutCard(data: data) {
+                // Start actually starts it (Resume just goes to it).
+                if data.live == nil { WorkoutStart.request(dayID: data.nextDay.id) }
+                tab = .workout
+            }
+            .staggeredAppear(2)
             // Friends right under Up next, so their progress and activity are the first thing after your own plan.
             FriendsHomeCard(person: person).id(person.id).staggeredAppear(3)
             WeekStrip(data: data) { tab = .calendar }.staggeredAppear(4)
@@ -280,7 +285,7 @@ private struct NextWorkoutCard: View {
         let day = live.map { Program.day($0.dayID) } ?? data.nextDay
         let minutes = day.exercises.reduce(0) { $0 + $1.sets * ($1.rest + 45) } / 60
         let colors = PlanLibrary.plan(PlanLibrary.currentID)?.colors ?? [Color(hex: 0x4F6BFF), Color(hex: 0x7B4DEB)]
-        VStack(alignment: .leading, spacing: 14) {
+        VStack(alignment: .leading, spacing: 12) {
             HStack {
                 Text(live == nil ? "UP NEXT" : "IN PROGRESS")
                     .font(.caption.weight(.heavy))
@@ -293,20 +298,6 @@ private struct NextWorkoutCard: View {
                 Text(live.map { "\($0.completedIDs.count) of \($0.totalCount) exercises done" }
                      ?? "\(day.exercises.count) exercises · about \(max(10, minutes)) min")
                     .font(.subheadline).opacity(0.9)
-            }
-            FlowLayout(spacing: 6) {
-                ForEach(day.exercises.prefix(4)) { ex in
-                    Text(ex.name.components(separatedBy: " (").first ?? ex.name)
-                        .font(.caption.weight(.semibold))
-                        .padding(.horizontal, 10).padding(.vertical, 5)
-                        .background(.white.opacity(0.2), in: Capsule())
-                }
-                if day.exercises.count > 4 {
-                    Text("+\(day.exercises.count - 4)")
-                        .font(.caption.weight(.semibold))
-                        .padding(.horizontal, 10).padding(.vertical, 5)
-                        .background(.white.opacity(0.2), in: Capsule())
-                }
             }
             Button(action: start) {
                 HStack(spacing: 8) {

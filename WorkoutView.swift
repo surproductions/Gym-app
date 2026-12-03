@@ -12,6 +12,8 @@ struct WorkoutView: View {
     @AppStorage("activePersonID") private var activePersonID = ""
     @AppStorage("selectedDayID") private var selectedDayID = "d1"
     @AppStorage("dayPickedOn") private var dayPickedOn = ""
+    /// Set by Home's Start workout: the day to start as soon as this tab shows.
+    @AppStorage(WorkoutStart.requestKey) private var startRequest = ""
     // rest timer (stored so it survives leaving the app)
     @AppStorage("restEnd") private var restEnd: Double = 0
     @AppStorage("restTotal") private var restTotal: Double = 90
@@ -266,8 +268,12 @@ struct WorkoutView: View {
                 try? await Task.sleep(nanoseconds: 4_000_000_000)
                 if !Task.isCancelled { withAnimation { prBanner = nil } }
             }
-            .onAppear(perform: pickNextDay)
+            .onAppear {
+                pickNextDay()
+                handleStartRequest()
+            }
             .onChange(of: activePersonID) { _, _ in pickNextDay() }
+            .onChange(of: startRequest) { _, _ in handleStartRequest() }
         }
     }
 
@@ -933,6 +939,24 @@ struct WorkoutView: View {
         let finished = Planner.finishedSorted(sessions, personID: p.id)
         if finished.contains(where: { Calendar.current.isDateInToday($0.startedAt) }) { return }
         selectedDayID = Planner.nextDay(finished: finished).id
+    }
+
+    /// Home's Start workout: pick that day and start it (unless a workout is already going).
+    private func handleStartRequest() {
+        let dayID = startRequest
+        guard !dayID.isEmpty else { return }
+        startRequest = ""
+        guard let p = person, activeSession == nil else { return }
+        if Program.days.contains(where: { $0.id == dayID }) {
+            selectedDayID = dayID
+            dayPickedOn = Self.todayKey
+        }
+        // Start on the next pass, once the list shows the chosen day.
+        DispatchQueue.main.async {
+            guard activeSession == nil else { return }
+            withAnimation(Design.spring) { _ = startSession(for: p) }
+            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        }
     }
 
     private func startSession(for p: Person) -> Session {
@@ -1738,5 +1762,14 @@ struct DayGridLayout: Layout {
             let y = bounds.minY + CGFloat(row) * (c.height + spacing)
             view.place(at: CGPoint(x: x, y: y), proposal: ProposedViewSize(width: c.width, height: c.height))
         }
+    }
+}
+
+/// Starting a workout from another tab (Home's Start workout).
+enum WorkoutStart {
+    static let requestKey = "startWorkoutRequestDayID"
+
+    static func request(dayID: String) {
+        UserDefaults.standard.set(dayID, forKey: requestKey)
     }
 }
