@@ -125,7 +125,9 @@ struct HomeData {
     }
 
     var streak: Int {
-        Goals.streak({ trained($0) }, skip: { !Goals.isTrainingDay($0) && !trained($0) })
+        let days = Set(finished.map { cal.startOfDay(for: $0.startedAt) })
+        let did: (Date) -> Bool = { days.contains(cal.startOfDay(for: $0)) }
+        return Goals.streak(did, skip: { !Goals.isTrainingDay($0) && !did($0) })
     }
 
     var week: DateInterval? { cal.dateInterval(of: .weekOfYear, for: .now) }

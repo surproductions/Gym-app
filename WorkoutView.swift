@@ -933,7 +933,8 @@ struct WorkoutView: View {
         let bw = bodyWeights.last { $0.personID == s.personID }?.weight
         Task { await HealthStore.shared.saveGymWorkout(start: start, end: .now, bodyWeightLb: bw) }
         UINotificationFeedbackGenerator().notificationOccurred(.success)
-        summary = done
+        // Present on the next pass, after the list has dropped the Finish button and the session's rows.
+        DispatchQueue.main.async { summary = done }
     }
 
     /// Duration, volume, sets and new records for the Workout Complete screen (worked out before it ends).

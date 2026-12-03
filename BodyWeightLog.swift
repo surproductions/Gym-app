@@ -36,20 +36,26 @@ struct WeightInput: View {
                     .font(.system(size: 48, weight: .bold, design: .rounded).monospacedDigit())
                     .focused($focused)
                     .onChange(of: text) { _, t in
-                        if let v = Double(t.replacingOccurrences(of: ",", with: ".")) { value = v }
+                        if let v = Double(t.replacingOccurrences(of: ",", with: ".")), abs(v - value) > 0.001 { value = v }
                     }
-                Text("lb").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+                // An inline Done instead of a keyboard toolbar: toolbars inside sheets can hang SwiftUI.
+                if focused {
+                    Button("Done") { focused = false }
+                        .font(.subheadline.weight(.bold))
+                        .padding(.horizontal, 14).padding(.vertical, 4)
+                        .background(tint.opacity(0.16), in: Capsule())
+                        .foregroundStyle(tint)
+                } else {
+                    Text("lb").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+                }
             }
             .frame(maxWidth: .infinity)
             stepButton("plus", 0.2)
         }
         .onAppear { text = Self.format(value) }
-        .onChange(of: value) { _, v in if !focused { text = Self.format(v) } }
-        .toolbar {
-            ToolbarItemGroup(placement: .keyboard) {
-                Spacer()
-                Button("Done") { focused = false }
-            }
+        .onChange(of: value) { _, v in
+            let t = Self.format(v)
+            if !focused && t != text { text = t }
         }
     }
 

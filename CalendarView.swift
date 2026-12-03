@@ -141,13 +141,19 @@ struct CalendarView: View {
 
     /// Days in a row on your training days (rest days don't break it; a missed training day does).
     private var streak: Int {
+        // Worked out from sets of days up front, so it stays quick however long the history is.
+        let trained = Set(finished.map { cal.startOfDay(for: $0.startedAt) })
+            .union(healthApplies ? Set(health.historyByDay.keys) : [])
+        let today = cal.startOfDay(for: .now)
+        let firstDay = cal.startOfDay(for: min(person?.createdAt ?? today, finished.first?.startedAt ?? today))
+        let days = trainingDays
         var count = 0
-        var day = cal.startOfDay(for: .now)
-        for _ in 0..<366 {
-            switch status(for: day) {
-            case .full, .partial, .other: count += 1
-            case .missed: return count
-            case .none: break
+        var day = today
+        while day >= firstDay {
+            if trained.contains(day) {
+                count += 1
+            } else if day < today && days.contains(cal.component(.weekday, from: day)) {
+                return count
             }
             guard let prev = cal.date(byAdding: .day, value: -1, to: day) else { break }
             day = prev
