@@ -487,6 +487,124 @@ struct PulseBadge: View {
     }
 }
 
+// MARK: - Workout pieces from the reference designs
+
+/// Quiet full-width button for the second choice next to a PrimaryButtonStyle one.
+struct SecondaryButtonStyle: ButtonStyle {
+    var height: CGFloat = 52
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(height < 48 ? Font.subheadline.weight(.bold) : Font.headline)
+            .foregroundStyle(.primary)
+            .frame(maxWidth: .infinity)
+            .frame(minHeight: height)
+            .background(Design.tileFill, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .scaleEffect(configuration.isPressed ? 0.97 : 1)
+            .animation(.spring(response: 0.25, dampingFraction: 0.7), value: configuration.isPressed)
+    }
+}
+
+/// The rest timer's ring of ticks. Lit ticks show the time left and go out one by one as it counts down.
+struct TickRing: View {
+    /// Time left, 0...1.
+    let progress: Double
+    var tint: Color
+    var ticks = 60
+
+    var body: some View {
+        GeometryReader { geo in
+            let side = min(geo.size.width, geo.size.height)
+            let lit = Int((Double(ticks) * min(1, max(0, progress))).rounded(.up))
+            ZStack {
+                ForEach(0..<ticks, id: \.self) { i in
+                    Capsule()
+                        .fill(i < lit ? tint : Color.secondary.opacity(0.2))
+                        .frame(width: side * 0.02, height: side * (i % 5 == 0 ? 0.09 : 0.065))
+                        .offset(y: -side * 0.44)
+                        .rotationEffect(.degrees(Double(i) / Double(ticks) * 360))
+                        .shadow(color: i < lit ? tint.opacity(0.45) : .clear, radius: 3)
+                }
+            }
+            .frame(width: geo.size.width, height: geo.size.height)
+            .animation(.easeInOut(duration: 0.3), value: lit)
+        }
+        .aspectRatio(1, contentMode: .fit)
+        .accessibilityHidden(true)
+    }
+}
+
+/// A six-sided badge shape (workout complete).
+struct Hexagon: Shape {
+    func path(in rect: CGRect) -> Path {
+        var p = Path()
+        let c = CGPoint(x: rect.midX, y: rect.midY)
+        let r = min(rect.width, rect.height) / 2
+        for i in 0..<6 {
+            let a = Double(i) * .pi / 3 - .pi / 2
+            let pt = CGPoint(x: c.x + r * CGFloat(cos(a)), y: c.y + r * CGFloat(sin(a)))
+            if i == 0 { p.move(to: pt) } else { p.addLine(to: pt) }
+        }
+        p.closeSubpath()
+        return p
+    }
+}
+
+/// "Weight (lb) · 70 · [−] [+]": a label, a big value and two wide buttons. Weight and reps sit side by side.
+struct MetricStepperCard<Value: View>: View {
+    let label: String
+    let minusLabel: String
+    let plusLabel: String
+    let onMinus: () -> Void
+    let onPlus: () -> Void
+    @ViewBuilder var value: () -> Value
+
+    var body: some View {
+        VStack(spacing: 8) {
+            Text(label)
+                .font(.caption.weight(.medium))
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+            value()
+                .frame(maxWidth: .infinity)
+                .frame(height: 36)
+            HStack(spacing: 8) {
+                CardStepButton(systemImage: "minus", label: minusLabel, action: onMinus)
+                CardStepButton(systemImage: "plus", label: plusLabel, action: onPlus)
+            }
+        }
+        .padding(10)
+        .frame(maxWidth: .infinity)
+        .background(Design.tileFill, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+    }
+}
+
+/// One wide − or + in a MetricStepperCard.
+struct CardStepButton: View {
+    let systemImage: String
+    let label: String
+    let action: () -> Void
+
+    var body: some View {
+        Button {
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            action()
+        } label: {
+            Image(systemName: systemImage)
+                .font(.system(size: 14, weight: .bold))
+                .frame(maxWidth: .infinity)
+                .frame(height: 34)
+                .background(Design.raised, in: Capsule())
+                .contentShape(Capsule())
+        }
+        .buttonStyle(PressableStyle(scale: 0.92))
+        .foregroundStyle(.primary)
+        .accessibilityLabel(label)
+    }
+}
+
 // MARK: - Wrapping layout
 
 /// Lays chips out left to right, wrapping onto new lines.

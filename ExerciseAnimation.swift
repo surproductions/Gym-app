@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 // Little animated figures that show how each exercise moves. Everything is drawn in code from a few key poses,
 // so the whole library is a few KB (no videos or GIFs). The figure faces right, seen from the side
@@ -856,27 +857,37 @@ enum FigureRenderer {
     }
 
     // Colors
-    static let outline = Color.black.opacity(0.55)
-    static let nearBody = Color(white: 0.94)
-    static let torsoColor = Color(white: 0.8)
-    static let farBody = Color(white: 0.52)
-    static let propColor = Color(white: 0.38)
+    // Soft tones that follow light and dark mode (ink on light backgrounds, near-white on dark), no heavy outlines.
+    static let outline = Color.primary.opacity(0.10)
+    static let nearBody = tone(light: 0x2B2F36, dark: 0xEEF0F4)
+    static let torsoColor = tone(light: 0x5A606A, dark: 0xB8BDC6)
+    static let farBody = tone(light: 0xC6CAD1, dark: 0x4B5059)
+    static let propColor = tone(light: 0xB4B9C1, dark: 0x5C626B)
+
+    /// An opaque color with a light-mode and a dark-mode value.
+    static func tone(light: UInt32, dark: UInt32) -> Color {
+        func ui(_ h: UInt32) -> UIColor {
+            UIColor(red: CGFloat((h >> 16) & 0xFF) / 255, green: CGFloat((h >> 8) & 0xFF) / 255, blue: CGFloat(h & 0xFF) / 255, alpha: 1)
+        }
+        let l = ui(light), d = ui(dark)
+        return Color(UIColor { $0.userInterfaceStyle == .dark ? d : l })
+    }
 
     static func limb(_ ctx: GraphicsContext, _ pts: [CGPoint], width: CGFloat, color: Color) {
         var path = Path()
         path.move(to: pts[0])
         for p in pts.dropFirst() { path.addLine(to: p) }
-        ctx.stroke(path, with: .color(outline), style: StrokeStyle(lineWidth: width + 1.6, lineCap: .round, lineJoin: .round))
         ctx.stroke(path, with: .color(color), style: StrokeStyle(lineWidth: width, lineCap: .round, lineJoin: .round))
     }
 
     static func disc(_ ctx: GraphicsContext, _ c: CGPoint, _ r: CGFloat, _ color: Color, hub: Bool = true) {
         let rect = CGRect(x: c.x - r, y: c.y - r, width: r * 2, height: r * 2)
-        ctx.fill(Path(ellipseIn: rect), with: .color(color))
-        ctx.stroke(Path(ellipseIn: rect), with: .color(outline), lineWidth: 0.9)
+        ctx.fill(Path(ellipseIn: rect), with: .radialGradient(Gradient(colors: [color.opacity(0.75), color]),
+                                                              center: CGPoint(x: c.x - r * 0.3, y: c.y - r * 0.3),
+                                                              startRadius: 0, endRadius: r * 1.4))
         if hub {
-            let h = r * 0.32
-            ctx.fill(Path(ellipseIn: CGRect(x: c.x - h, y: c.y - h, width: h * 2, height: h * 2)), with: .color(.black.opacity(0.35)))
+            let h = r * 0.3
+            ctx.fill(Path(ellipseIn: CGRect(x: c.x - h, y: c.y - h, width: h * 2, height: h * 2)), with: .color(.white.opacity(0.55)))
         }
     }
 
@@ -926,6 +937,7 @@ enum FigureRenderer {
         let nx = dy / len, ny = -dx / len
         let p0 = CGPoint(x: a.x + dx * t0 + nx * shift, y: a.y + dy * t0 + ny * shift)
         let p1 = CGPoint(x: a.x + dx * t1 + nx * shift, y: a.y + dy * t1 + ny * shift)
+        line(ctx, p0, p1, width * 2.1, color.opacity(0.22))   // glow
         line(ctx, p0, p1, width, color)
     }
 
@@ -970,8 +982,10 @@ enum FigureRenderer {
         ctx.scaleBy(x: s, y: s)
 
         // Ground and shadow
-        line(ctx, CGPoint(x: 6, y: 92.5), CGPoint(x: 114, y: 92.5), 1, Color.secondary.opacity(0.35))
-        ctx.fill(Path(ellipseIn: CGRect(x: 34, y: 90.5, width: 52, height: 4)), with: .color(.black.opacity(0.12)))
+        line(ctx, CGPoint(x: 14, y: 92.5), CGPoint(x: 106, y: 92.5), 0.8, Color.secondary.opacity(0.18))
+        ctx.fill(Path(ellipseIn: CGRect(x: 30, y: 89.5, width: 60, height: 6)),
+                 with: .radialGradient(Gradient(colors: [Color.primary.opacity(0.16), Color.primary.opacity(0)]),
+                                       center: CGPoint(x: 60, y: 92.5), startRadius: 0, endRadius: 30))
         drawProps(ctx, m.props)
 
         if !m.front.isEmpty {
@@ -1022,7 +1036,7 @@ enum FigureRenderer {
         if let hl { torsoMuscles(ctx, hl, shoulder: shoulder, hip: hip) }
         let hr: CGFloat = 6.4
         let headRect = CGRect(x: head.x - hr, y: head.y - hr, width: hr * 2, height: hr * 2)
-        ctx.fill(Path(ellipseIn: headRect), with: .color(torsoColor))
+        ctx.fill(Path(ellipseIn: headRect), with: .color(nearBody))
         ctx.stroke(Path(ellipseIn: headRect), with: .color(outline), lineWidth: 0.9)
 
         // Gear held against the body
@@ -1083,7 +1097,7 @@ enum FigureRenderer {
         }
         let hr: CGFloat = 6.4
         let headRect = CGRect(x: head.x - hr, y: head.y - hr, width: hr * 2, height: hr * 2)
-        ctx.fill(Path(ellipseIn: headRect), with: .color(torsoColor))
+        ctx.fill(Path(ellipseIn: headRect), with: .color(nearBody))
         ctx.stroke(Path(ellipseIn: headRect), with: .color(outline), lineWidth: 0.9)
 
         func arm(_ root: CGPoint, _ sign: CGFloat, moving: Bool) {
@@ -1214,13 +1228,20 @@ struct ExerciseThumb: View {
     /// Muscles to light up, main one first.
     var muscles: [Muscle] = []
     var working = false
+    @AppStorage(ThemeSettings.key) private var themeID = Theme.classic.id
 
     var body: some View {
+        let accent = Theme.named(themeID).accent == .primary ? Color.blue : Theme.named(themeID).accent
+        let shape = RoundedRectangle(cornerRadius: size * 0.26, style: .continuous)
         ExerciseFigure(move: move, fps: 20, muscles: muscles)
-            .padding(2)
+            .padding(3)
             .frame(width: size, height: size)
             .opacity(working ? 0.35 : 1)
-            .background(Color(.secondarySystemFill), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .background {
+                shape.fill(LinearGradient(colors: [accent.opacity(0.14), accent.opacity(0.04)],
+                                          startPoint: .topLeading, endPoint: .bottomTrailing))
+            }
+            .overlay { shape.strokeBorder(accent.opacity(0.12), lineWidth: 0.75) }
             .overlay {
                 if working {
                     Image(systemName: "sparkles")

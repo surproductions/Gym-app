@@ -13,6 +13,7 @@ struct WorkoutOptionsSheet: View {
     @AppStorage(GymMusic.linkKey) private var musicLink = ""
     @AppStorage(GymMusic.autoKey) private var musicAutoPlay = false
     @AppStorage("autoRest") private var autoRest = true
+    @AppStorage("restFullScreen") private var restFullScreen = true
     @AppStorage(AIMoves.autoKey) private var aiAnimations = true
     @FocusState private var linkFocused: Bool
 
@@ -37,6 +38,9 @@ struct WorkoutOptionsSheet: View {
                         }
                     }
                     Toggle("Start rest timer after each set", isOn: $autoRest)
+                    if autoRest {
+                        Toggle("Show it full screen", isOn: $restFullScreen)
+                    }
                 } header: {
                     Text("Progression")
                 } footer: {

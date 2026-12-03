@@ -36,6 +36,9 @@ struct WorkoutView: View {
     @State private var tipsFor: Exercise?
     @State private var showOptions = false
     @State private var showCoach = false
+    @State private var showRestSheet = false
+    @State private var summary: WorkoutSummary?
+    @AppStorage("restFullScreen") private var restFullScreen = true
 
     private var person: Person? {
         people.first { $0.id.uuidString == activePersonID } ?? people.first
@@ -204,6 +207,8 @@ struct WorkoutView: View {
             .sheet(isPresented: $showOptions) {
                 WorkoutOptionsSheet()
             }
+            .modifier(WorkoutMoments(showRest: $showRestSheet, summary: $summary, tint: day.color,
+                                     onAddRest: { addRest(30) }, onSkipRest: { stopRest() }))
             .sheet(isPresented: $showCoach) {
                 CoachView()
             }
@@ -537,6 +542,8 @@ struct WorkoutView: View {
             }
             .padding(12)
             .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
+            .onTapGesture { showRestSheet = true }   // opens the full-screen timer
             .padding(.horizontal)
             .padding(.bottom, 6)
         }
@@ -817,6 +824,7 @@ struct WorkoutView: View {
         }
         if autoRest {
             rest(after: slot, session: s, finished: finished, manual: false)
+            if restFullScreen && restEnd > Date.now.timeIntervalSince1970 { showRestSheet = true }
         }
     }
 
@@ -852,6 +860,7 @@ struct WorkoutView: View {
 
     private func finish(_ s: Session) {
         focusedField = nil
+        let done = workoutSummary(s)
         s.endedAt = .now
         stopRest()
         WaterReminders.postWorkout()
@@ -860,6 +869,28 @@ struct WorkoutView: View {
         let bw = bodyWeights.last { $0.personID == s.personID }?.weight
         Task { await HealthStore.shared.saveGymWorkout(start: start, end: .now, bodyWeightLb: bw) }
         UINotificationFeedbackGenerator().notificationOccurred(.success)
+        summary = done
+    }
+
+    /// Duration, volume, sets and new records for the Workout Complete screen (worked out before it ends).
+    private func workoutSummary(_ s: Session) -> WorkoutSummary {
+        let exercises = slots.map(effective)
+        let setCount = exercises.reduce(0) { $0 + todaySets(for: $1).count }
+        let volume = exercises.reduce(0.0) { total, ex in
+            guard !ex.isTimed, !ex.isAssisted else { return total }
+            return total + todaySets(for: ex).reduce(0.0) { $0 + $1.weight * Double($1.reps) }
+        }
+        var records: [String] = []
+        for ex in exercises {
+            guard let before = bestBeforeToday(for: ex),
+                  let top = todaySets(for: ex).max(by: { score($0, ex) < score($1, ex) }),
+                  score(top, ex) > before else { continue }
+            records.append(ex.isTimed ? "\(ex.name): \(top.reps) s" : "\(ex.name): \(formatWeight(top.weight)) lb × \(top.reps)")
+        }
+        let worked = exercises.filter { !todaySets(for: $0).isEmpty }.count
+        return WorkoutSummary(title: day.title, date: s.startedAt, duration: Date.now.timeIntervalSince(s.startedAt),
+                              volume: volume, exercises: max(min(s.completedIDs.count, slots.count), worked),
+                              sets: setCount, records: records)
     }
 
     /// Ends a workout left open on an earlier day at its last logged set (or an hour after it started).
@@ -1047,31 +1078,31 @@ struct ExerciseRow: View {
             HStack(spacing: 8) {
                 ActionChip(title: formatClock(exercise.rest), systemImage: "timer", tint: tint,
                            accessibility: "Start \(formatClock(exercise.rest)) rest timer", action: onRest)
-                ActionChip(title: "Form", systemImage: "info.circle", tint: tint,
+                ActionChip(title: "Form", systemImage: "info.circle", tint: .secondary,
                            accessibility: "Form tips for \(exercise.name)", action: onTips)
-                ActionChip(title: "Swap", systemImage: "arrow.triangle.swap", tint: tint,
+                ActionChip(title: "Swap", systemImage: "arrow.triangle.swap", tint: .secondary,
                            accessibility: "Swap \(exercise.name)", action: onSwap)
                 Spacer(minLength: 0)
             }
             .padding(.leading, indent)
 
-            // Weight and reps share one layout, so the − and + buttons line up exactly.
-            VStack(alignment: .leading, spacing: 8) {
-                StepperRow(unit: weightUnit, minusLabel: "Less weight", plusLabel: "More weight",
-                           onMinus: { stepWeight(-weightStep) }, onPlus: { stepWeight(weightStep) }) {
-                    TextField(exercise.weighted ? "lb" : "+lb", text: $text)
+            // Weight and reps: two matching cards (label, big number, − and +), like the reference design.
+            HStack(spacing: 10) {
+                MetricStepperCard(label: "Weight (\(weightUnit))", minusLabel: "Less weight", plusLabel: "More weight",
+                                  onMinus: { stepWeight(-weightStep) }, onPlus: { stepWeight(weightStep) }) {
+                    TextField(exercise.weighted ? "0" : "+0", text: $text)
                         .keyboardType(.decimalPad)
                         .multilineTextAlignment(.center)
-                        .font(.title3.monospacedDigit().bold())
+                        .font(.system(size: 28, weight: .bold, design: .rounded).monospacedDigit())
                         .focused(focus, equals: exercise.id)
                 }
-                StepperRow(unit: exercise.isTimed ? "sec" : "reps",
-                           minusLabel: exercise.isTimed ? "Shorter" : "Fewer reps",
-                           plusLabel: exercise.isTimed ? "Longer" : "More reps",
-                           onMinus: { reps = max(repRange.lowerBound, reps - repStep) },
-                           onPlus: { reps = min(repRange.upperBound, reps + repStep) }) {
+                MetricStepperCard(label: exercise.isTimed ? "Seconds" : "Reps",
+                                  minusLabel: exercise.isTimed ? "Shorter" : "Fewer reps",
+                                  plusLabel: exercise.isTimed ? "Longer" : "More reps",
+                                  onMinus: { reps = max(repRange.lowerBound, reps - repStep) },
+                                  onPlus: { reps = min(repRange.upperBound, reps + repStep) }) {
                     Text("\(reps)")
-                        .font(.title3.monospacedDigit().bold())
+                        .font(.system(size: 28, weight: .bold, design: .rounded).monospacedDigit())
                         .contentTransition(.numericText(value: Double(reps)))
                         .animation(.snappy, value: reps)
                 }
@@ -1393,5 +1424,24 @@ struct SwapSheet: View {
         }
         let guess = Muscle.guess(id: "", name: name)
         return guess.isEmpty ? slot.muscleGroups : guess
+    }
+}
+
+/// The rest timer and Workout Complete sheets, kept in one modifier so the Workout tab's body stays quick to compile.
+struct WorkoutMoments: ViewModifier {
+    @Binding var showRest: Bool
+    @Binding var summary: WorkoutSummary?
+    let tint: Color
+    let onAddRest: () -> Void
+    let onSkipRest: () -> Void
+
+    func body(content: Content) -> some View {
+        content
+            .sheet(isPresented: $showRest) {
+                RestTimerSheet(tint: tint, onAdd: onAddRest, onSkip: onSkipRest)
+            }
+            .sheet(item: $summary) { s in
+                WorkoutCompleteSheet(summary: s)
+            }
     }
 }
