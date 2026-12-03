@@ -126,3 +126,5 @@ jobs:
         run: |
           grep -E "ANATOMY|^(Back|Bench|Pull|Push|Squat|.*: (near|far|hand|foot|body) )" test.log | head -120 || true
           grep -A60 "Unnatural movement" test.log | head -80 || true
+          # A test that crashes never prints "passed" or "failed"; show why.
+          grep -B4 -A40 -E "Fatal error|unexpected exit|Restarting after|crashed|EXC_" test.log | head -120 || true

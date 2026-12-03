@@ -48,11 +48,17 @@ final class PhaseOneTests: XCTestCase {
         XCTAssertTrue(Warmups.plan(for: plank, working: 25).isEmpty)
     }
 
+    @MainActor
+    private func memoryStore() throws -> ModelContainer {
+        try ModelContainer(for: Person.self, Session.self, WeightEntry.self, BodyWeight.self, SetEntry.self,
+                           FoodEntry.self, WaterEntry.self,
+                           configurations: ModelConfiguration(isStoredInMemoryOnly: true))
+    }
+
+    @MainActor
     func testBackupKeepsEffortAndNotes() throws {
-        let container = try ModelContainer(for: Person.self, Session.self, WeightEntry.self, BodyWeight.self, SetEntry.self,
-                                           FoodEntry.self, WaterEntry.self,
-                                           configurations: ModelConfiguration(isStoredInMemoryOnly: true))
-        let ctx = ModelContext(container)
+        let container = try memoryStore()
+        let ctx = container.mainContext
         let p = Person(name: "Tester")
         ctx.insert(p)
         let set = SetEntry(personID: p.id, exerciseID: "bench", setIndex: 1, weight: 185, reps: 5)
@@ -66,8 +72,9 @@ final class PhaseOneTests: XCTestCase {
         XCTAssertEqual(file.sets?.first?.effort, Effort.hard.rawValue)
         XCTAssertEqual(file.exerciseNotes?["\(p.id.uuidString)|bench"], "Use the left rack")
 
-        let fresh = ModelContext(container)
-        try fresh.delete(model: SetEntry.self)
+        // Restore into a second, empty app (a new phone).
+        let other = try memoryStore()
+        let fresh = other.mainContext
         _ = try Backup.restore(file, into: fresh)
         XCTAssertEqual(try fresh.fetch(FetchDescriptor<SetEntry>()).first?.effort, Effort.hard.rawValue)
     }
