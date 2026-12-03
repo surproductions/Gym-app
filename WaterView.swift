@@ -137,7 +137,8 @@ struct WaterCard: View {
             GeometryReader { g in
                 Color.clear
                     .onAppear { cardWidth = g.size.width }
-                    .onChange(of: g.size.width) { _, w in cardWidth = w }
+                    // Only real width changes (rotation, split view): never a feedback loop with the ring's padding.
+                    .onChange(of: g.size.width) { _, w in if abs(w - cardWidth) > 1 { cardWidth = w } }
             }
         }
         .sheet(isPresented: $showCustom) {
