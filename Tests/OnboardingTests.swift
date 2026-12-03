@@ -127,6 +127,13 @@ final class OnboardingTests: XCTestCase {
         XCTAssertEqual(FoodTargets.suggestedProtein(person: p, goal: 170, bodyWeight: 180), 170)
     }
 
+    func testBackupPickerTakesFoldersAndFiles() {
+        XCTAssertTrue(Backup.pickerTypes.contains(.folder))
+        XCTAssertTrue(Backup.pickerTypes.contains(.json), "The backup file must never be greyed out")
+        XCTAssertTrue(Backup.isFolder(URL(fileURLWithPath: "/tmp/Gym App/", isDirectory: true)))
+        XCTAssertFalse(Backup.isFolder(URL(fileURLWithPath: "/tmp/Gym App/GymLog-Backup.json", isDirectory: false)))
+    }
+
     func testHeightText() {
         UserDefaults.standard.set(false, forKey: Units.key)
         XCTAssertEqual(Height.format(70), "5′ 10″")

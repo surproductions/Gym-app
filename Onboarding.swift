@@ -1285,10 +1285,15 @@ private struct RestorePage: View {
             .padding(.bottom, 12)
         }
         .fileImporter(isPresented: $showImporter,
-                      allowedContentTypes: mode == .folder ? [.folder, .json] : [.json, .commaSeparatedText, .plainText, .data]) { result in
-            switch mode {
-            case .file: readFile(result)
-            case .folder: readFolder(result)
+                      allowedContentTypes: Backup.pickerTypes) { result in
+            // One picker for both (SwiftUI can keep the first allowed types); what was picked decides.
+            if case .success(let url) = result {
+                if Backup.isFolder(url) { readFolder(result) } else { readFile(result) }
+            } else {
+                switch mode {
+                case .file: readFile(result)
+                case .folder: readFolder(result)
+                }
             }
         }
     }
@@ -1367,11 +1372,6 @@ private struct RestorePage: View {
         case .failure(let e):
             error = "Couldn't use that folder: \(e.localizedDescription)"
         case .success(let url):
-            // Tapped the backup file inside the folder instead of Open: read that file.
-            if !url.hasDirectoryPath && !url.pathExtension.isEmpty {
-                readFile(.success(url))
-                return
-            }
             do {
                 try AutoBackup.setFolder(url)
                 withAnimation(Design.spring) { searching = true }

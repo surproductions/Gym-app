@@ -88,10 +88,16 @@ struct BackupSection: View {
             Text("Pick a folder in iCloud Drive for auto-backup. It saves every time you log something and stays safe even if the app gets deleted. After reinstalling, pick the same folder (go into it and tap Open, or tap the backup file in it) and the app offers to bring everything back. Backups include your friends key, so restoring on a new phone keeps your friends; keep backup files private.")
         }
         .fileImporter(isPresented: $showImporter,
-                      allowedContentTypes: importMode == .folder ? [.folder, .json] : [.json, .commaSeparatedText, .plainText, .data]) { result in
-            switch importMode {
-            case .folder: handleFolder(result)
-            case .restore: handleRestoreFile(result)
+                      allowedContentTypes: Backup.pickerTypes) { result in
+            // One picker for both: SwiftUI can keep the first allowed types, so a folder-only picker would grey
+            // out the backup file the next time. What was picked decides what happens.
+            if case .success(let url) = result {
+                if Backup.isFolder(url) { handleFolder(result) } else { handleRestoreFile(result) }
+            } else {
+                switch importMode {
+                case .folder: handleFolder(result)
+                case .restore: handleRestoreFile(result)
+                }
             }
         }
         .fileExporter(isPresented: $showExporter, document: exportDoc,
@@ -194,11 +200,6 @@ struct BackupSection: View {
         case .failure(let error):
             message = "Couldn't use that folder: \(error.localizedDescription)"
         case .success(let url):
-            // Tapped the backup file inside the folder instead of Open: offer to restore that file.
-            if !url.hasDirectoryPath && !url.pathExtension.isEmpty {
-                handleRestoreFile(.success(url))
-                return
-            }
             do {
                 try AutoBackup.setFolder(url)
                 refresh += 1

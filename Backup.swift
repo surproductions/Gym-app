@@ -288,6 +288,17 @@ enum Backup {
         return file
     }
 
+    /// What the backup picker accepts: a folder (for auto-backup) or a backup file or spreadsheet. Always all of
+    /// them, so the backup file is never greyed out.
+    static let pickerTypes: [UTType] = [.folder, .json, .commaSeparatedText, .plainText, .data]
+
+    /// A picked URL is a folder (not a file).
+    static func isFolder(_ url: URL) -> Bool {
+        if url.hasDirectoryPath { return true }
+        if let v = try? url.resourceValues(forKeys: [.isDirectoryKey]), let dir = v.isDirectory { return dir }
+        return url.pathExtension.isEmpty
+    }
+
     /// Reads a file picked in Files, waiting for iCloud to download it first if the phone only has a placeholder.
     static func loadPicked(_ url: URL) async throws -> Data {
         try await Task.detached(priority: .userInitiated) {
