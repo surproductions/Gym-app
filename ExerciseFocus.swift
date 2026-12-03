@@ -45,6 +45,9 @@ struct ExerciseFocusView: View {
     @State private var startedAt: Date?
     @State private var banked: TimeInterval = 0
     @State private var hitTarget = false
+    /// Timed moves: type in a time instead of using the stopwatch.
+    @State private var timedManual = false
+    @State private var manualSeconds = 30
 
     private var weightStep: Double { exercise.step < 5 ? exercise.step : 5 }
     private var weightUnit: String { exercise.isAssisted ? "lb assist" : exercise.weighted ? "lb" : "lb added" }
@@ -99,6 +102,8 @@ struct ExerciseFocusView: View {
         .sensoryFeedback(.success, trigger: loggedPulse)
         .onAppear(perform: resetInputs)
         .onChange(of: exercise.id) { _, _ in resetInputs() }
+        // The weight set on the Workout tab (or by the last set) shows here unless you're typing.
+        .onChange(of: current) { _, new in if !weightFocused { weightText = formatWeight(new) } }
     }
 
     // MARK: Pieces
@@ -175,53 +180,81 @@ struct ExerciseFocusView: View {
     }
 
     // A stopwatch for planks and other holds: Start, Pause, Complete records the exact time.
+    /// Weight for this set ("lb added" on bodyweight holds like planks), filled in from the Workout tab.
+    private var weightCard: some View {
+        MetricStepperCard(label: "Weight (\(weightUnit))", minusLabel: "Less weight", plusLabel: "More weight",
+                          onMinus: { stepWeight(-weightStep) }, onPlus: { stepWeight(weightStep) }) {
+            TextField("0", text: $weightText)
+                .keyboardType(.decimalPad)
+                .multilineTextAlignment(.center)
+                .font(.system(size: 28, weight: .bold, design: .rounded).monospacedDigit())
+                .focused($weightFocused)
+        }
+    }
+
+    // Planks and other holds: a stopwatch that records the exact time, or type the time in.
     private func stopwatch(now: Date) -> some View {
         let elapsed = banked + (startedAt.map { now.timeIntervalSince($0) } ?? 0)
         let running = startedAt != nil
         let progress = min(1, elapsed / Double(max(1, timedTarget)))
-        return VStack(spacing: 18) {
+        return VStack(spacing: 16) {
             Text("Set \(setsDone + 1) · target \(exercise.reps)")
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(.secondary)
-            ZStack {
-                TickRing(progress: progress, tint: elapsed >= Double(timedTarget) ? .green : tint)
-                VStack(spacing: 4) {
-                    Text(stopwatchText(elapsed))
-                        .font(.system(size: 54, weight: .bold, design: .rounded).monospacedDigit())
-                        .contentTransition(.numericText())
-                    Text(running ? "Holding…" : elapsed > 0 ? "Paused" : "Ready")
-                        .font(.subheadline)
-                        .foregroundStyle(elapsed >= Double(timedTarget) ? .green : .secondary)
+            SegmentedPills(options: [PillOption(value: false, label: "Stopwatch"), PillOption(value: true, label: "Enter time")],
+                           selection: $timedManual)
+                .disabled(running)
+            if timedManual {
+                HStack(spacing: 12) {
+                    weightCard
+                    MetricStepperCard(label: "Seconds", minusLabel: "Shorter", plusLabel: "Longer",
+                                      onMinus: { manualSeconds = max(1, manualSeconds - 5) },
+                                      onPlus: { manualSeconds = min(900, manualSeconds + 5) }) {
+                        Text("\(manualSeconds)")
+                            .font(.system(size: 28, weight: .bold, design: .rounded).monospacedDigit())
+                            .contentTransition(.numericText(value: Double(manualSeconds)))
+                            .animation(.snappy, value: manualSeconds)
+                    }
                 }
-            }
-            .frame(maxWidth: 270)
-            if exercise.weighted {
-                MetricStepperCard(label: "Weight (\(weightUnit))", minusLabel: "Less weight", plusLabel: "More weight",
-                                  onMinus: { stepWeight(-weightStep) }, onPlus: { stepWeight(weightStep) }) {
-                    TextField("0", text: $weightText)
-                        .keyboardType(.decimalPad)
-                        .multilineTextAlignment(.center)
-                        .font(.system(size: 28, weight: .bold, design: .rounded).monospacedDigit())
-                        .focused($weightFocused)
+                Button {
+                    commitWeight()
+                    onLogSet(weightValue, manualSeconds)
+                    loggedPulse += 1
+                } label: {
+                    CenteredLabel("Log set \(setsDone + 1)", systemImage: "checkmark.circle.fill")
                 }
-                .frame(maxWidth: 220)
-            }
-            HStack(spacing: 10) {
-                if running {
-                    Button(action: pause) { CenteredLabel("Pause", systemImage: "pause.fill") }
-                        .buttonStyle(SecondaryButtonStyle(height: 56))
-                } else {
-                    Button(action: start) { CenteredLabel(elapsed > 0 ? "Resume" : "Start", systemImage: "play.fill") }
-                        .buttonStyle(PrimaryButtonStyle(tint: tint, height: 56))
+                .buttonStyle(PrimaryButtonStyle(tint: tint, height: 58))
+            } else {
+                ZStack {
+                    TickRing(progress: progress, tint: elapsed >= Double(timedTarget) ? .green : tint)
+                    VStack(spacing: 4) {
+                        Text(stopwatchText(elapsed))
+                            .font(.system(size: 54, weight: .bold, design: .rounded).monospacedDigit())
+                            .contentTransition(.numericText())
+                        Text(running ? "Holding…" : elapsed > 0 ? "Paused" : "Ready")
+                            .font(.subheadline)
+                            .foregroundStyle(elapsed >= Double(timedTarget) ? .green : .secondary)
+                    }
                 }
-                if elapsed > 0 {
-                    Button { complete(elapsed) } label: { CenteredLabel("Complete", systemImage: "checkmark") }
-                        .buttonStyle(PrimaryButtonStyle(tint: .green, height: 56))
+                .frame(maxWidth: 250)
+                weightCard.frame(maxWidth: 230)
+                HStack(spacing: 10) {
+                    if running {
+                        Button(action: pause) { CenteredLabel("Pause", systemImage: "pause.fill") }
+                            .buttonStyle(SecondaryButtonStyle(height: 56))
+                    } else {
+                        Button(action: start) { CenteredLabel(elapsed > 0 ? "Resume" : "Start", systemImage: "play.fill") }
+                            .buttonStyle(PrimaryButtonStyle(tint: tint, height: 56))
+                    }
+                    if elapsed > 0 {
+                        Button { complete(elapsed) } label: { CenteredLabel("Complete", systemImage: "checkmark") }
+                            .buttonStyle(PrimaryButtonStyle(tint: .green, height: 56))
+                    }
                 }
-            }
-            if elapsed > 0 && !running {
-                Button("Reset", role: .destructive, action: resetStopwatch)
-                    .font(.subheadline.weight(.semibold))
+                if elapsed > 0 && !running {
+                    Button("Reset", role: .destructive, action: resetStopwatch)
+                        .font(.subheadline.weight(.semibold))
+                }
             }
         }
         .onChange(of: elapsed >= Double(timedTarget)) { _, reached in
@@ -340,8 +373,9 @@ struct ExerciseFocusView: View {
     // MARK: Actions
 
     private func resetInputs() {
-        weightText = formatWeight(current)
+        weightText = formatWeight(current ?? todaySets.last?.weight)
         reps = todaySets.last?.reps ?? exercise.repTop ?? 8
+        manualSeconds = todaySets.last?.reps ?? timedTarget
         resetStopwatch()
     }
 
@@ -378,7 +412,8 @@ struct ExerciseFocusView: View {
         commitWeight()
         let secs = max(1, Int(elapsed.rounded()))
         resetStopwatch()
-        onLogSet(exercise.weighted ? weightValue : 0, secs)
+        // Always keep the weight: "lb added" on a plank counts too.
+        onLogSet(weightValue, secs)
         loggedPulse += 1
     }
 
