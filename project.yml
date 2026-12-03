@@ -26,6 +26,7 @@ targets:
           - "Widget*.swift"
           - "Watch/**"
           - "Tests/**"
+          - "UITests/**"
       - path: Watch/WatchShared.swift
       - Assets.xcassets
     dependencies:
@@ -57,6 +58,7 @@ targets:
     scheme:
       testTargets:
         - GymLogTests
+        - GymLogUITests
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.surproductions.gymlog
@@ -143,4 +145,16 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.surproductions.gymlog.tests
+        GENERATE_INFOPLIST_FILE: YES
+  # Taps through finishing a workout on the simulator, so a freeze there fails the build's tests.
+  GymLogUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: UITests
+    dependencies:
+      - target: GymLog
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.surproductions.gymlog.uitests
         GENERATE_INFOPLIST_FILE: YES

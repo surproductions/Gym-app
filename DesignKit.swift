@@ -116,7 +116,8 @@ struct PrimaryFill: ViewModifier {
     func body(content: Content) -> some View {
         #if compiler(>=6.2)
         if #available(iOS 26.0, *) {
-            content.glassEffect(.regular.tint(glassTint).interactive(),
+            // Not .interactive(): buttons that vanish when tapped (Finish, Complete) froze the app with it on.
+            content.glassEffect(.regular.tint(glassTint),
                                 in: .capsule)
         } else {
             solid(content)
