@@ -107,8 +107,8 @@ jobs:
           set -o pipefail
           # If the app hangs, these samples show exactly where its main thread is stuck.
           mkdir -p samples
-          ( while true; do sleep 20; pid=$(pgrep -x GymLog | head -1); \
-              [ -n "$pid" ] && sample "$pid" 2 -file "samples/s-$(date +%s).txt" >/dev/null 2>&1; done ) &
+          ( set +e; while true; do sleep 20; pid=$(pgrep -x GymLog | head -1); \
+              if [ -n "$pid" ]; then sample "$pid" 2 -file "samples/s-$(date +%s).txt" >/dev/null 2>&1; fi; done ) &
           SAMPLER=$!
           xcodebuild -project GymLog.xcodeproj -scheme GymLog \
             -destination "platform=iOS Simulator,id=${{ steps.sim.outputs.udid }}" \

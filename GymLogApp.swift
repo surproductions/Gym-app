@@ -66,6 +66,23 @@ struct ContentView: View {
             .preferredColorScheme(Theme.named(themeID).scheme)
         let started = themed
             .task {
+                #if DEBUG
+                // UI tests start from an empty app.
+                if UserDefaults.standard.bool(forKey: "dbgReset") {
+                    try? context.delete(model: Session.self)
+                    try? context.delete(model: SetEntry.self)
+                    try? context.delete(model: WeightEntry.self)
+                    try? context.delete(model: BodyWeight.self)
+                    try? context.delete(model: FoodEntry.self)
+                    try? context.delete(model: WaterEntry.self)
+                    try? context.delete(model: Person.self)
+                    let me = Person(name: "Me", goalWeight: 160)
+                    context.insert(me)
+                    activePersonID = me.id.uuidString
+                    try? context.save()
+                    UserDefaults.standard.set(false, forKey: "dbgReset")
+                }
+                #endif
                 if people.isEmpty {
                     let me = Person(name: "Me", goalWeight: 160)
                     context.insert(me)
@@ -257,6 +274,7 @@ struct ContentView: View {
     }
 
     private func sync() {
+        if DebugSwitch.on("dbgNoSync") { return }
         let days = Set(trainingDaysRaw.split(separator: ",").compactMap { Int($0) })
         let person = activePerson
         let waterToday = person.map { p in Goals.ounces(on: .now, water.filter { $0.personID == p.id }) } ?? 0

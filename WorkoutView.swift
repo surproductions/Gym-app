@@ -941,6 +941,7 @@ struct WorkoutView: View {
         Task { await HealthStore.shared.saveGymWorkout(start: start, end: .now, bodyWeightLb: bw) }
         UINotificationFeedbackGenerator().notificationOccurred(.success)
         // Present on the next pass, after the list has dropped the Finish button and the session's rows.
+        if DebugSwitch.on("dbgNoSummary") { return }
         DispatchQueue.main.async { summary = done }
     }
 
@@ -1446,7 +1447,7 @@ extension View {
     /// Shows the Resume bar above the tab bar while a workout is in progress.
     func resumeBar(_ session: Session?, onResume: @escaping () -> Void) -> some View {
         safeAreaInset(edge: .bottom, spacing: 0) {
-            if let session {
+            if let session, !DebugSwitch.on("dbgNoResumeBar") {
                 ResumeWorkoutBar(session: session, onResume: onResume)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
             }

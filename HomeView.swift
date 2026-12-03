@@ -29,7 +29,9 @@ struct HomeView: View {
     var body: some View {
         NavigationStack {
             ScrollView {
-                if let p = person {
+                if DebugSwitch.on("dbgNoHome") {
+                    Text("Home")
+                } else if let p = person {
                     HomeContent(person: p, data: data(for: p), tab: $tab, planSheet: $planSheet)
                         .id("\(p.id)-\(planIDRaw)-\(trainingDaysRaw)-\(store.days.count)")
                 }

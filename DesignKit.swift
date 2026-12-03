@@ -899,3 +899,15 @@ extension View {
         }
     }
 }
+
+/// Switches for tracking down bugs in tests (set with launch arguments like `-dbgNoSync YES`). Always off in
+/// release builds.
+enum DebugSwitch {
+    static func on(_ key: String) -> Bool {
+        #if DEBUG
+        return UserDefaults.standard.bool(forKey: key)
+        #else
+        return false
+        #endif
+    }
+}

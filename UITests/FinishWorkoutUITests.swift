@@ -8,10 +8,13 @@ final class FinishWorkoutUITests: XCTestCase {
         continueAfterFailure = false
     }
 
-    private func launch() -> XCUIApplication {
+    private func launch(_ switches: [String] = []) -> XCUIApplication {
         let app = XCUIApplication()
-        // No rest timer, so no notification permission pop-up gets in the way.
-        app.launchArguments += ["-autoRest", "NO", "-restFullScreen", "NO"]
+        // No rest timer, so no notification permission pop-up gets in the way; start from an empty app.
+        app.launchArguments += ["-autoRest", "NO", "-restFullScreen", "NO", "-dbgReset", "YES"]
+        for s in ["dbgNoResumeBar", "dbgNoSync", "dbgNoLive", "dbgNoSummary", "dbgNoHome"] {
+            app.launchArguments += ["-\(s)", switches.contains(s) ? "YES" : "NO"]
+        }
         app.launch()
         return app
     }
@@ -62,6 +65,32 @@ final class FinishWorkoutUITests: XCTestCase {
         complete.tap()
         assertWorkoutComplete(app)
     }
+
+    /// Finish with one suspect switched off at a time: whichever stops the freeze points at the cause.
+    private func finishInList(_ switches: [String]) {
+        let app = launch(switches)
+        startAndMarkAllDone(app)
+        let notYet = button(app, containing: "Not yet")
+        if notYet.waitForExistence(timeout: 10) { notYet.tap() }
+        let finish = button(app, containing: "Finish workout")
+        scrollTo(finish, in: app)
+        XCTAssertTrue(finish.exists, "Couldn't find Finish workout")
+        finish.tap()
+        if switches.contains("dbgNoSummary") {
+            XCTAssertTrue(app.tabBars.buttons["Home"].waitForExistence(timeout: 20), "Froze with \(switches)")
+            app.tabBars.buttons["Home"].tap()
+            XCTAssertTrue(app.tabBars.buttons["Workout"].waitForExistence(timeout: 20), "Froze with \(switches)")
+        } else {
+            XCTAssertTrue(app.staticTexts["Workout Complete"].waitForExistence(timeout: 20), "Froze with \(switches)")
+        }
+    }
+
+    func testBisectNoResumeBar() { finishInList(["dbgNoResumeBar"]) }
+    func testBisectNoSync() { finishInList(["dbgNoSync"]) }
+    func testBisectNoLiveActivity() { finishInList(["dbgNoLive"]) }
+    func testBisectNoSummary() { finishInList(["dbgNoSummary"]) }
+    func testBisectNoHome() { finishInList(["dbgNoHome"]) }
+    func testBisectAllOff() { finishInList(["dbgNoResumeBar", "dbgNoSync", "dbgNoLive", "dbgNoSummary", "dbgNoHome"]) }
 
     func testFinishWorkoutButtonInList() {
         let app = launch()
