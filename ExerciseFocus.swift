@@ -137,16 +137,24 @@ struct ExerciseFocusView: View {
         .padding(.bottom, 10)
     }
 
+    /// The animation, with the muscles it works in their own row underneath (never on top of the figure).
     private var figure: some View {
-        ExerciseFigure(move: exercise.animation, muscles: exercise.muscleGroups)
-            .frame(height: 190)
-            .frame(maxWidth: .infinity)
-            .background(Design.tileFill.opacity(0.6), in: RoundedRectangle(cornerRadius: Design.cardCorner, style: .continuous))
-            .overlay(alignment: .bottomLeading) {
-                if !exercise.muscleGroups.isEmpty {
-                    MuscleChips(muscles: exercise.muscleGroups).padding(10)
+        VStack(spacing: 0) {
+            ExerciseFigure(move: exercise.animation, muscles: exercise.muscleGroups)
+                .frame(height: 180)
+                .frame(maxWidth: .infinity)
+            if !exercise.muscleGroups.isEmpty {
+                Divider().opacity(0.5)
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    Text("WORKS").font(.caption2.weight(.heavy)).foregroundStyle(.secondary)
+                    MuscleChips(muscles: exercise.muscleGroups)
+                    Spacer(minLength: 0)
                 }
+                .padding(.horizontal, 14)
+                .padding(.vertical, 10)
             }
+        }
+        .background(Design.tileFill.opacity(0.6), in: RoundedRectangle(cornerRadius: Design.cardCorner, style: .continuous))
     }
 
     // Weight and reps, then one big Log set button.
