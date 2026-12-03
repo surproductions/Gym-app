@@ -117,6 +117,9 @@ final class AllScreensTests: XCTestCase {
                                                 suggestedProtein: 150), asSheet: true)
         show("Saved meals", NavigationStack { SavedMealsView(person: person) })
         show("Walk or run", LogCardioSheet(bodyWeight: 170), asSheet: true)
+        show("Settings", NavigationStack { AppSettingsView() })
+        show("Training settings", NavigationStack { TrainingSettingsView() })
+        show("Friends page", NavigationStack { FriendsPage(person: person) })
         show("Themes", NavigationStack { ThemePickerView() })
         show("App icons", NavigationStack { AppIconPickerView() })
     }

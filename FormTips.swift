@@ -124,7 +124,7 @@ struct FormTipsSheet: View {
                 Section {
                     animationControls
                 } footer: {
-                    Text("Claude draws a few key poses for this exercise (about a cent, using your Claude key from the Food tab) and it's saved on this phone. New exercises can get one automatically: Workout options → AI animations.")
+                    Text("Claude draws a few key poses for this exercise (about a cent, using your Claude key from Profile → Settings) and it's saved on this phone. New exercises can get one automatically: Workout options → AI animations.")
                 }
                 if let tip = FormTips.builtIn[exercise.id] {
                     Section("Do this") {

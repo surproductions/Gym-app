@@ -57,7 +57,7 @@ struct WorkoutOptionsSheet: View {
                 } header: {
                     Text("AI animations")
                 } footer: {
-                    Text("When you add an exercise the app has no animation for (in Edit program, or as a swap), Claude draws one automatically, about a cent each with your Claude key from the Food tab. You can also make or redo one from any exercise's form tips.")
+                    Text("When you add an exercise the app has no animation for (in Edit program, or as a swap), Claude draws one automatically, about a cent each with your Claude key from Profile → Settings. You can also make or redo one from any exercise's form tips.")
                 }
 
                 Section {

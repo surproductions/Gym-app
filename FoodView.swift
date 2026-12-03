@@ -387,7 +387,7 @@ struct MealLogSheet: View {
                         }
                         .disabled(estimating || (image == nil && details.trimmingCharacters(in: .whitespaces).isEmpty))
                         if !hasKey {
-                            Text("Add your Claude API key with the gear on the Food tab to use photo estimates.")
+                            Text("Add your Claude API key in Profile → Settings to use photo estimates.")
                                 .font(.caption).foregroundStyle(.secondary)
                         }
                         if let error {
@@ -601,30 +601,13 @@ struct FoodSettingsSheet: View {
                 HealthSettingsSection()
 
                 Section {
-                    if hasKey {
-                        Label("API key saved on this phone", systemImage: "checkmark.seal.fill").foregroundStyle(.green)
-                        Button("Remove key", role: .destructive) {
-                            Keychain.set(nil, for: Keychain.claudeAccount)
-                            hasKey = false
-                        }
-                    } else {
-                        SecureField("Paste your Claude API key", text: $apiKey)
-                            .textInputAutocapitalization(.never)
-                            .autocorrectionDisabled()
-                        Button("Save key") {
-                            Keychain.set(apiKey.trimmingCharacters(in: .whitespacesAndNewlines), for: Keychain.claudeAccount)
-                            apiKey = ""
-                            hasKey = true
-                        }
-                        .disabled(apiKey.trimmingCharacters(in: .whitespaces).isEmpty)
+                    NavigationLink {
+                        AppSettingsView()
+                    } label: {
+                        LabeledContent("Claude key", value: hasKey ? "Saved" : "Not set")
                     }
-                    Picker("Model", selection: $model) {
-                        ForEach(NutritionSettings.models, id: \.id) { Text($0.label).tag($0.id) }
-                    }
-                } header: {
-                    Text("Claude")
                 } footer: {
-                    Text("Create a key at console.anthropic.com → API Keys. It's stored in this phone's Keychain and only sent to Anthropic. Each estimate costs about a cent or less.")
+                    Text("Meal photo estimates use Claude. The key and model are in Profile → Settings, shared by everything that uses Claude.")
                 }
 
                 Section {

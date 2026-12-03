@@ -53,41 +53,21 @@ struct SettingsView: View {
                     Text("Tap a name to switch who you're logging for. Each person keeps their own weights and calendar.")
                 }
 
-                if let p = person {
-                    FriendsSection(person: p).id(p.id)
-                }
-
                 Section {
-                    WeekdayPicker(raw: $trainingDaysRaw)
-                } header: {
-                    Text("Training days")
-                } footer: {
-                    Text("A training day with no workout logged shows as missed on the calendar.")
-                }
-
-                Section {
-                    NavigationLink {
-                        ProgramEditorView()
-                    } label: {
-                        Label("Edit program", systemImage: "list.bullet.rectangle")
+                    NavigationLink { AppSettingsView() } label: {
+                        ProfileMenuRow(title: "Settings", subtitle: "Claude key, Apple Health, reminders, look, backups",
+                                       systemImage: "gearshape.fill", tint: .gray)
                     }
-                } footer: {
-                    Text("Change days, exercises, sets, reps and rest times.")
-                }
-
-                ReminderSection()
-
-                CalendarSyncSection()
-
-                ThemeSection()
-
-                BackupSection()
-
-                Section {
-                } footer: {
-                    Text("Gym Log \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "") (\(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? ""))")
-                        .frame(maxWidth: .infinity)
-                        .multilineTextAlignment(.center)
+                    NavigationLink { TrainingSettingsView() } label: {
+                        ProfileMenuRow(title: "Training", subtitle: "Training days and your program",
+                                       systemImage: "dumbbell.fill", tint: .orange)
+                    }
+                    if let p = person {
+                        NavigationLink { FriendsPage(person: p) } label: {
+                            ProfileMenuRow(title: "Friends", subtitle: "Share progress and cheer each other on",
+                                           systemImage: "person.2.fill", tint: .blue)
+                        }
+                    }
                 }
             }
             .labelStyle(BadgeLabelStyle())
