@@ -284,7 +284,8 @@ private struct NextWorkoutCard: View {
         let live = data.live
         let day = live.map { Program.day($0.dayID) } ?? data.nextDay
         let minutes = day.exercises.reduce(0) { $0 + $1.sets * ($1.rest + 45) } / 60
-        let colors = PlanLibrary.plan(PlanLibrary.currentID)?.colors ?? [Color(hex: 0x4F6BFF), Color(hex: 0x7B4DEB)]
+        // The day's own color, the same as its button on the Workout tab (Day 2 is blue, and so on).
+        let tint = day.color
         VStack(alignment: .leading, spacing: 12) {
             HStack {
                 Text(live == nil ? "UP NEXT" : "IN PROGRESS")
@@ -307,16 +308,23 @@ private struct NextWorkoutCard: View {
                 .font(.headline)
                 .frame(maxWidth: .infinity)
                 .frame(height: 48)
-                .foregroundStyle(colors[0])
+                .foregroundStyle(tint)
                 .background(.white, in: Capsule())
             }
             .buttonStyle(PressableStyle())
         }
         .foregroundStyle(.white)
         .padding(18)
-        .background(LinearGradient(colors: colors, startPoint: .topLeading, endPoint: .bottomTrailing),
-                    in: RoundedRectangle(cornerRadius: Design.cardCorner, style: .continuous))
-        .shadow(color: colors[0].opacity(0.35), radius: 16, y: 8)
+        .background {
+            let shape = RoundedRectangle(cornerRadius: Design.cardCorner, style: .continuous)
+            ZStack {
+                shape.fill(tint)
+                // A slightly deeper shade toward the bottom corner, so it isn't flat.
+                shape.fill(LinearGradient(colors: [.white.opacity(0.08), .black.opacity(0.28)],
+                                          startPoint: .topLeading, endPoint: .bottomTrailing))
+            }
+        }
+        .shadow(color: tint.opacity(0.35), radius: 16, y: 8)
     }
 }
 
