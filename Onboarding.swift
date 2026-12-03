@@ -28,7 +28,7 @@ enum Onboarding {
     /// What setup asked for, saved into the app: the person's name, goal and height, today's weight and the plan.
     @MainActor
     static func save(name: String, weightLb: Double?, goalLb: Double?, heightIn: Double?, planID: String?,
-                     context: ModelContext) {
+                     birthYear: Int? = nil, sex: TargetMath.Sex? = nil, context: ModelContext) {
         let people = (try? context.fetch(FetchDescriptor<Person>(sortBy: [SortDescriptor(\.createdAt)]))) ?? []
         let activeID = UserDefaults.standard.string(forKey: "activePersonID") ?? ""
         let person: Person
@@ -42,6 +42,9 @@ enum Onboarding {
         person.name = trimmed.isEmpty ? (person.name.isEmpty ? "Me" : person.name) : trimmed
         if let goalLb, goalLb > 0 { person.goalWeight = goalLb }
         if let heightIn, heightIn > 0 { person.height = heightIn }
+        if let birthYear { person.birthYear = birthYear }
+        if let sex { person.sex = sex == .unspecified ? nil : sex.rawValue }
+        // Calories and protein stay unset, so they're worked out from these facts and follow your weight.
         if let weightLb, weightLb > 0 {
             let bodies = (try? context.fetch(FetchDescriptor<BodyWeight>())) ?? []
             BodyWeightLog.save(weightLb, person: person, entries: bodies, context: context)
@@ -69,10 +72,10 @@ enum Height {
 
 struct OnboardingView: View {
     enum Step: Int, CaseIterable {
-        case welcome, name, body, height, plan, tour, done, restore
+        case welcome, name, body, height, about, plan, targets, tour, done, restore
 
         /// The steps counted in the progress bar.
-        static let counted: [Step] = [.name, .body, .height, .plan, .tour]
+        static let counted: [Step] = [.name, .body, .height, .about, .plan, .targets, .tour]
     }
 
     var start: Step = .welcome
@@ -91,6 +94,12 @@ struct OnboardingView: View {
     @State private var goal: Double = 165
     @State private var heightIn: Double = 69
     @State private var planID = PlanLibrary.split5.id
+    @State private var age = 30
+    @State private var sex: TargetMath.Sex = .unspecified
+    @State private var days = 4
+    @State private var experience: TargetMath.Experience = .some
+    /// Once you pick a plan yourself, changing days or experience doesn't replace it.
+    @State private var pickedPlan = false
     @State private var tourPage = 0
     @State private var started = false
     @FocusState private var nameFocused: Bool
@@ -145,8 +154,10 @@ struct OnboardingView: View {
         case .welcome: go(.name)
         case .name: go(.body)
         case .body: go(.height)
-        case .height: go(.plan)
-        case .plan: go(.tour)
+        case .height: go(.about)
+        case .about: go(.plan)
+        case .plan: go(.targets)
+        case .targets: go(.tour)
         case .tour:
             if tourPage < TourCard.all.count - 1 {
                 withAnimation(Design.spring) { tourPage += 1 }
@@ -163,18 +174,40 @@ struct OnboardingView: View {
         case .name, .restore: go(.welcome)
         case .body: go(.name)
         case .height: go(.body)
-        case .plan: go(.height)
+        case .about: go(.height)
+        case .plan: go(.about)
+        case .targets: go(.plan)
         case .tour:
-            if tourPage > 0 { withAnimation(Design.spring) { tourPage -= 1 } } else { go(.plan) }
+            if tourPage > 0 { withAnimation(Design.spring) { tourPage -= 1 } } else { go(.targets) }
         case .done: go(.tour)
         case .welcome: break
         }
     }
 
     private func finish() {
-        let goalLb: Double? = goalKind == .maintain ? weight : goal
-        Onboarding.save(name: name, weightLb: weight, goalLb: goalLb, heightIn: heightIn, planID: planID, context: context)
+        Onboarding.save(name: name, weightLb: weight, goalLb: goalLb, heightIn: heightIn, planID: planID,
+                        birthYear: TargetMath.currentYear - age, sex: sex, context: context)
+        // Metric weights usually mean metric water too.
+        UserDefaults.standard.set(useKg, forKey: WaterSettings.unitKey)
         onFinish()
+    }
+
+    private var goalLb: Double? { goalKind == .maintain ? weight : goal }
+
+    private var recommendation: (plan: TrainingPlan, why: String) {
+        TargetMath.recommendedPlan(days: days, experience: experience,
+                                   direction: TargetMath.direction(weightLb: weight, goalLb: goalLb))
+    }
+
+    private var trainingDaysPerWeek: Int { PlanLibrary.plan(planID)?.perWeek ?? days }
+
+    private var calories: Double {
+        TargetMath.calories(weightLb: weight, heightIn: heightIn, age: age, sex: sex,
+                            trainingDays: trainingDaysPerWeek, goalLb: goalLb)
+    }
+
+    private func waterText(_ oz: Double) -> String {
+        useKg ? String(format: "%.1f L", oz * 29.5735 / 1000) : "\(Int(oz)) oz"
     }
 
     // MARK: Top bar
@@ -229,7 +262,9 @@ struct OnboardingView: View {
         case .name: namePage
         case .body: bodyPage
         case .height: heightPage
+        case .about: aboutPage
         case .plan: planPage
+        case .targets: targetsPage
         case .tour: tourPageView
         case .done: donePage
         case .restore: RestorePage(tint: accent, onNew: { go(.name) }, onDone: {
@@ -448,17 +483,101 @@ struct OnboardingView: View {
         }
     }
 
-    // Plan
+    // Age and sex (for calories)
 
-    private var planPage: some View {
+    private var aboutPage: some View {
         VStack(spacing: 0) {
+            header("person.text.rectangle.fill", "A bit about you", "Your age and body type change how many calories you burn.")
+            VStack(spacing: 16) {
+                VStack(spacing: 4) {
+                    Text("AGE").font(.caption.weight(.heavy)).foregroundStyle(.secondary)
+                    Picker("Age", selection: $age) {
+                        ForEach(13...90, id: \.self) { Text("\($0) years").tag($0) }
+                    }
+                    .pickerStyle(.wheel)
+                    .frame(height: 140)
+                }
+                .padding(.top, 14)
+                .frame(maxWidth: .infinity)
+                .background(Design.raised, in: RoundedRectangle(cornerRadius: Design.cardCorner, style: .continuous))
+
+                VStack(spacing: 12) {
+                    Text("SEX").font(.caption.weight(.heavy)).foregroundStyle(.secondary)
+                    Picker("Sex", selection: $sex) {
+                        ForEach(TargetMath.Sex.allCases) { Text($0.label).tag($0) }
+                    }
+                    .pickerStyle(.segmented)
+                    Text("Only used to estimate calories. \"Rather not say\" uses an average.")
+                        .font(.caption).foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                }
+                .padding(16)
+                .frame(maxWidth: .infinity)
+                .background(Design.raised, in: RoundedRectangle(cornerRadius: Design.cardCorner, style: .continuous))
+            }
+            .padding(.horizontal, 24)
+            .padding(.top, 24)
+            .staggeredAppear(3)
+            Spacer()
+            continueButton()
+        }
+    }
+
+    // Daily targets, worked out on the phone
+
+    private var targetsPage: some View {
+        let protein = TargetMath.protein(weightLb: weight, goalLb: goalLb)
+        let water = TargetMath.water(weightLb: weight)
+        let bmi = TargetMath.bmi(weightLb: weight, heightIn: heightIn)
+        let dir = TargetMath.direction(weightLb: weight, goalLb: goalLb)
+        let burn = TargetMath.restingCalories(weightLb: weight, heightIn: heightIn, age: age, sex: sex)
+            * TargetMath.activityFactor(trainingDays: trainingDaysPerWeek)
+        let change: String = switch dir {
+        case .lose: bmi < 18.5 ? "Kept at maintenance: your weight is already in the lower range."
+            : "About \(Int((burn - calories).rounded())) under what you burn, to lose about \(Units.isKg ? "0.5 kg" : "1 lb") a week."
+        case .gain: "About \(Int((calories - burn).rounded())) over what you burn, for lean gains."
+        case .maintain: "About what you burn, to keep your weight steady."
+        }
+        return VStack(spacing: 0) {
             ScrollView {
                 VStack(spacing: 0) {
-                    header("calendar.badge.checkmark", "Pick a program", "You can switch any time in Profile → Training. Your history carries over.")
+                    header("target", "Your daily targets", "Worked out from your answers, right on your phone.")
                     VStack(spacing: 10) {
-                        ForEach(Array(PlanLibrary.all.enumerated()), id: \.element.id) { i, plan in
-                            planRow(plan).staggeredAppear(3 + i)
+                        TargetTile(symbol: "flame.fill", title: "Calories", value: calories, unit: "kcal", tint: .orange,
+                                   detail: change, index: 0)
+                        HStack(spacing: 10) {
+                            TargetTile(symbol: "bolt.heart.fill", title: "Protein", value: protein, unit: "g", tint: .pink,
+                                       detail: dir == .lose ? "Keeps your muscle" : "Builds muscle", index: 1)
+                            TargetTile(symbol: "drop.fill", title: "Water", value: useKg ? water.rest * 29.5735 / 1000 : water.rest,
+                                       unit: useKg ? "L" : "oz", tint: .cyan, decimals: useKg ? 1 : 0,
+                                       detail: "\(waterText(water.training)) on training days", index: 2)
                         }
+                        HStack(spacing: 12) {
+                            IconBadge(systemName: "figure.stand", tint: .purple, size: 36)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("BMI \(String(format: "%.1f", bmi))").font(.headline.monospacedDigit())
+                                Text("\(TargetMath.bmiLabel(bmi)). BMI doesn't count muscle, so lifters often read high.")
+                                    .font(.caption).foregroundStyle(.secondary)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                            Spacer(minLength: 0)
+                        }
+                        .padding(14)
+                        .background(Design.raised, in: RoundedRectangle(cornerRadius: Design.cardCorner, style: .continuous))
+                        .staggeredAppear(3)
+                        HStack(alignment: .top, spacing: 12) {
+                            IconBadge(systemName: "lightbulb.fill", tint: .yellow, size: 36)
+                            Text(TargetMath.tip(dir)).font(.subheadline)
+                                .fixedSize(horizontal: false, vertical: true)
+                            Spacer(minLength: 0)
+                        }
+                        .padding(14)
+                        .background(Design.raised, in: RoundedRectangle(cornerRadius: Design.cardCorner, style: .continuous))
+                        .staggeredAppear(4)
+                        Text("They update as your weight changes. Set your own any time in Food → settings.")
+                            .font(.caption).foregroundStyle(.secondary)
+                            .multilineTextAlignment(.center)
+                            .padding(.top, 4)
                     }
                     .padding(.horizontal, 20)
                     .padding(.top, 22)
@@ -470,9 +589,108 @@ struct OnboardingView: View {
         }
     }
 
+    // Plan
+
+    private var planPage: some View {
+        VStack(spacing: 0) {
+            ScrollView {
+                VStack(spacing: 0) {
+                    header("calendar.badge.checkmark", "Pick a program", "We'll recommend one from your goal and schedule. Switch any time in Profile → Training.")
+                    planQuestions
+                        .padding(.horizontal, 20)
+                        .padding(.top, 22)
+                        .staggeredAppear(3)
+                    recommendationCard
+                        .padding(.horizontal, 20)
+                        .padding(.top, 12)
+                        .staggeredAppear(4)
+                    VStack(spacing: 10) {
+                        ForEach(Array(PlanLibrary.all.enumerated()), id: \.element.id) { i, plan in
+                            planRow(plan).staggeredAppear(5 + i)
+                        }
+                    }
+                    .padding(.horizontal, 20)
+                    .padding(.top, 12)
+                }
+                .padding(.bottom, 16)
+            }
+            .scrollIndicators(.hidden)
+            continueButton()
+        }
+        .onAppear { if !pickedPlan { planID = recommendation.plan.id } }
+        .onChange(of: days) { _, _ in followRecommendation() }
+        .onChange(of: experience) { _, _ in followRecommendation() }
+    }
+
+    private func followRecommendation() {
+        guard !pickedPlan else { return }
+        withAnimation(Design.spring) { planID = recommendation.plan.id }
+    }
+
+    private var planQuestions: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("DAYS A WEEK YOU CAN TRAIN").font(.caption.weight(.heavy)).foregroundStyle(.secondary)
+            HStack(spacing: 8) {
+                ForEach(2...6, id: \.self) { n in
+                    Button {
+                        withAnimation(Design.spring) { days = n }
+                    } label: {
+                        Text("\(n)")
+                            .font(.headline.monospacedDigit())
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                            .background(days == n ? accent : Design.tileFill, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                            .foregroundStyle(days == n ? Color.white : Color.primary)
+                    }
+                    .buttonStyle(PressableStyle(scale: 0.94))
+                    .accessibilityLabel("\(n) days a week")
+                    .accessibilityAddTraits(days == n ? .isSelected : [])
+                }
+            }
+            Text("LIFTING EXPERIENCE").font(.caption.weight(.heavy)).foregroundStyle(.secondary)
+            Picker("Experience", selection: $experience) {
+                ForEach(TargetMath.Experience.allCases) { Text($0.label).tag($0) }
+            }
+            .pickerStyle(.segmented)
+        }
+        .padding(16)
+        .background(Design.raised, in: RoundedRectangle(cornerRadius: Design.cardCorner, style: .continuous))
+        .sensoryFeedback(.selection, trigger: days)
+    }
+
+    private var recommendationCard: some View {
+        let rec = recommendation
+        return HStack(alignment: .top, spacing: 12) {
+            Image(systemName: "sparkles")
+                .font(.headline)
+                .foregroundStyle(.white)
+                .frame(width: 34, height: 34)
+                .background(LinearGradient(colors: rec.plan.colors, startPoint: .topLeading, endPoint: .bottomTrailing),
+                            in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            VStack(alignment: .leading, spacing: 3) {
+                Text("Recommended: \(rec.plan.name)").font(.subheadline.weight(.bold))
+                Text(rec.why).font(.caption).foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                if pickedPlan && planID != rec.plan.id {
+                    Button("Use the recommended plan") {
+                        pickedPlan = false
+                        withAnimation(Design.spring) { planID = rec.plan.id }
+                    }
+                    .font(.caption.weight(.bold))
+                    .padding(.top, 2)
+                }
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(14)
+        .background(rec.plan.colors[0].opacity(0.12), in: RoundedRectangle(cornerRadius: Design.cardCorner, style: .continuous))
+        .animation(Design.spring, value: rec.plan.id)
+    }
+
     private func planRow(_ plan: TrainingPlan) -> some View {
         let selected = plan.id == planID
+        let recommended = plan.id == recommendation.plan.id
         return Button {
+            pickedPlan = true
             withAnimation(Design.spring) { planID = plan.id }
         } label: {
             HStack(spacing: 14) {
@@ -483,7 +701,15 @@ struct OnboardingView: View {
                     .background(LinearGradient(colors: plan.colors, startPoint: .topLeading, endPoint: .bottomTrailing),
                                 in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(plan.name).font(.headline).foregroundStyle(.primary)
+                    HStack(spacing: 6) {
+                        Text(plan.name).font(.headline).foregroundStyle(.primary)
+                        if recommended {
+                            Text("For you").font(.caption2.weight(.heavy))
+                                .padding(.horizontal, 7).padding(.vertical, 3)
+                                .background(plan.colors[0].opacity(0.16), in: Capsule())
+                                .foregroundStyle(plan.colors[0])
+                        }
+                    }
                     Text("\(plan.perWeek) days · \(plan.weekdayText)").font(.caption.weight(.medium)).foregroundStyle(.secondary)
                     if selected {
                         Text(plan.blurb)
@@ -547,11 +773,11 @@ struct OnboardingView: View {
         return VStack(spacing: 0) {
             Spacer()
             DoneCheck(tint: accent)
-                .frame(width: 130, height: 130)
+                .frame(width: 110, height: 110)
             Text(first.isEmpty ? "You're all set" : "You're all set, \(first)")
                 .font(.system(.largeTitle, design: .rounded).weight(.bold))
                 .multilineTextAlignment(.center)
-                .padding(.top, 26)
+                .padding(.top, 20)
                 .padding(.horizontal, 24)
                 .staggeredAppear(1)
             Text("Your first workout is waiting on the Workout tab.")
@@ -566,9 +792,10 @@ struct OnboardingView: View {
                 summaryRow("flag.checkered", "Goal",
                            goalKind == .maintain ? "Maintain" : "\(goalKind.rawValue) to \(formatWeight(goal)) \(Units.unit)", .green)
                 summaryRow("ruler.fill", "Height", Height.format(heightIn), .purple)
+                summaryRow("flame.fill", "Daily food", "\(Int(calories)) kcal · \(Int(TargetMath.protein(weightLb: weight, goalLb: goalLb))) g protein", .orange)
             }
             .padding(.horizontal, 24)
-            .padding(.top, 26)
+            .padding(.top, 20)
             .staggeredAppear(3)
             Spacer()
             continueButton("Start training")
@@ -588,6 +815,48 @@ struct OnboardingView: View {
 }
 
 // MARK: - Pieces
+
+/// A target with its number counting up when the page appears.
+private struct TargetTile: View {
+    let symbol: String
+    let title: String
+    let value: Double
+    let unit: String
+    let tint: Color
+    var decimals = 0
+    let detail: String
+    let index: Int
+    @State private var shown: Double = 0
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                IconBadge(systemName: symbol, tint: tint, size: 30)
+                Text(title).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+                Spacer(minLength: 0)
+            }
+            HStack(alignment: .firstTextBaseline, spacing: 4) {
+                Text(decimals == 0 ? "\(Int(shown.rounded()))" : String(format: "%.1f", shown))
+                    .font(.system(size: 30, weight: .bold, design: .rounded).monospacedDigit())
+                    .contentTransition(.numericText(value: shown))
+                Text(unit).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+            }
+            Text(detail).font(.caption).foregroundStyle(.secondary)
+                .lineLimit(3).minimumScaleFactor(0.85)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(14)
+        .background(Design.raised, in: RoundedRectangle(cornerRadius: Design.cardCorner, style: .continuous))
+        .staggeredAppear(index)
+        .onAppear {
+            withAnimation(.spring(response: 0.9, dampingFraction: 0.9).delay(0.15 + Double(index) * 0.1)) { shown = value }
+        }
+        .onChange(of: value) { _, v in withAnimation(.snappy) { shown = v } }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(title): \(decimals == 0 ? String(Int(value.rounded())) : String(format: "%.1f", value)) \(unit). \(detail)")
+    }
+}
 
 /// A soft glow of the accent color behind every page, drifting slowly.
 private struct OnboardingBackdrop: View {

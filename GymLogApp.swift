@@ -282,7 +282,7 @@ struct ContentView: View {
             .map { cal.startOfDay(for: $0.startedAt) }).count
         let mineWater = water.filter { $0.personID == p.id }
         let mineFood = foods.filter { $0.personID == p.id }
-        let protein = p.proteinTarget ?? FoodTargets.suggestedProtein(goal: p.goalWeight, bodyWeight: bw)
+        let protein = p.proteinTarget ?? FoodTargets.suggestedProtein(person: p, goal: p.goalWeight, bodyWeight: bw)
         var waterDays = 0, proteinDays = 0
         for i in 0..<7 {
             guard let d = cal.date(byAdding: .day, value: i, to: week.start), d <= .now else { continue }

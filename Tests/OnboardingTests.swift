@@ -48,13 +48,17 @@ final class OnboardingTests: XCTestCase {
         ctx.insert(me)
         UserDefaults.standard.set(me.id.uuidString, forKey: "activePersonID")
 
-        Onboarding.save(name: "  Sam ", weightLb: 182, goalLb: 175, heightIn: 70, planID: PlanLibrary.fullBody3.id, context: ctx)
+        Onboarding.save(name: "  Sam ", weightLb: 182, goalLb: 175, heightIn: 70, planID: PlanLibrary.fullBody3.id,
+                        birthYear: 1995, sex: .female, context: ctx)
 
         let people = try ctx.fetch(FetchDescriptor<Person>())
         XCTAssertEqual(people.count, 1, "Setup fills in the person the app made, not a second one")
         XCTAssertEqual(people[0].name, "Sam")
         XCTAssertEqual(people[0].goalWeight, 175)
         XCTAssertEqual(people[0].height, 70)
+        XCTAssertEqual(people[0].birthYear, 1995)
+        XCTAssertEqual(people[0].sex, "female")
+        XCTAssertNil(people[0].calorieTarget, "Calories stay calculated, so they follow your weight")
         let bodies = try ctx.fetch(FetchDescriptor<BodyWeight>())
         XCTAssertEqual(bodies.map(\.weight), [182])
         XCTAssertEqual(PlanLibrary.currentID, PlanLibrary.fullBody3.id)
@@ -70,6 +74,56 @@ final class OnboardingTests: XCTestCase {
         Onboarding.save(name: "   ", weightLb: nil, goalLb: nil, heightIn: nil, planID: nil, context: ctx)
         let people = try ctx.fetch(FetchDescriptor<Person>())
         XCTAssertEqual(people.map(\.name), ["Me"], "With no one yet, setup makes a person called Me")
+    }
+
+    func testCaloriesProteinAndWater() {
+        let m = TargetMath.restingCalories(weightLb: 180, heightIn: 70, age: 30, sex: .male)
+        XCTAssertEqual(m, 1782.7, accuracy: 1, "Mifflin-St Jeor for a 180 lb, 5'10\" 30-year-old man")
+        let f = TargetMath.restingCalories(weightLb: 140, heightIn: 65, age: 30, sex: .female)
+        XCTAssertEqual(f, 1355.9, accuracy: 1)
+        func kcal(_ goal: Double?) -> Double {
+            TargetMath.calories(weightLb: 180, heightIn: 70, age: 30, sex: .male, trainingDays: 4, goalLb: goal)
+        }
+        XCTAssertEqual(kcal(180), 2650, "Maintain: what you burn")
+        XCTAssertEqual(kcal(170), 2150, "Lose: about 20% under")
+        XCTAssertEqual(kcal(195), 2950, "Gain: about 300 over")
+        XCTAssertEqual(kcal(nil), 2650)
+        let light = TargetMath.calories(weightLb: 110, heightIn: 70, age: 25, sex: .male, trainingDays: 3, goalLb: 100)
+        let lightBurn = TargetMath.restingCalories(weightLb: 110, heightIn: 70, age: 25, sex: .male) * TargetMath.activityFactor(trainingDays: 3)
+        XCTAssertEqual(light, (lightBurn / 50).rounded() * 50, "No deficit when already under BMI 18.5")
+        XCTAssertGreaterThanOrEqual(TargetMath.calories(weightLb: 100, heightIn: 60, age: 80, sex: .female, trainingDays: 2, goalLb: 90), 1200)
+
+        XCTAssertEqual(TargetMath.protein(weightLb: 200, goalLb: 180), 180)
+        XCTAssertEqual(TargetMath.protein(weightLb: 150, goalLb: 165), 135)
+        XCTAssertEqual(TargetMath.protein(weightLb: 150, goalLb: 150), 120)
+        XCTAssertEqual(TargetMath.water(weightLb: 180).rest, 90)
+        XCTAssertEqual(TargetMath.water(weightLb: 180).training, 106)
+        XCTAssertEqual(TargetMath.bmi(weightLb: 180, heightIn: 70), 25.8, accuracy: 0.1)
+    }
+
+    func testRecommendedPlans() {
+        func plan(_ d: Int, _ e: TargetMath.Experience) -> String {
+            TargetMath.recommendedPlan(days: d, experience: e, direction: .gain).plan.id
+        }
+        XCTAssertEqual(plan(2, .new), PlanLibrary.minimal2.id)
+        XCTAssertEqual(plan(3, .some), PlanLibrary.fullBody3.id)
+        XCTAssertEqual(plan(4, .experienced), PlanLibrary.upperLower4.id)
+        XCTAssertEqual(plan(5, .new), PlanLibrary.upperLower4.id, "New lifters start with four days")
+        XCTAssertEqual(plan(5, .some), PlanLibrary.split5.id)
+        XCTAssertEqual(plan(6, .some), PlanLibrary.split5.id)
+        XCTAssertEqual(plan(6, .experienced), PlanLibrary.ppl6.id)
+    }
+
+    func testFoodTargetsUseSetupAnswers() {
+        UserDefaults.standard.set("2,3,5,6", forKey: "trainingDays")
+        let p = Person(name: "Sam", goalWeight: 170)
+        let before = FoodTargets.suggestedCalories(person: p, bodyWeight: 180, goal: 170)
+        XCTAssertEqual(before, FoodTargets.suggestedCalories(bodyWeight: 180, goal: 170), "No setup answers: the old estimate")
+        p.height = 70
+        p.birthYear = TargetMath.currentYear - 30
+        p.sex = "male"
+        XCTAssertEqual(FoodTargets.suggestedCalories(person: p, bodyWeight: 180, goal: 170), 2150)
+        XCTAssertEqual(FoodTargets.suggestedProtein(person: p, goal: 170, bodyWeight: 180), 170)
     }
 
     func testHeightText() {

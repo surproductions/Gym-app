@@ -259,8 +259,8 @@ struct CheckInSection: View {
 
         // Food and water
         let foodDays = Dictionary(grouping: foods.filter { $0.date >= start }) { cal.startOfDay(for: $0.date) }
-        let kcalTarget = person.calorieTarget ?? FoodTargets.suggestedCalories(bodyWeight: bw.last?.weight, goal: person.goalWeight)
-        let proteinTarget = person.proteinTarget ?? FoodTargets.suggestedProtein(goal: person.goalWeight, bodyWeight: bw.last?.weight)
+        let kcalTarget = person.calorieTarget ?? FoodTargets.suggestedCalories(person: person, bodyWeight: bw.last?.weight, goal: person.goalWeight)
+        let proteinTarget = person.proteinTarget ?? FoodTargets.suggestedProtein(person: person, goal: person.goalWeight, bodyWeight: bw.last?.weight)
         lines.append("\nFOOD: logged on \(foodDays.count)/7 days. Targets \(Int(kcalTarget)) kcal, \(Int(proteinTarget)) g protein.")
         for (day, items) in foodDays.sorted(by: { $0.key < $1.key }) {
             lines.append("- \(df.string(from: day)): \(Int(items.reduce(0) { $0 + $1.calories })) kcal, \(Int(items.reduce(0) { $0 + $1.protein })) g protein")

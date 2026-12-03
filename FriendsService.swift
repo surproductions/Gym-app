@@ -105,8 +105,8 @@ struct FriendSnapshot: Codable {
         let waterList = waterDays.map { DayWater(date: $0, oz: $1.reduce(0) { $0 + $1.ounces }) }.sorted { $0.date < $1.date }
 
         let lastBW = body.last?.value
-        let kcal = person.calorieTarget ?? FoodTargets.suggestedCalories(bodyWeight: lastBW, goal: person.goalWeight)
-        let protein = person.proteinTarget ?? FoodTargets.suggestedProtein(goal: person.goalWeight, bodyWeight: lastBW)
+        let kcal = person.calorieTarget ?? FoodTargets.suggestedCalories(person: person, bodyWeight: lastBW, goal: person.goalWeight)
+        let protein = person.proteinTarget ?? FoodTargets.suggestedProtein(person: person, goal: person.goalWeight, bodyWeight: lastBW)
 
         let liveSession = sessions.first { $0.personID == person.id && !$0.isFinished && now.timeIntervalSince($0.startedAt) < 4 * 3600 }
         let live = liveSession.map {

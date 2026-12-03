@@ -14,6 +14,10 @@ final class Person {
     var waterGoal: Double? = nil
     /// Height in inches (shown in cm when using kilograms); nil until set.
     var height: Double? = nil
+    /// From first-time setup, for calorie targets; nil until set.
+    var birthYear: Int? = nil
+    /// "male" or "female"; nil means not given.
+    var sex: String? = nil
 
     init(name: String, goalWeight: Double? = nil) {
         self.id = UUID()

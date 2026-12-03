@@ -44,10 +44,10 @@ struct FoodView: View {
     }
 
     var calorieTarget: Double {
-        let base = person?.calorieTarget ?? FoodTargets.suggestedCalories(bodyWeight: latestBodyWeight, goal: person?.goalWeight)
+        let base = person?.calorieTarget ?? FoodTargets.suggestedCalories(person: person, bodyWeight: latestBodyWeight, goal: person?.goalWeight)
         return base + (healthOn && eatBack ? health.activeKcalToday.rounded() : 0)
     }
-    var proteinTarget: Double { person?.proteinTarget ?? FoodTargets.suggestedProtein(goal: person?.goalWeight, bodyWeight: latestBodyWeight) }
+    var proteinTarget: Double { person?.proteinTarget ?? FoodTargets.suggestedProtein(person: person, goal: person?.goalWeight, bodyWeight: latestBodyWeight) }
 
     var body: some View {
         NavigationStack {
@@ -145,8 +145,8 @@ struct FoodView: View {
             .sheet(isPresented: $showSettings) {
                 if let p = person {
                     FoodSettingsSheet(person: p, suggestedWaterOz: Goals.waterGoal(person: nil, bodyWeight: latestBodyWeight),
-                                      suggestedCalories: FoodTargets.suggestedCalories(bodyWeight: latestBodyWeight, goal: p.goalWeight),
-                                      suggestedProtein: FoodTargets.suggestedProtein(goal: p.goalWeight, bodyWeight: latestBodyWeight))
+                                      suggestedCalories: FoodTargets.suggestedCalories(person: p, bodyWeight: latestBodyWeight, goal: p.goalWeight),
+                                      suggestedProtein: FoodTargets.suggestedProtein(person: p, goal: p.goalWeight, bodyWeight: latestBodyWeight))
                 }
             }
         }
@@ -263,7 +263,9 @@ struct FoodView: View {
 enum FoodTargets {
     /// Rough surplus for slow lean gain: about 17 kcal per lb of body weight (≈ 2,300 at 137 lb), at least 2,500.
     /// Gaining: about 17 kcal per lb (at least 2,500). Losing: about 12 kcal per lb (at least 1,600). Maintaining: 15.
-    static func suggestedCalories(bodyWeight: Double?, goal: Double?) -> Double {
+    /// When setup gave height and age, the calculated target (TargetMath) is used instead.
+    static func suggestedCalories(person: Person? = nil, bodyWeight: Double?, goal: Double?) -> Double {
+        if let c = person?.calculatedCalories(bodyWeight: bodyWeight) { return c }
         let bw = bodyWeight ?? 140
         let perLb: Double
         if let goal, goal < bw - 1 { perLb = 12 } else if let goal, goal > bw + 1 { perLb = 17 } else { perLb = 15 }
@@ -271,7 +273,8 @@ enum FoodTargets {
         return perLb == 17 ? max(2500, raw) : max(1600, raw)
     }
 
-    static func suggestedProtein(goal: Double?, bodyWeight: Double?) -> Double {
+    static func suggestedProtein(person: Person? = nil, goal: Double?, bodyWeight: Double?) -> Double {
+        if let person, person.height != nil, let bw = bodyWeight { return TargetMath.protein(weightLb: bw, goalLb: goal) }
         ((goal ?? bodyWeight ?? 150) * 0.8 / 5).rounded() * 5
     }
 }
@@ -629,7 +632,7 @@ struct FoodSettingsSheet: View {
                 } header: {
                     Text("\(person.name)'s daily targets")
                 } footer: {
-                    Text("Leave blank to use the suggested target for your goal (\(Int(suggestedCalories)) kcal and \(Int(suggestedProtein)) g protein, based on your body weight and goal). If the scale isn’t moving the right way after 2 weeks, adjust by about 250 kcal.")
+                    Text("Leave blank to use the suggested target for your goal (\(Int(suggestedCalories)) kcal and \(Int(suggestedProtein)) g protein, based on your body weight, goal, and the height, age and training days from setup). If the scale isn’t moving the right way after 2 weeks, adjust by about 250 kcal.")
                 }
             }
             .scrollDismissesKeyboard(.immediately)

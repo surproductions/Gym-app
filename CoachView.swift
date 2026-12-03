@@ -19,8 +19,8 @@ enum CoachContext {
         if let t = weightTrend(bw.map { (date: $0.date, weight: $0.weight) }) {
             lines.append(String(format: "Weight trend: %+.2f lb per week.", t.slope * 7))
         }
-        let kcal = person.calorieTarget ?? FoodTargets.suggestedCalories(bodyWeight: bw.last?.weight, goal: person.goalWeight)
-        let protein = person.proteinTarget ?? FoodTargets.suggestedProtein(goal: person.goalWeight, bodyWeight: bw.last?.weight)
+        let kcal = person.calorieTarget ?? FoodTargets.suggestedCalories(person: person, bodyWeight: bw.last?.weight, goal: person.goalWeight)
+        let protein = person.proteinTarget ?? FoodTargets.suggestedProtein(person: person, goal: person.goalWeight, bodyWeight: bw.last?.weight)
         lines.append("Daily targets: \(Int(kcal)) kcal, \(Int(protein)) g protein.")
         lines.append("Training weekdays (1=Sun): \(Goals.trainingDays.sorted()). Travel mode: \(TrainingSettings.travelMode ? "on" : "off").")
 

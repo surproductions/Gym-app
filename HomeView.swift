@@ -118,10 +118,10 @@ struct HomeData {
     var bodyWeight: Double? { bodyWeights.last?.weight }
 
     var calorieTarget: Double {
-        person.calorieTarget ?? FoodTargets.suggestedCalories(bodyWeight: bodyWeight, goal: person.goalWeight)
+        person.calorieTarget ?? FoodTargets.suggestedCalories(person: person, bodyWeight: bodyWeight, goal: person.goalWeight)
     }
     var proteinTarget: Double {
-        person.proteinTarget ?? FoodTargets.suggestedProtein(goal: person.goalWeight, bodyWeight: bodyWeight)
+        person.proteinTarget ?? FoodTargets.suggestedProtein(person: person, goal: person.goalWeight, bodyWeight: bodyWeight)
     }
 
     var todayFoods: [FoodEntry] { foods.filter { cal.isDateInToday($0.date) } }
