@@ -211,7 +211,9 @@ private struct HomeContent: View {
             HomeGreeting(name: person.name).staggeredAppear(0)
             TodayGoalsCard(data: data) { tab = .food }.staggeredAppear(1)
             NextWorkoutCard(data: data) { tab = .workout }.staggeredAppear(2)
-            WeekStrip(data: data) { tab = .calendar }.staggeredAppear(3)
+            // Friends right under Up next, so their progress and activity are the first thing after your own plan.
+            FriendsHomeCard(person: person).id(person.id).staggeredAppear(3)
+            WeekStrip(data: data) { tab = .calendar }.staggeredAppear(4)
             HomeBento(data: data)
             HStack(spacing: 12) {
                 GradientTile(title: "Volume", value: "\(compactNumber(Units.show(data.volumeThisWeek))) \(Units.unit)", subtitle: "Lifted this week",
@@ -223,7 +225,6 @@ private struct HomeContent: View {
             }
             .staggeredAppear(8)
             PlanCard(data: data, planSheet: $planSheet)
-            FriendsHomeCard(person: person).id(person.id).staggeredAppear(10)
             ProgressPreview(data: data) { tab = .progress }
         }
         .padding()
