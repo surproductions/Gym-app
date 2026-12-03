@@ -160,6 +160,43 @@ final class OnboardingTests: XCTestCase {
         XCTAssertNoThrow(try Backup.read(data))
     }
 
+    func testAutoBackupToAFileNeverReplacesAFullerOne() throws {
+        let d = UserDefaults.standard
+        let keys = ["backupFolderBookmark", "backupFileBookmark", "lastAutoBackup", "lastAutoBackupError", "backupFolderVerified"]
+        var before: [String: Any] = [:]
+        for k in keys { before[k] = d.object(forKey: k) }
+        defer { for k in keys { if let v = before[k] { d.set(v, forKey: k) } else { d.removeObject(forKey: k) } } }
+
+        // A full backup from "the old phone".
+        let old = try makeStore()
+        _ = Seed.fill(old.mainContext)
+        let file = FileManager.default.temporaryDirectory.appendingPathComponent("AutoBackupTest-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: file) }
+        let fullData = try Backup.data(context: old.mainContext)
+        try fullData.write(to: file)
+
+        // A new phone with one weigh-in picks that file for auto-backup.
+        let new = try makeStore()
+        let p = Person(name: "Me")
+        new.mainContext.insert(p)
+        new.mainContext.insert(BodyWeight(personID: p.id, weight: 170))
+        d.removeObject(forKey: "lastAutoBackup")
+        try AutoBackup.setFile(file)
+        XCTAssertEqual(AutoBackup.folderName?.hasSuffix(file.lastPathComponent), true)
+        AutoBackup.run(context: new.mainContext)
+        XCTAssertEqual(try Data(contentsOf: file), fullData, "A fuller backup must not be replaced")
+        XCTAssertNotNil(AutoBackup.lastError)
+
+        // After restoring it, the phone is at least as full, so backing up goes ahead (written in place).
+        _ = try Backup.restore(try Backup.read(fullData), into: new.mainContext)
+        AutoBackup.run(context: new.mainContext)
+        XCTAssertNil(AutoBackup.lastError)
+        XCTAssertNotNil(AutoBackup.lastBackup)
+        let written = try Backup.read(try Data(contentsOf: file))
+        XCTAssertGreaterThanOrEqual(written.bodyWeights.count, try Backup.read(fullData).bodyWeights.count)
+        AutoBackup.clearFolder()
+    }
+
     func testHeightText() {
         UserDefaults.standard.set(false, forKey: Units.key)
         XCTAssertEqual(Height.format(70), "5′ 10″")

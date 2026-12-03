@@ -130,9 +130,8 @@ enum ExerciseMoves {
     }
 
     static let goodMorning: Move = {
-        let top = P(60, 54, 0, arm: ik(57, 27, -6, 8), leg: feet, gear: .backBar)
-        let s = shoulder(53, 56, 75)
-        let bottom = P(53, 56, 75, arm: ik(s.x - 3, s.y - 1, -6, 8), leg: ik(62, G, 10, 0), gear: .backBar)
+        let top = P(60, 54, 0, arm: onBackBar(60, 54, 0), leg: feet, gear: .backBar)
+        let bottom = P(53, 56, 75, arm: onBackBar(53, 56, 75), leg: ik(62, G, 10, 0), gear: .backBar)
         return Move(frames: [top, bottom], seconds: 3)
     }()
 
@@ -166,9 +165,9 @@ enum ExerciseMoves {
         func arms(_ x: CGFloat, _ y: CGFloat, _ l: Double) -> (LimbSpec, Gear) {
             let s = shoulder(x, y, l)
             switch style {
-            // Hands on the bar at the shoulders, elbows pointing down (a side view can't show the hands behind the
-            // neck: that needs the arm rotated out to the side).
-            case .backBar: return (fk(l - 30, l + 130), .backBar)
+            // Hands on the bar resting on the upper back, elbows pointing down and back, so the bar is held, not
+            // floating behind the body.
+            case .backBar: return (onBackBar(x, y, l), .backBar)
             case .goblet: return (ik(s.x + 7, s.y + 9, -2, 12), .kettle)
             case .bodyweight, .frontArms: return (ik(s.x + 26, s.y + 2, 4, 6), .none)
             }
@@ -177,6 +176,16 @@ enum ExerciseMoves {
         let (a2, _) = arms(hx, hy, lean)
         let legs = ik(64, G, 14, -2)
         return Move(frames: [P(60, 54, 6, arm: a1, leg: legs, gear: g), P(hx, hy, lean, arm: a2, leg: legs, gear: g)], seconds: 2.8)
+    }
+
+    /// The near hand gripping a bar that rests across the upper back (back squats, good mornings): just behind
+    /// and below the top of the shoulder, elbow down and back. Matches where the bar is drawn.
+    static func onBackBar(_ x: CGFloat, _ y: CGFloat, _ lean: Double) -> LimbSpec {
+        let s = shoulder(x, y, lean)
+        let r = lean * .pi / 180
+        // 1 down the torso and 6.5 back from the shoulder joint: close enough to look like a grip on the bar, far
+        // enough that the elbow bends a natural ~150°.
+        return ik(s.x - CGFloat(sin(r)) - 6.5 * CGFloat(cos(r)), s.y + CGFloat(cos(r)) - 6.5 * CGFloat(sin(r)), -6, 8)
     }
 
     static func pistol(box: Bool) -> Move {
@@ -1160,7 +1169,8 @@ enum FigureRenderer {
 
         // Gear held against the body
         switch pose.gear {
-        case .backBar: disc(ctx, add(add(shoulder, up, -3), CGVector(dx: -cos(r), dy: -sin(r)), 5), 8.5, accent)
+        // Across the upper back, just behind the neck at shoulder height: snug against the body.
+        case .backBar: disc(ctx, add(add(shoulder, up, 0.5), CGVector(dx: -cos(r), dy: -sin(r)), 4.5), 8, accent)
         case .hipBar: disc(ctx, CGPoint(x: hip.x + 1, y: hip.y - 6), 8.5, accent)
         default: break
         }

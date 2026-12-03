@@ -568,14 +568,55 @@ enum Backup {
 
 enum AutoBackup {
     private static let bookmarkKey = "backupFolderBookmark"
+    /// Backing up straight into one file (picked or created in Files) instead of a folder. Picking a file works
+    /// everywhere; the Files folder picker's Open button doesn't respond for everyone.
+    private static let fileBookmarkKey = "backupFileBookmark"
     private static let lastKey = "lastAutoBackup"
     private static let errorKey = "lastAutoBackupError"
     /// Set once this phone's data is at least as complete as the backup already in the folder.
     private static let verifiedKey = "backupFolderVerified"
 
+    /// Where auto-backup saves, for showing: "Gym App" for a folder, "Gym App/GymLog-Backup.json" for a file.
     static var folderName: String? {
-        guard let url = resolveFolder() else { return nil }
-        return url.lastPathComponent
+        if let f = resolve(fileBookmarkKey) {
+            return f.deletingLastPathComponent().lastPathComponent + "/" + f.lastPathComponent
+        }
+        return resolveFolder()?.lastPathComponent
+    }
+
+    /// Auto-backup into this file from now on (one picked in Files, or just created there).
+    static func setFile(_ url: URL) throws {
+        let ok = url.startAccessingSecurityScopedResource()
+        defer { if ok { url.stopAccessingSecurityScopedResource() } }
+        let data = try url.bookmarkData(options: [], includingResourceValuesForKeys: nil, relativeTo: nil)
+        UserDefaults.standard.set(data, forKey: fileBookmarkKey)
+        UserDefaults.standard.removeObject(forKey: bookmarkKey)
+        UserDefaults.standard.set(false, forKey: verifiedKey)
+        UserDefaults.standard.removeObject(forKey: errorKey)
+    }
+
+    /// Marks the current target as holding this phone's own data (right after creating it or restoring from it).
+    static func markVerified() {
+        UserDefaults.standard.set(true, forKey: verifiedKey)
+    }
+
+    /// The file auto-backup writes, the URL whose access covers it, and whether it's written in place (a single
+    /// file the app may only change, not replace).
+    private static func target() -> (file: URL, scope: URL, inPlace: Bool)? {
+        if let f = resolve(fileBookmarkKey) { return (f, f, true) }
+        if let folder = resolveFolder() { return (folder.appendingPathComponent(Backup.fileName), folder, false) }
+        return nil
+    }
+
+    private static func resolve(_ key: String) -> URL? {
+        guard let data = UserDefaults.standard.data(forKey: key) else { return nil }
+        var stale = false
+        guard let url = try? URL(resolvingBookmarkData: data, options: [], relativeTo: nil,
+                                 bookmarkDataIsStale: &stale) else { return nil }
+        if stale, let fresh = try? url.bookmarkData(options: [], includingResourceValuesForKeys: nil, relativeTo: nil) {
+            UserDefaults.standard.set(fresh, forKey: key)
+        }
+        return url
     }
 
     static var lastBackup: Date? {
@@ -590,11 +631,13 @@ enum AutoBackup {
         defer { if ok { url.stopAccessingSecurityScopedResource() } }
         let data = try url.bookmarkData(options: [], includingResourceValuesForKeys: nil, relativeTo: nil)
         UserDefaults.standard.set(data, forKey: bookmarkKey)
+        UserDefaults.standard.removeObject(forKey: fileBookmarkKey)
         UserDefaults.standard.set(false, forKey: verifiedKey)
     }
 
     static func clearFolder() {
         UserDefaults.standard.removeObject(forKey: bookmarkKey)
+        UserDefaults.standard.removeObject(forKey: fileBookmarkKey)
         UserDefaults.standard.removeObject(forKey: errorKey)
     }
 
@@ -612,10 +655,10 @@ enum AutoBackup {
     /// The backup file inside the chosen folder, if there is one (for restoring). Downloads it from iCloud first
     /// when the phone only has a placeholder, so this can take a moment: call `loadExisting()` from the screen.
     static func existingBackupData() -> Data? {
-        guard let folder = resolveFolder() else { return nil }
-        let ok = folder.startAccessingSecurityScopedResource()
-        defer { if ok { folder.stopAccessingSecurityScopedResource() } }
-        let file = folder.appendingPathComponent(Backup.fileName)
+        guard let t = target() else { return nil }
+        let file = t.file, scope = t.scope
+        let ok = scope.startAccessingSecurityScopedResource()
+        defer { if ok { scope.stopAccessingSecurityScopedResource() } }
         try? FileManager.default.startDownloadingUbiquitousItem(at: file)
         var result: Data?
         var coordError: NSError?
@@ -701,13 +744,12 @@ enum AutoBackup {
 
     /// Before the first write to a folder: is the backup already there fuller than this phone? Never overwrite it.
     /// Returns a reason to hold off, or nil when it's safe to write.
-    private static func holdOff(folder: URL, snapshot: BackupFile) -> String? {
+    private static func holdOff(file: URL, snapshot: BackupFile) -> String? {
         let d = UserDefaults.standard
         if d.bool(forKey: verifiedKey) { return nil }
         // Already backing up from this phone before this check existed: the file there is this phone's own.
         if d.object(forKey: verifiedKey) == nil && d.double(forKey: lastKey) > 0 { return nil }
-        let file = folder.appendingPathComponent(Backup.fileName)
-        let placeholder = folder.appendingPathComponent(".\(Backup.fileName).icloud")
+        let placeholder = file.deletingLastPathComponent().appendingPathComponent(".\(file.lastPathComponent).icloud")
         if let data = try? Data(contentsOf: file) {
             guard let existing = try? Backup.read(data) else {
                 return "There's a \(Backup.fileName) in this folder that Gym Log can't read, so it wasn't replaced. Rename it or pick another folder."
@@ -729,7 +771,8 @@ enum AutoBackup {
 
     /// Writes GymLog-Backup.json into the chosen folder. Quietly does nothing if no folder is set.
     static func run(context: ModelContext) {
-        guard let folder = resolveFolder() else { return }
+        guard let t = target() else { return }
+        let target = t.file, scope = t.scope, inPlace = t.inPlace
         let defaults = UserDefaults.standard
         do {
             // Never let an empty app overwrite a good backup (e.g. right after a reinstall).
@@ -737,17 +780,18 @@ enum AutoBackup {
             if snapshot.sessions.isEmpty && snapshot.weights.isEmpty && snapshot.bodyWeights.isEmpty { return }
             let data = try Backup.encoder.encode(snapshot)
 
-            let ok = folder.startAccessingSecurityScopedResource()
-            defer { if ok { folder.stopAccessingSecurityScopedResource() } }
-            if let reason = holdOff(folder: folder, snapshot: snapshot) {
+            let ok = scope.startAccessingSecurityScopedResource()
+            defer { if ok { scope.stopAccessingSecurityScopedResource() } }
+            if let reason = holdOff(file: target, snapshot: snapshot) {
                 defaults.set(reason, forKey: errorKey)
                 return
             }
-            let target = folder.appendingPathComponent(Backup.fileName)
             var coordError: NSError?
             var writeError: Error?
-            NSFileCoordinator().coordinate(writingItemAt: target, options: .forReplacing, error: &coordError) { url in
-                do { try data.write(to: url, options: .atomic) } catch { writeError = error }
+            NSFileCoordinator().coordinate(writingItemAt: target, options: inPlace ? [] : .forReplacing, error: &coordError) { url in
+                // A single picked file can be changed but not replaced (that needs access to its folder), so it's
+                // rewritten in place; a folder gets a safe replace-all-at-once write.
+                do { try data.write(to: url, options: inPlace ? [] : .atomic) } catch { writeError = error }
             }
             if let e = coordError { throw e }
             if let e = writeError { throw e }

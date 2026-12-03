@@ -144,7 +144,7 @@ struct BackupSection: View {
         } header: {
             Text("Backup & restore")
         } footer: {
-            Text("Pick a folder in iCloud Drive for auto-backup. It saves every time you log something and stays safe even if the app gets deleted. After reinstalling, pick the same folder (go into it and tap Open) and the app offers to bring everything back. Backups include your friends key, so restoring on a new phone keeps your friends; keep backup files private.")
+            Text("Auto-backup keeps one backup file in iCloud Drive up to date every time you log something, so it stays safe even if the app gets deleted. After reinstalling, choose Back up to my existing backup file and pick it: everything comes back and it keeps backing up there. You can also open a backup from the Files app with Share → Gym Log. Backups include your friends key, so restoring on a new phone keeps your friends; keep backup files private.")
         }
         .sensoryFeedback(.success, trigger: restoredCount)
         .animation(.default, value: pending == nil)
@@ -190,9 +190,9 @@ struct BackupSection: View {
                 Label("Back up now", systemImage: "icloud.and.arrow.up")
             }
             Button {
-                openImporter(.folder)
+                useExistingFile()
             } label: {
-                Label("Change backup folder", systemImage: "folder")
+                Label("Use a different backup file", systemImage: "doc.badge.arrow.up")
             }
             Button(role: .destructive) {
                 AutoBackup.clearFolder()
@@ -202,11 +202,74 @@ struct BackupSection: View {
             }
         } else {
             Button {
-                openImporter(.folder)
+                useExistingFile()
             } label: {
-                Label("Set up auto-backup", systemImage: "icloud.and.arrow.up")
+                Label("Back up to my existing backup file", systemImage: "doc.badge.arrow.up")
                     .bold()
             }
+            Button {
+                createFile()
+            } label: {
+                Label("Create a new backup file", systemImage: "icloud.and.arrow.up")
+            }
+            Button {
+                openImporter(.folder)
+            } label: {
+                Label("Use a folder instead", systemImage: "folder")
+            }
+        }
+    }
+
+    /// Auto-backup into a GymLog-Backup.json picked in Files. What's in it is offered for restore first, and it's
+    /// never replaced by a phone with less in it.
+    private func useExistingFile() {
+        message = nil
+        pending = nil
+        DocumentPicker.shared.pickBackupFileInPlace { url in
+            guard let url else { return }
+            do {
+                try AutoBackup.setFile(url)
+            } catch {
+                message = "Couldn't use that file: \(error.localizedDescription)"
+                return
+            }
+            refresh += 1
+            searching = true
+            Task {
+                defer { searching = false }
+                do {
+                    let data = try await Backup.loadPicked(url)
+                    pending = try Backup.read(data)
+                    message = "Auto-backup now saves to \(url.lastPathComponent). Restore it below if this phone is missing anything, or tap Cancel."
+                } catch {
+                    message = "Auto-backup will save to \(url.lastPathComponent), but it couldn't be read: \(error.localizedDescription) It won't be replaced until it can be."
+                }
+            }
+        }
+    }
+
+    /// A brand-new backup file saved where you choose in Files; auto-backup keeps it up to date.
+    private func createFile() {
+        message = nil
+        pending = nil
+        do {
+            let tmp = FileManager.default.temporaryDirectory.appendingPathComponent(Backup.fileName)
+            try? FileManager.default.removeItem(at: tmp)
+            try Backup.data(context: context).write(to: tmp)
+            DocumentPicker.shared.save(tmp) { dest in
+                guard let dest else { return }
+                do {
+                    try AutoBackup.setFile(dest)
+                    AutoBackup.markVerified()   // it's this phone's own data
+                    AutoBackup.run(context: context)
+                    refresh += 1
+                    message = AutoBackup.lastError ?? "Auto-backup is on. It keeps \(dest.lastPathComponent) in \"\(dest.deletingLastPathComponent().lastPathComponent)\" up to date."
+                } catch {
+                    message = "Saved the file, but couldn't set up auto-backup: \(error.localizedDescription)"
+                }
+            }
+        } catch {
+            message = "Couldn't make the backup file: \(error.localizedDescription)"
         }
     }
 
@@ -434,6 +497,16 @@ final class DocumentPicker: NSObject, UIDocumentPickerDelegate {
 
     func pickBackupFile(_ done: @escaping (URL?) -> Void) {
         present(UIDocumentPickerViewController(forOpeningContentTypes: Self.backupFileTypes, asCopy: true), done)
+    }
+
+    /// The backup file itself, not a copy, so auto-backup can keep writing to it.
+    func pickBackupFileInPlace(_ done: @escaping (URL?) -> Void) {
+        present(UIDocumentPickerViewController(forOpeningContentTypes: [.json], asCopy: false), done)
+    }
+
+    /// Saves a new file where you choose in Files (tap Move/Save); hands back where it ended up.
+    func save(_ file: URL, _ done: @escaping (URL?) -> Void) {
+        present(UIDocumentPickerViewController(forExporting: [file], asCopy: false), done)
     }
 
     /// A folder (for auto-backup); go into it and tap Open.

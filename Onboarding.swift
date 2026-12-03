@@ -1249,8 +1249,10 @@ private struct RestorePage: View {
                             } else {
                                 option("doc.fill", "Import a backup file",
                                        "GymLog-Backup.json, or a spreadsheet (CSV) you exported.") { open(.file) }
-                                option("folder.fill", "Choose your auto-backup folder",
-                                       "Go into the folder you used before, then tap Open at the top.") { open(.folder) }
+                                option("icloud.and.arrow.down.fill", "Use your auto-backup file",
+                                       "Pick GymLog-Backup.json in the folder you used before. It's restored, and Gym Log keeps backing up to it.") {
+                                    useAutoBackupFile()
+                                }
                             }
                             if let error {
                                 Label(error, systemImage: "exclamationmark.triangle.fill")
@@ -1391,10 +1393,22 @@ private struct RestorePage: View {
         }
     }
 
+    /// Restore from the auto-backup file and keep backing up to it (the file itself, not a copy).
+    private func useAutoBackupFile() {
+        error = nil
+        DocumentPicker.shared.pickBackupFileInPlace { url in
+            guard let url else { return }
+            try? AutoBackup.setFile(url)
+            readFile(.success(url))
+        }
+    }
+
     private func restore(_ file: BackupFile) {
         do {
             let message = try Backup.restore(file, into: context)
             try? context.save()
+            // Now that this phone has everything, auto-backup (if set up here) can save again.
+            AutoBackup.run(context: context)
             withAnimation(Design.spring) {
                 pending = nil
                 restored = message
