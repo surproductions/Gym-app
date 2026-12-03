@@ -27,6 +27,10 @@ struct Pose {
     var nl: LimbSpec
     var fl: LimbSpec
     var gear: Gear = .none
+    /// How much of each forearm shows (1 = full length). Under 1 when it points toward the viewer, like the bottom
+    /// arm of a side plank where only the fist shows under the elbow.
+    var nearForearm: CGFloat = 1
+    var farForearm: CGFloat = 1
 }
 
 struct FrontPose {
@@ -320,12 +324,24 @@ enum ExerciseMoves {
             return Move(frames: [base, tap, base, tap2], seconds: 2.4, cycle: true)
         }
         // Forearm plank: elbows on the floor under the shoulders, body one straight line from the feet.
-        // Elbow on the floor right under the shoulder, forearm flat; for a side plank the top hand rests on the hip
-        // with the elbow bent up above the body, feet stacked.
+        if side {
+            // Seen from the front, lying on one side: the bottom upper arm goes straight down to the floor with the
+            // forearm pointing at the viewer (only the fist shows), the body is one straight diagonal from the
+            // stacked feet, and the top hand rests on the hip with the elbow bent up.
+            let fist: CGFloat = 0.3
+            let s = straightBodyShoulder(feet: f, y: 91 - FigureRenderer.upperArm - FigureRenderer.foreArm * fist)
+            let (hx, hy, lean) = plank(shoulder: s, feet: f)
+            var a = P(hx, hy, lean, arm: ik(hx + 5, hy - 4, 0, -12), farArm: fk(0, 0),
+                      leg: straightLeg(hip: CGPoint(x: hx, y: hy), to: f))
+            a.farForearm = fist
+            var b = a
+            b.hip.y -= 1.2
+            return Move(frames: [a, b], seconds: 3.2)
+        }
+        // Elbow on the floor right under the shoulder, forearm flat.
         let s = straightBodyShoulder(feet: f, y: 75)
         let (hx, hy, lean) = plank(shoulder: s, feet: f)
-        let a = P(hx, hy, lean, arm: ik(s.x + 13, 89, 0, 16), farArm: side ? ik(hx + 5, hy - 4, 0, -12) : nil,
-                  leg: straightLeg(hip: CGPoint(x: hx, y: hy), to: f))
+        let a = P(hx, hy, lean, arm: ik(s.x + 13, 89, 0, 16), leg: straightLeg(hip: CGPoint(x: hx, y: hy), to: f))
         var b = a
         b.hip.y -= 1.2
         return Move(frames: [a, b], seconds: 3.2)
@@ -902,7 +918,8 @@ enum FigureRenderer {
     }
     static func lerp(_ a: Pose, _ b: Pose, _ t: Double) -> Pose {
         Pose(hip: lerp(a.hip, b.hip, t), lean: lerp(a.lean, b.lean, t), na: lerp(a.na, b.na, t), fa: lerp(a.fa, b.fa, t),
-             nl: lerp(a.nl, b.nl, t), fl: lerp(a.fl, b.fl, t), gear: a.gear)
+             nl: lerp(a.nl, b.nl, t), fl: lerp(a.fl, b.fl, t), gear: a.gear,
+             nearForearm: lerp(a.nearForearm, b.nearForearm, t), farForearm: lerp(a.farForearm, b.farForearm, t))
     }
     static func lerp(_ a: FrontPose, _ b: FrontPose, _ t: Double) -> FrontPose {
         FrontPose(abduct: lerp(a.abduct, b.abduct, t), elbow: lerp(a.elbow, b.elbow, t), side: lerp(a.side, b.side, t), gear: a.gear, oneArm: a.oneArm)
@@ -1104,9 +1121,9 @@ enum FigureRenderer {
         let depth = CGVector(dx: -1.4, dy: -0.9)
         let fShoulder = add(shoulder, depth, 1), fHip = add(hip, depth, 1)
 
-        let (fe, fh) = solve(pose.fa, root: fShoulder, l1: upperArm, l2: foreArm, joint: .elbow)
+        let (fe, fh) = solve(pose.fa, root: fShoulder, l1: upperArm, l2: foreArm * pose.farForearm, joint: .elbow)
         let (fk_, ff) = solve(pose.fl, root: fHip, l1: thigh, l2: shin, joint: .knee)
-        let (ne, nh) = solve(pose.na, root: shoulder, l1: upperArm, l2: foreArm, joint: .elbow)
+        let (ne, nh) = solve(pose.na, root: shoulder, l1: upperArm, l2: foreArm * pose.nearForearm, joint: .elbow)
         let (nk, nf) = solve(pose.nl, root: hip, l1: thigh, l2: shin, joint: .knee)
 
         // Cables and landmine behind the body
@@ -1390,8 +1407,8 @@ enum MoveCheck {
             let shoulder = FigureRenderer.add(pose.hip, up, FigureRenderer.torso)
             let head = FigureRenderer.add(shoulder, up, 10.5)
             let limbs: [(String, LimbSpec, CGPoint, CGFloat, CGFloat, FigureRenderer.Joint)] = [
-                ("near elbow", pose.na, shoulder, FigureRenderer.upperArm, FigureRenderer.foreArm, .elbow),
-                ("far elbow", pose.fa, shoulder, FigureRenderer.upperArm, FigureRenderer.foreArm, .elbow),
+                ("near elbow", pose.na, shoulder, FigureRenderer.upperArm, FigureRenderer.foreArm * pose.nearForearm, .elbow),
+                ("far elbow", pose.fa, shoulder, FigureRenderer.upperArm, FigureRenderer.foreArm * pose.farForearm, .elbow),
                 ("near knee", pose.nl, pose.hip, FigureRenderer.thigh, FigureRenderer.shin, .knee),
                 ("far knee", pose.fl, pose.hip, FigureRenderer.thigh, FigureRenderer.shin, .knee),
             ]
