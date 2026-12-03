@@ -135,7 +135,7 @@ struct CalendarView: View {
             }
         }
         .padding(12)
-        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 16))
+        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: Design.cardCorner, style: .continuous))
     }
 
     private func waterHit(_ date: Date) -> Bool {
@@ -156,9 +156,9 @@ struct CalendarView: View {
             Text("\(cal.component(.day, from: date))")
                 .font(.body.monospacedDigit().weight(isToday ? .bold : .regular))
                 .frame(maxWidth: .infinity, minHeight: 44)
-                .background(st.color.opacity(st == .missed ? 0.25 : 0.85), in: RoundedRectangle(cornerRadius: 10))
+                .background(st.color.opacity(st == .missed ? 0.25 : 0.85), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                 .overlay(
-                    RoundedRectangle(cornerRadius: 10)
+                    RoundedRectangle(cornerRadius: 14, style: .continuous)
                         .stroke(isToday ? Color.primary : Color.clear, lineWidth: 2)
                 )
                 .overlay(alignment: .topTrailing) {
@@ -196,13 +196,12 @@ struct CalendarView: View {
                 Button {
                     Task { _ = await health.requestAccess() }
                 } label: {
-                    Label("Connect Apple Health", systemImage: "heart.text.square.fill").frame(maxWidth: .infinity)
+                    CenteredLabel("Connect Apple Health", systemImage: "heart.text.square.fill")
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(.pink)
+                .buttonStyle(PrimaryButtonStyle(tint: .pink, height: 46))
             }
-            .padding(12)
-            .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 12))
+            .padding(16)
+            .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: Design.cardCorner, style: .continuous))
         }
     }
 
@@ -249,7 +248,7 @@ struct CalendarView: View {
             Text("Days you worked out each month.").font(.caption).foregroundStyle(.secondary)
         }
         .padding(12)
-        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 12))
+        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: Design.cardCorner, style: .continuous))
     }
 
     private func trendLine(recent: Int, before: Int) -> String {
@@ -305,8 +304,8 @@ struct CalendarView: View {
             Text(value).font(.title2.bold().monospacedDigit())
         }
         .frame(maxWidth: .infinity, alignment: .leading)
-        .padding(12)
-        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 12))
+        .padding(16)
+        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: Design.tileCorner, style: .continuous))
     }
 
     private func shift(_ months: Int) {

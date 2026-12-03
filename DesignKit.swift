@@ -15,7 +15,9 @@ enum Design {
     /// The − / + buttons and the value box for weight and reps.
     static let stepSize: CGFloat = 40
     static let valueWidth: CGFloat = 76
-    static let tileCorner: CGFloat = 16
+    static let tileCorner: CGFloat = 20
+    /// Cards and grouped boxes: rounder, to sit with Liquid Glass.
+    static let cardCorner: CGFloat = 24
     /// Tile fill inside cards.
     static let tileFill = Color(.tertiarySystemFill)
     /// A raised surface: white in light mode, a light gray in dark mode (like the system segmented control).
@@ -86,15 +88,16 @@ struct PrimaryButtonStyle: ButtonStyle {
             .foregroundStyle(.white)
             .frame(maxWidth: .infinity)
             .frame(minHeight: height)
+            .padding(.horizontal, 16)
             .modifier(PrimaryFill(tint: tint))
-            .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .contentShape(Capsule())
             .scaleEffect(configuration.isPressed ? 0.97 : 1)
             .opacity(configuration.isPressed ? 0.9 : 1)
             .animation(.spring(response: 0.25, dampingFraction: 0.7), value: configuration.isPressed)
     }
 }
 
-/// Tinted Liquid Glass on iOS 26; a solid rounded fill on older systems.
+/// Tinted Liquid Glass capsule on iOS 26; a solid capsule on older systems.
 struct PrimaryFill: ViewModifier {
     var tint: Color?
     @AppStorage(ThemeSettings.key) private var themeID = Theme.classic.id
@@ -109,7 +112,7 @@ struct PrimaryFill: ViewModifier {
         #if compiler(>=6.2)
         if #available(iOS 26.0, *) {
             content.glassEffect(.regular.tint(glassTint).interactive(),
-                                in: .rect(cornerRadius: 16, style: .continuous))
+                                in: .capsule)
         } else {
             solid(content)
         }
@@ -120,7 +123,7 @@ struct PrimaryFill: ViewModifier {
 
     private func solid(_ content: Content) -> some View {
         content.background {
-            RoundedRectangle(cornerRadius: 16, style: .continuous)
+            Capsule()
                 .fill(tint.map { AnyShapeStyle($0) } ?? AnyShapeStyle(.tint))
         }
     }
@@ -527,8 +530,8 @@ struct SecondaryButtonStyle: ButtonStyle {
             .foregroundStyle(.primary)
             .frame(maxWidth: .infinity)
             .frame(minHeight: height)
-            .background(Design.tileFill, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-            .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .background(Design.tileFill, in: RoundedRectangle(cornerRadius: Design.tileCorner, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: Design.tileCorner, style: .continuous))
             .scaleEffect(configuration.isPressed ? 0.97 : 1)
             .animation(.spring(response: 0.25, dampingFraction: 0.7), value: configuration.isPressed)
     }
@@ -605,7 +608,7 @@ struct MetricStepperCard<Value: View>: View {
         }
         .padding(10)
         .frame(maxWidth: .infinity)
-        .background(Design.tileFill, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .background(Design.tileFill, in: RoundedRectangle(cornerRadius: Design.cardCorner, style: .continuous))
     }
 }
 

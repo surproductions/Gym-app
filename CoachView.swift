@@ -170,7 +170,7 @@ struct CoachView: View {
                 .lineLimit(1...5)
                 .focused($inputFocused)
                 .padding(10)
-                .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 18))
+                .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: Design.cardCorner, style: .continuous))
             Button {
                 Task { await send() }
             } label: {
@@ -195,7 +195,7 @@ struct CoachView: View {
             }
             .padding(12)
             .background(m.fromUser ? Color.accentColor.opacity(0.18) : Color(.secondarySystemBackground),
-                        in: RoundedRectangle(cornerRadius: 16))
+                        in: RoundedRectangle(cornerRadius: Design.tileCorner, style: .continuous))
             if !m.fromUser { Spacer(minLength: 20) }
         }
     }

@@ -253,10 +253,9 @@ struct ActivitySection: View {
                     Button {
                         Task { if !(await health.requestAccess()) { denied = true } }
                     } label: {
-                        Label("Connect Apple Health", systemImage: "heart.text.square.fill").frame(maxWidth: .infinity)
+                        CenteredLabel("Connect Apple Health", systemImage: "heart.text.square.fill")
                     }
-                    .buttonStyle(.borderedProminent)
-                    .tint(.pink)
+                    .buttonStyle(PrimaryButtonStyle(tint: .pink, height: 46))
                 }
                 .padding(.vertical, 4)
             } else {

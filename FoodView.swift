@@ -206,7 +206,7 @@ struct FoodView: View {
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(12)
-        .background(Design.tileFill, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .background(Design.tileFill, in: RoundedRectangle(cornerRadius: Design.tileCorner, style: .continuous))
         .staggeredAppear(index)
     }
 
