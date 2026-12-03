@@ -105,10 +105,18 @@ jobs:
       - name: Run unit tests on the simulator
         run: |
           set -o pipefail
+          # If the app hangs, these samples show exactly where its main thread is stuck.
+          mkdir -p samples
+          ( while true; do sleep 20; pid=$(pgrep -x GymLog | head -1); \
+              [ -n "$pid" ] && sample "$pid" 2 -file "samples/s-$(date +%s).txt" >/dev/null 2>&1; done ) &
+          SAMPLER=$!
           xcodebuild -project GymLog.xcodeproj -scheme GymLog \
             -destination "platform=iOS Simulator,id=${{ steps.sim.outputs.udid }}" \
             -derivedDataPath build \
             CODE_SIGNING_ALLOWED=NO \
             -test-timeouts-enabled YES -default-test-execution-time-allowance 180 -maximum-test-execution-time-allowance 300 \
             test 2>&1 | tee test.log | grep -E "Test Case .*(passed|failed)|error:|Executed [0-9]+ test|\*\* TEST|PROBE" \
-            || { echo "---- end of the log ----"; tail -60 test.log; exit 1; }
+            || { echo "---- end of the log ----"; tail -60 test.log; kill $SAMPLER 2>/dev/null; \
+                 for f in $(ls -t samples/*.txt 2>/dev/null | head -3); do echo "==== SAMPLE $f"; \
+                   awk '/^Call graph:/{p=1} /^Total number in stack/{p=0} p' "$f" | head -120; done; exit 1; }
+          kill $SAMPLER 2>/dev/null || true

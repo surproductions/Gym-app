@@ -41,6 +41,17 @@ final class FinishFlowTests: XCTestCase {
         XCTAssertLessThan(took, 12, "The Workout Complete screen stalled the main thread")
     }
 
+    /// A brand-new user: no weigh-ins, no earlier workouts, no records.
+    func testWorkoutCompleteForFirstEverWorkout() throws {
+        let c = try container()
+        let p = Person(name: "Me", goalWeight: 160)
+        c.mainContext.insert(p)
+        let summary = WorkoutSummary(title: "Push + Core", date: .now.addingTimeInterval(-600), duration: 600,
+                                     volume: 1080, exercises: 5, sets: 1, records: [], personID: p.id, previousVolume: nil)
+        let took = present(WorkoutCompleteSheet(summary: summary), container: c, seconds: 6)
+        XCTAssertLessThan(took, 12, "Workout Complete stalled for a first-ever workout")
+    }
+
     func testAllDoneScreenOpensWithoutStalling() throws {
         let c = try container()
         let took = present(AllDoneSheet(title: "Push", started: .now.addingTimeInterval(-2400), sets: 15, exercises: 5,
