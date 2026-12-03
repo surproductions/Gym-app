@@ -58,6 +58,10 @@ jobs:
 
   # Runs alongside the build; the IPA is uploaded either way. Includes the backup-compatibility tests.
   test:
+    # After the build, not beside it: two Mac jobs at once left one waiting until GitHub cancelled it.
+    # always(): the tests still run (and report) when the build fails.
+    needs: build
+    if: always()
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
