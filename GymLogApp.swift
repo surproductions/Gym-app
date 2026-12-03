@@ -55,20 +55,36 @@ struct ContentView: View {
     @State private var update: AppRelease?
     @AppStorage(TrainingSettings.splitModeKey) private var splitMode = SplitMode.shift.rawValue
     @AppStorage(ThemeSettings.key) private var themeID = Theme.classic.id
+    @State private var tab: AppTab = .workout
+
+    enum AppTab: Hashable { case workout, progress, food, calendar, people }
 
     var body: some View {
-        TabView {
+        TabView(selection: $tab) {
             WorkoutView()
                 .tabItem { Label("Workout", systemImage: "dumbbell") }
+                .tag(AppTab.workout)
+            // While a workout is going, the other tabs show a Resume bar that jumps back to it.
             LiftsView()
+                .resumeBar(liveSession) { tab = .workout }
                 .tabItem { Label("Progress", systemImage: "chart.line.uptrend.xyaxis") }
+                .tag(AppTab.progress)
             FoodView()
+                .resumeBar(liveSession) { tab = .workout }
                 .tabItem { Label("Food", systemImage: "fork.knife") }
+                .tag(AppTab.food)
             CalendarView()
+                .resumeBar(liveSession) { tab = .workout }
                 .tabItem { Label("Calendar", systemImage: "calendar") }
+                .tag(AppTab.calendar)
             SettingsView()
+                .resumeBar(liveSession) { tab = .workout }
                 .tabItem { Label("People", systemImage: "person.2") }
+                .tag(AppTab.people)
         }
+        .sensoryFeedback(.selection, trigger: tab)
+        // New exercises (program edits, swaps) get an AI animation when the option is on.
+        .onChange(of: exerciseNames) { _, _ in AIMoves.shared.autoCreate() }
         .tint(Theme.named(themeID).accent)
         .fontDesign(Theme.named(themeID).font)
         .preferredColorScheme(Theme.named(themeID).scheme)
@@ -81,6 +97,7 @@ struct ContentView: View {
             PhoneBridge.shared.activate()
             ingestWidgetWater()
             syncWater()
+            AIMoves.shared.autoCreate()
         }
         .onChange(of: people.map(\.id)) { _, ids in
             if !ids.contains(where: { $0.uuidString == activePersonID }), let first = ids.first {
@@ -169,6 +186,17 @@ struct ContentView: View {
     }
 
     private var activePerson: Person? { people.first { $0.id.uuidString == activePersonID } ?? people.first }
+
+    /// The active person's workout in progress, if any.
+    private var liveSession: Session? {
+        guard let p = activePerson else { return nil }
+        return sessions.first { $0.personID == p.id && !$0.isFinished }
+    }
+
+    /// Every exercise name the app knows; changes when exercises are added, renamed or swapped in.
+    private var exerciseNames: String {
+        Program.allExercises.map(\.name).joined(separator: "|")
+    }
 
     private func latestBodyWeight(_ p: Person) -> Double? { bodies.filter { $0.personID == p.id }.max { $0.date < $1.date }?.weight }
 

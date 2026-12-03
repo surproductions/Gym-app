@@ -16,6 +16,10 @@ struct WorkoutView: View {
     @AppStorage("restEnd") private var restEnd: Double = 0
     @AppStorage("restTotal") private var restTotal: Double = 90
     @AppStorage("restLabel") private var restLabel = ""
+    /// "set" (another set of the same exercise), "next" (the last exercise was just finished) or "done" (nothing left).
+    @AppStorage("restKind") private var restKind = "set"
+    /// What the "Rest's up" alert says, kept so +30s can reschedule it.
+    @AppStorage("restAlert") private var restAlert = ""
     @AppStorage("autoRest") private var autoRest = true
     @AppStorage(TrainingSettings.autoProgressKey) private var autoProgress = true
     @AppStorage(TrainingSettings.autoProgressSessionsKey) private var autoProgressSessions = 1
@@ -51,11 +55,19 @@ struct WorkoutView: View {
                     Section { PersonPicker() }
                 }
 
+                if let s = staleSession {
+                    Section { staleCard(s) }
+                }
+
                 Section { dayPicker }
                     .listRowBackground(Color.clear)
                     .listRowInsets(EdgeInsets())
 
-                Section { statusCard }
+                Section { heroCard }
+
+                Section { quickToggles }
+                    .listRowBackground(Color.clear)
+                    .listRowInsets(EdgeInsets())
 
                 if let note = missedNote {
                     Section {
@@ -84,7 +96,7 @@ struct WorkoutView: View {
                     }
                 }
 
-                Section(day.title) {
+                Section {
                     ForEach(slots) { slot in
                         let ex = effective(slot)
                         let auto = autoTarget(for: ex)
@@ -102,13 +114,15 @@ struct WorkoutView: View {
                             focus: $focusedField,
                             onToggle: { toggle(slot) },
                             onSetWeight: { setWeight($0, for: ex) },
-                            onRest: { startRest(ex) },
+                            onRest: { rest(after: slot, session: activeSession, finished: false, manual: true) },
                             onLogSet: { w, r in logSet(slot: slot, ex: ex, weight: w, reps: r) },
                             onDeleteSet: { deleteSet($0, ex: ex) },
                             onSwap: { swapSlot = slot },
                             onTips: { tipsFor = ex }
                         )
                     }
+                } header: {
+                    Text("Exercises · \(day.title)")
                 }
 
                 if shortMinutes != nil && slots.count < day.exercises.count {
@@ -122,29 +136,27 @@ struct WorkoutView: View {
                 if let s = activeSession {
                     Section {
                         Button {
-                            s.completedIDs = slots.map(\.id)
+                            finish(s)
+                        } label: {
+                            CenteredLabel("Finish workout", systemImage: "flag.checkered")
+                        }
+                        .buttonStyle(PrimaryButtonStyle(tint: day.color))
+                        .disabled(s.completedIDs.isEmpty)
+                        .opacity(s.completedIDs.isEmpty ? 0.45 : 1)
+                        .listRowBackground(Color.clear)
+                        .listRowInsets(EdgeInsets())
+                    } footer: {
+                        Text("Finishing saves today to your calendar: all done counts as a full day, anything less as partial.")
+                    }
+                    Section {
+                        Button {
+                            withAnimation(Design.spring) { s.completedIDs = slots.map(\.id) }
                         } label: {
                             Label("Mark all exercises done", systemImage: "checkmark.circle")
                         }
-                        Button {
-                            focusedField = nil
-                            s.endedAt = .now
-                            stopRest()
-                            WaterReminders.postWorkout()
-                            LiveWorkout.end()
-                            let start = s.startedAt
-                            let bw = bodyWeights.last { $0.personID == s.personID }?.weight
-                            Task { await HealthStore.shared.saveGymWorkout(start: start, end: .now, bodyWeightLb: bw) }
-                        } label: {
-                            Label("Finish workout", systemImage: "flag.checkered")
-                                .bold()
-                        }
-                        .disabled(s.completedIDs.isEmpty)
                         Button("Discard this workout", role: .destructive) {
                             confirmDiscard = true
                         }
-                    } footer: {
-                        Text("Finishing saves today to your calendar: all done counts as a full day, anything less as partial.")
                     }
                 }
             }
@@ -200,14 +212,14 @@ struct WorkoutView: View {
                     NavigationLink {
                         CalisthenicsView()
                     } label: {
-                        Image(systemName: "figure.gymnastics")
+                        toolbarIcon("figure.gymnastics")
                     }
                     .accessibilityLabel("Calisthenics")
                 }
                 ToolbarItemGroup(placement: .topBarTrailing) {
-                    Button { showCoach = true } label: { Image(systemName: "bubble.left.and.text.bubble.right") }
+                    Button { showCoach = true } label: { toolbarIcon("bubble.left.and.text.bubble.right") }
                         .accessibilityLabel("Ask the coach")
-                    Button { showOptions = true } label: { Image(systemName: "slider.horizontal.3") }
+                    Button { showOptions = true } label: { toolbarIcon("slider.horizontal.3") }
                         .accessibilityLabel("Workout options")
                 }
             }
@@ -219,7 +231,7 @@ struct WorkoutView: View {
             .task(id: prBanner) {
                 guard prBanner != nil else { return }
                 try? await Task.sleep(nanoseconds: 4_000_000_000)
-                if !Task.isCancelled { prBanner = nil }
+                if !Task.isCancelled { withAnimation { prBanner = nil } }
             }
             .onAppear(perform: pickNextDay)
             .onChange(of: activePersonID) { _, _ in pickNextDay() }
@@ -228,102 +240,240 @@ struct WorkoutView: View {
 
     // MARK: Pieces
 
+    /// Toolbar symbols fitted to the same box so they match in size.
+    private func toolbarIcon(_ name: String) -> some View {
+        SymbolBox(name: name, size: 21, weight: .medium)
+    }
+
+    /// Day chips. The quick toggles under the hero card use the same chip size.
     private var dayPicker: some View {
         HStack(spacing: 8) {
             ForEach(Array(Program.days.enumerated()), id: \.element.id) { index, d in
                 let selected = d.id == day.id
                 Button {
-                    selectedDayID = d.id
-                    dayPickedOn = Self.todayKey
+                    withAnimation(Design.spring) {
+                        selectedDayID = d.id
+                        dayPickedOn = Self.todayKey
+                    }
                 } label: {
                     VStack(spacing: 2) {
                         Text(d.short).font(.headline).lineLimit(1).minimumScaleFactor(0.7)
-                        Text("Day \(index + 1)").font(.caption2)
+                        Text("Day \(index + 1)").font(.caption2.weight(.medium)).opacity(0.8)
                     }
-                    .frame(maxWidth: .infinity)
-                    .padding(.vertical, 10)
-                    .background(selected ? d.color : Color(.secondarySystemGroupedBackground),
-                                in: Capsule())
-                    .foregroundStyle(selected ? Color.white : Color.primary)
+                    .padding(.horizontal, 4)
+                    .chipStyle(active: selected, tint: d.color)
                 }
-                .buttonStyle(.borderless)
+                .buttonStyle(PressableStyle())
                 .disabled(activeSession != nil && !selected)
                 .opacity(activeSession != nil && !selected ? 0.4 : 1)
             }
         }
+        .sensoryFeedback(.selection, trigger: selectedDayID)
     }
 
     @ViewBuilder
-    private var statusCard: some View {
+    private var heroCard: some View {
         if let s = activeSession {
-            VStack(alignment: .leading, spacing: 10) {
-                HStack(alignment: .firstTextBaseline) {
-                    VStack(alignment: .leading, spacing: 2) {
-                        Text("TIME").font(.caption).foregroundStyle(.secondary)
-                        Text(s.startedAt, style: .timer)
-                            .font(.system(size: 40, weight: .bold, design: .rounded).monospacedDigit())
-                    }
-                    Spacer()
-                    if let bpm = LiveHeart.shared.current {
-                        Label("\(bpm)", systemImage: "heart.fill")
-                            .font(.headline.monospacedDigit())
-                            .foregroundStyle(.red)
-                    }
-                    Text("\(s.completedIDs.count) of \(slots.count)")
-                        .font(.headline.monospacedDigit())
-                        .foregroundStyle(.secondary)
-                }
-                ProgressView(value: Double(min(s.completedIDs.count, slots.count)), total: Double(max(1, slots.count)))
-                    .tint(day.color)
-                quickButtons
-            }
-            .padding(.vertical, 4)
+            progressCard(s)
         } else {
-            VStack(spacing: 10) {
-                Button {
-                    if let p = person { _ = startSession(for: p) }
-                } label: {
-                    Label("Start workout", systemImage: "play.fill")
-                        .font(.headline)
-                        .frame(maxWidth: .infinity)
-                        .padding(.vertical, 6)
-                }
-                .buttonStyle(.borderedProminent)
-                .tint(day.color)
-                Text("About \(ShortOnTime.estimateMinutes(slots.map(effective))) min").font(.caption).foregroundStyle(.secondary)
-                quickButtons
-            }
-            .listRowBackground(Color.clear)
-            .listRowInsets(EdgeInsets())
+            todayCard
         }
     }
 
-    /// Music and "short on time" shortcuts under the timer.
-    private var quickButtons: some View {
+    /// Before starting: what today's workout is, then one big Start button.
+    private var todayCard: some View {
+        let list = slots.map(effective)
+        let totalSets = list.reduce(0) { $0 + $1.sets }
+        let done = finishedToday
+        return VStack(alignment: .leading, spacing: 14) {
+            HStack(alignment: .firstTextBaseline) {
+                Text("DAY \(Program.index(of: day.id) + 1) OF \(Program.days.count)")
+                    .font(.caption.weight(.heavy))
+                    .foregroundStyle(day.color)
+                Spacer()
+                Text(Date.now.formatted(.dateTime.weekday(.wide).month(.abbreviated).day()))
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+            }
+            VStack(alignment: .leading, spacing: 4) {
+                Text(day.title)
+                    .font(.title.weight(.bold))
+                    .contentTransition(.interpolate)
+                Text("\(list.count) exercises · \(totalSets) sets · about \(ShortOnTime.estimateMinutes(list)) min")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            }
+            if let done {
+                Label("Done today · \(formatDuration(done.duration))", systemImage: "checkmark.seal.fill")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(.green)
+            }
+            Button {
+                guard let p = person else { return }
+                withAnimation(Design.spring) { _ = startSession(for: p) }
+                UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+            } label: {
+                CenteredLabel(done == nil ? "Start workout" : "Start another workout", systemImage: "play.fill")
+            }
+            .buttonStyle(PrimaryButtonStyle(tint: day.color))
+        }
+        .padding(.vertical, 6)
+        .animation(Design.spring, value: day.id)
+    }
+
+    /// During the workout: live timer, progress per exercise and a bento of today's numbers.
+    private func progressCard(_ s: Session) -> some View {
+        let doneCount = min(s.completedIDs.count, slots.count)
+        let segments = slots.map { slot -> Double in
+            if s.completedIDs.contains(slot.id) { return 1 }
+            let ex = effective(slot)
+            return min(1, Double(todaySets(for: ex).count) / Double(max(1, ex.sets)))
+        }
+        return VStack(alignment: .leading, spacing: 14) {
+            HStack(alignment: .center, spacing: 10) {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(day.title.uppercased())
+                        .font(.caption.weight(.heavy))
+                        .foregroundStyle(day.color)
+                        .lineLimit(1)
+                    Text(s.startedAt.formatted(.dateTime.weekday(.wide).month(.abbreviated).day()))
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+                if let bpm = LiveHeart.shared.current {
+                    Label("\(bpm)", systemImage: "heart.fill")
+                        .font(.subheadline.weight(.bold).monospacedDigit())
+                        .foregroundStyle(.red)
+                        .symbolEffect(.pulse)
+                }
+                LiveBadge(tint: day.color)
+            }
+            Text(s.startedAt, style: .timer)
+                .font(.system(size: 46, weight: .bold, design: .rounded).monospacedDigit())
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+            VStack(alignment: .leading, spacing: 8) {
+                HStack(alignment: .firstTextBaseline) {
+                    Text("Workout progress").font(.subheadline.weight(.semibold))
+                    Spacer()
+                    Text("\(doneCount) of \(slots.count) exercises")
+                        .font(.subheadline.monospacedDigit())
+                        .foregroundStyle(.secondary)
+                        .contentTransition(.numericText(value: Double(doneCount)))
+                        .animation(.snappy, value: doneCount)
+                }
+                SegmentedProgress(segments: segments, tint: day.color)
+            }
+            TimelineView(.periodic(from: .now, by: 30)) { ctx in
+                statsGrid(s, now: ctx.date)
+            }
+        }
+        .padding(.vertical, 6)
+    }
+
+    private func statsGrid(_ s: Session, now: Date) -> some View {
+        let minutes = max(0, Int(now.timeIntervalSince(s.startedAt) / 60))
+        let exercises = slots.map(effective)
+        let setCount = exercises.reduce(0) { $0 + todaySets(for: $1).count }
+        let volume = exercises.reduce(0.0) { total, ex in
+            guard !ex.isTimed, !ex.isAssisted else { return total }
+            return total + todaySets(for: ex).reduce(0.0) { $0 + $1.weight * Double($1.reps) }
+        }
+        let kcal = s.activeCalories ?? estimatedCalories(minutes: minutes, personID: s.personID)
+        return Grid(horizontalSpacing: 10, verticalSpacing: 10) {
+            GridRow {
+                BentoStat(title: "Minutes", value: "\(minutes)", systemImage: "clock.fill", tint: day.color,
+                          numeric: Double(minutes))
+                    .staggeredAppear(0)
+                BentoStat(title: "Volume", value: "\(compactNumber(volume)) lb", systemImage: "scalemass.fill",
+                          tint: day.color, numeric: volume)
+                    .staggeredAppear(1)
+            }
+            GridRow {
+                BentoStat(title: "Sets", value: "\(setCount)", systemImage: "checklist", tint: day.color,
+                          numeric: Double(setCount))
+                    .staggeredAppear(2)
+                BentoStat(title: "Calories", value: "≈ \(Int(kcal))", systemImage: "flame.fill", tint: .orange,
+                          numeric: kcal)
+                    .staggeredAppear(3)
+            }
+        }
+    }
+
+    /// Rough strength-training burn (about 5 METs), same as what's saved to Apple Health.
+    private func estimatedCalories(minutes: Int, personID: UUID) -> Double {
+        let kg = (bodyWeights.last { $0.personID == personID }?.weight ?? 150) * 0.4536
+        return (5.0 * kg * Double(minutes) / 60).rounded()
+    }
+
+    /// Music, Short on time and Travel: the same size as the day chips above.
+    private var quickToggles: some View {
         HStack(spacing: 8) {
             Button {
                 GymMusic.play()
             } label: {
-                Label("Music", systemImage: "music.note").font(.caption.bold()).frame(maxWidth: .infinity)
+                ToggleChipLabel(title: "Music", systemImage: "music.note")
             }
+            .buttonStyle(PressableStyle())
+            .accessibilityLabel("Open gym music")
+
             Menu {
                 ForEach(ShortOnTime.choices, id: \.self) { m in
                     Button("\(m) minutes") { setShortOnTime(m) }
                 }
                 if shortMinutes != nil { Button("Full workout") { setShortOnTime(nil) } }
             } label: {
-                Label(shortMinutes.map { "\($0) min" } ?? "Short on time", systemImage: "hourglass")
-                    .font(.caption.bold()).frame(maxWidth: .infinity)
+                ToggleChipLabel(title: shortMinutes.map { "\($0) min" } ?? "Short on time", systemImage: "hourglass",
+                                active: shortMinutes != nil, tint: day.color)
             }
+            .buttonStyle(PressableStyle())
+            .accessibilityLabel(shortMinutes.map { "Short on time: \($0) minutes" } ?? "Short on time")
+
             Button {
-                travelMode.toggle()
+                withAnimation(Design.spring) { travelMode.toggle() }
             } label: {
-                Label(travelMode ? "Travel: on" : "Travel", systemImage: "airplane")
-                    .font(.caption.bold()).frame(maxWidth: .infinity)
+                ToggleChipLabel(title: travelMode ? "Travel: on" : "Travel", systemImage: "airplane",
+                                active: travelMode, tint: day.color)
+            }
+            .buttonStyle(PressableStyle())
+            .accessibilityLabel(travelMode ? "Turn travel mode off" : "Turn travel mode on")
+        }
+        .sensoryFeedback(.selection, trigger: travelMode)
+    }
+
+    /// A workout left open from an earlier day: finish it with sensible times, or pick it back up now.
+    private func staleCard(_ s: Session) -> some View {
+        let d = Program.day(s.dayID)
+        return VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 12) {
+                SymbolBox(name: "clock.arrow.circlepath", size: 18)
+                    .foregroundStyle(.orange)
+                    .frame(width: 38, height: 38)
+                    .background(Color.orange.opacity(0.14), in: RoundedRectangle(cornerRadius: 11, style: .continuous))
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Unfinished workout").font(.headline)
+                    Text("\(d.title) from \(s.startedAt.formatted(.dateTime.weekday(.wide))) · \(min(s.completedIDs.count, s.totalCount)) of \(s.totalCount) done")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
+            }
+            HStack(spacing: 10) {
+                Button {
+                    finishStale(s)
+                } label: {
+                    CenteredLabel("Finish & save", systemImage: "flag.checkered")
+                }
+                .buttonStyle(PrimaryButtonStyle(tint: .orange, height: 44))
+                Button {
+                    withAnimation(Design.spring) { s.startedAt = .now }
+                } label: {
+                    CenteredLabel("Resume now", systemImage: "play.fill")
+                }
+                .buttonStyle(PrimaryButtonStyle(tint: d.color, height: 44))
             }
         }
-        .buttonStyle(.bordered)
-        .controlSize(.small)
+        .padding(.vertical, 4)
     }
 
     private func prBar(_ text: String) -> some View {
@@ -336,8 +486,8 @@ struct WorkoutView: View {
             Spacer()
         }
         .padding(12)
-        .background(Color.yellow.opacity(0.25), in: RoundedRectangle(cornerRadius: 16))
-        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
+        .background(Color.yellow.opacity(0.25), in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
         .padding(.horizontal)
         .transition(.move(edge: .bottom).combined(with: .opacity))
     }
@@ -346,19 +496,31 @@ struct WorkoutView: View {
         TimelineView(.periodic(from: .now, by: 1)) { ctx in
             let remaining = Int((restEnd - ctx.date.timeIntervalSince1970).rounded(.up))
             HStack(spacing: 12) {
-                Image(systemName: remaining > 0 ? "timer" : "checkmark.circle.fill")
-                    .font(.title2)
-                    .foregroundStyle(remaining > 0 ? day.color : Color.green)
-                VStack(alignment: .leading, spacing: 4) {
+                ZStack {
+                    Circle().stroke((remaining > 0 ? day.color : Color.green).opacity(0.2), lineWidth: 4)
+                    Circle()
+                        .trim(from: 0, to: remaining > 0 ? min(1, Double(remaining) / max(1, restTotal)) : 1)
+                        .stroke(remaining > 0 ? day.color : Color.green, style: StrokeStyle(lineWidth: 4, lineCap: .round))
+                        .rotationEffect(.degrees(-90))
+                        .animation(.linear(duration: 1), value: remaining)
+                    Image(systemName: remaining > 0 ? "timer" : "checkmark")
+                        .font(.subheadline.weight(.bold))
+                        .foregroundStyle(remaining > 0 ? day.color : Color.green)
+                }
+                .frame(width: 44, height: 44)
+                VStack(alignment: .leading, spacing: 2) {
                     if remaining > 0 {
                         Text(formatClock(remaining))
                             .font(.title2.bold().monospacedDigit())
-                        ProgressView(value: Double(max(0, remaining)), total: max(1, restTotal))
-                            .tint(day.color)
+                            .contentTransition(.numericText(countsDown: true))
+                            .animation(.snappy, value: remaining)
                     } else {
-                        Text("Rest's up. Next set!").font(.headline)
+                        Text(restUpTitle).font(.headline)
                     }
-                    Text(restLabel).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    Text(restSubtitle)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
                 }
                 Spacer(minLength: 8)
                 if remaining > 0 {
@@ -373,23 +535,56 @@ struct WorkoutView: View {
                 }
             }
             .padding(12)
-            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16))
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
             .padding(.horizontal)
             .padding(.bottom, 6)
         }
     }
 
+    private var restUpTitle: String {
+        switch restKind {
+        case "next": return "Rest's up. Next exercise!"
+        case "done": return "Rest's up. Time to finish!"
+        default: return "Rest's up. Next set!"
+        }
+    }
+
+    private var restSubtitle: String {
+        restKind == "next" ? "Up next: \(restLabel)" : restLabel
+    }
+
     // MARK: Rest timer
 
-    private func startRest(_ ex: Exercise) {
-        let end = Date.now.addingTimeInterval(Double(ex.rest))
-        restTotal = Double(ex.rest)
-        restLabel = ex.name
+    /// After a set: rest before another set of the same exercise or, once that exercise is finished, before
+    /// the next one, so the timer and its "Rest's up" alert name what actually comes next.
+    private func rest(after slot: Exercise, session: Session?, finished: Bool, manual: Bool) {
+        let ex = effective(slot)
+        let complete = finished || (session?.completedIDs.contains(slot.id) ?? false)
+        guard complete else {
+            beginRest(seconds: ex.rest, label: ex.name, kind: "set", alert: "Next set: \(ex.name)")
+            return
+        }
+        if let s = session, let next = nextOpenSlot(after: slot.id, in: s) {
+            let nx = effective(next)
+            beginRest(seconds: ex.rest, label: nx.name, kind: "next",
+                      alert: "Next exercise: \(nx.name) · \(nx.scheme)\(weightNote(nx))")
+        } else if manual {
+            beginRest(seconds: ex.rest, label: "All exercises done", kind: "done",
+                      alert: "That was your last exercise. Finish your workout in Gym Log.")
+        }
+    }
+
+    private func beginRest(seconds: Int, label: String, kind: String, alert: String) {
+        let end = Date.now.addingTimeInterval(Double(seconds))
+        restTotal = Double(seconds)
+        restLabel = label
+        restKind = kind
+        restAlert = alert
         restEnd = end.timeIntervalSince1970
         syncLive()
         Task {
             if await Reminders.requestPermission() {
-                RestNotifier.schedule(at: end, exerciseName: ex.name)
+                RestNotifier.schedule(at: end, body: alert)
             }
         }
     }
@@ -398,13 +593,46 @@ struct WorkoutView: View {
         restEnd += seconds
         restTotal += seconds
         syncLive()
-        RestNotifier.schedule(at: Date(timeIntervalSince1970: restEnd), exerciseName: restLabel)
+        RestNotifier.schedule(at: Date(timeIntervalSince1970: restEnd),
+                              body: restAlert.isEmpty ? "Next set: \(restLabel)" : restAlert)
     }
 
     private func stopRest() {
         restEnd = 0
         RestNotifier.cancel()
         syncLive()
+    }
+
+    /// " at 95 lb" for the next exercise's working weight, when it has one.
+    private func weightNote(_ ex: Exercise) -> String {
+        guard let w = autoTarget(for: ex)?.weight ?? latestEntry(for: ex)?.weight, w > 0 else { return "" }
+        return " at \(formatWeight(w)) lb\(ex.isAssisted ? " assist" : "")"
+    }
+
+    /// The next unfinished exercise after this one in the workout's order (wrapping around), if any.
+    private func nextOpenSlot(after id: String, in s: Session) -> Exercise? {
+        let list = slots
+        let open: (Exercise) -> Bool = { !s.completedIDs.contains($0.id) && $0.id != id }
+        guard let i = list.firstIndex(where: { $0.id == id }) else { return list.first(where: open) }
+        return (list[(i + 1)...] + list[..<i]).first(where: open)
+    }
+
+    /// The exercise being worked on: where the latest set went if it's still open, otherwise the next open one.
+    private func currentSlot(in s: Session) -> Exercise? {
+        var latest: (slot: Exercise, date: Date)?
+        for slot in slots {
+            if let d = todaySets(for: effective(slot)).map(\.date).max(), d > (latest?.date ?? .distantPast) {
+                latest = (slot, d)
+            }
+        }
+        if let latest {
+            if !s.completedIDs.contains(latest.slot.id) { return latest.slot }
+            return nextOpenSlot(after: latest.slot.id, in: s)
+        }
+        if let last = s.completedIDs.last, slots.contains(where: { $0.id == last }) {
+            return nextOpenSlot(after: last, in: s)
+        }
+        return slots.first { !s.completedIDs.contains($0.id) }
     }
 
     /// Buzzes when the rest ends while the app is open, then tidies the bar away.
@@ -447,7 +675,9 @@ struct WorkoutView: View {
 
     private func setShortOnTime(_ minutes: Int?) {
         ShortOnTime.setToday(minutes)
-        shortOnTimeRaw = UserDefaults.standard.string(forKey: TrainingSettings.shortOnTimeKey) ?? ""
+        withAnimation(Design.spring) {
+            shortOnTimeRaw = UserDefaults.standard.string(forKey: TrainingSettings.shortOnTimeKey) ?? ""
+        }
     }
 
     /// Today's slots (fewer when short on time) and any trimmed set counts.
@@ -476,6 +706,21 @@ struct WorkoutView: View {
             return "You missed \(count) (\(names)). Sticking to weekdays, so today is \(day.short)."
         }
         return "You missed \(count) (\(names)). Nothing's skipped: your split moved forward, so today is \(day.short)."
+    }
+
+    /// The finished workout for the shown day today, if any.
+    private var finishedToday: Session? {
+        guard let p = person else { return nil }
+        return sessions.filter { $0.personID == p.id && $0.isFinished && $0.dayID == day.id
+            && Calendar.current.isDateInToday($0.startedAt) }
+            .max { $0.startedAt < $1.startedAt }
+    }
+
+    /// A workout left open from an earlier day (more than a few hours ago).
+    private var staleSession: Session? {
+        guard let s = activeSession, !Calendar.current.isDateInToday(s.startedAt),
+              Date.now.timeIntervalSince(s.startedAt) > 3 * 3600 else { return nil }
+        return s
     }
 
     private func applySwap(slot: Exercise, to choice: Exercise, permanent: Bool) {
@@ -563,11 +808,14 @@ struct WorkoutView: View {
             }
         }
 
-        // Auto-check the exercise once all its sets are in.
-        if today.count + 1 >= ex.sets, !s.completedIDs.contains(slot.id) {
-            s.completedIDs = s.completedIDs + [slot.id]
-        } else if autoRest {
-            startRest(ex)
+        // Auto-check the exercise once all its sets are in; then the rest leads into the next exercise.
+        let finished = today.count + 1 >= ex.sets
+        if finished, !s.completedIDs.contains(slot.id) {
+            withAnimation(Design.spring) { s.completedIDs = s.completedIDs + [slot.id] }
+            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        }
+        if autoRest {
+            rest(after: slot, session: s, finished: finished, manual: false)
         }
     }
 
@@ -601,12 +849,39 @@ struct WorkoutView: View {
         return s
     }
 
+    private func finish(_ s: Session) {
+        focusedField = nil
+        s.endedAt = .now
+        stopRest()
+        WaterReminders.postWorkout()
+        LiveWorkout.end()
+        let start = s.startedAt
+        let bw = bodyWeights.last { $0.personID == s.personID }?.weight
+        Task { await HealthStore.shared.saveGymWorkout(start: start, end: .now, bodyWeightLb: bw) }
+        UINotificationFeedbackGenerator().notificationOccurred(.success)
+    }
+
+    /// Ends a workout left open on an earlier day at its last logged set (or an hour after it started).
+    private func finishStale(_ s: Session) {
+        let cal = Calendar.current
+        let last = allSets
+            .filter { $0.personID == s.personID && $0.date >= s.startedAt && cal.isDate($0.date, inSameDayAs: s.startedAt) }
+            .map(\.date).max()
+        let end = last.map { $0.addingTimeInterval(120) } ?? s.startedAt.addingTimeInterval(60 * 60)
+        withAnimation(Design.spring) { s.endedAt = end }
+        stopRest()
+        LiveWorkout.end()
+        let start = s.startedAt
+        let bw = bodyWeights.last { $0.personID == s.personID }?.weight
+        Task { await HealthStore.shared.saveGymWorkout(start: start, end: end, bodyWeightLb: bw) }
+    }
+
     private func toggle(_ slot: Exercise) {
         guard let p = person else { return }
         let s = activeSession ?? startSession(for: p)
         var ids = s.completedIDs
         if let i = ids.firstIndex(of: slot.id) { ids.remove(at: i) } else { ids.append(slot.id) }
-        s.completedIDs = ids
+        withAnimation(Design.spring) { s.completedIDs = ids }
     }
 
     private func history(for ex: Exercise) -> [WeightEntry] {
@@ -684,27 +959,33 @@ struct WorkoutView: View {
     private var liveSignature: String {
         guard let s = activeSession else { return "none" }
         let setCount = allSets.filter { Calendar.current.isDateInToday($0.date) }.count
-        return "\(s.id)-\(s.completedIDs.count)-\(setCount)-\(restEnd)-\(slots.count)-\(travelMode)"
+        return "\(s.id)-\(s.completedIDs.count)-\(setCount)-\(restEnd)-\(restKind)-\(slots.count)-\(travelMode)"
     }
 
     private func syncLive() {
         guard let s = activeSession else { LiveWorkout.end(); return }
-        let currentSlot = slots.first { !s.completedIDs.contains($0.id) }
         var exerciseName = "All exercises done"
         var setText = "Tap Finish workout in the app"
-        if let slot = currentSlot {
+        if let slot = currentSlot(in: s) {
             let ex = effective(slot)
             let done = todaySets(for: ex).count
             let w = autoTarget(for: ex)?.weight ?? latestEntry(for: ex)?.weight
-            let reps = ex.isTimed ? ex.reps : (ex.repTop.map { "\($0)" } ?? ex.reps)
+            let setNo = "Set \(min(done + 1, max(ex.sets, done + 1))) of \(ex.sets)"
+            let weightPart: String? = (w ?? 0) > 0 ? "\(formatWeight(w ?? 0)) lb" : nil
             exerciseName = ex.name
-            setText = "Set \(min(done + 1, max(ex.sets, done + 1))) of \(ex.sets)"
-                + (w.map { " · \(formatWeight($0)) lb" } ?? "") + " × \(reps)"
+            if ex.isTimed {
+                setText = ([setNo, ex.reps] + [weightPart.map { "+" + $0 }].compactMap { $0 }).joined(separator: " · ")
+            } else {
+                let reps = ex.repTop.map { "\($0)" } ?? ex.reps
+                setText = setNo + " · " + (weightPart.map { "\($0) × \(reps)" } ?? "\(reps) reps")
+            }
         }
+        let resting = restEnd > Date.now.timeIntervalSince1970
         let info = LiveWorkoutInfo(dayTitle: day.title, colorIndex: Program.index(of: day.id), startedAt: s.startedAt,
                                    exercise: exerciseName, setText: setText,
-                                   restEnd: restEnd > Date.now.timeIntervalSince1970 ? Date(timeIntervalSince1970: restEnd) : nil,
-                                   done: min(s.completedIDs.count, slots.count), total: slots.count)
+                                   restEnd: resting ? Date(timeIntervalSince1970: restEnd) : nil,
+                                   done: min(s.completedIDs.count, slots.count), total: slots.count,
+                                   nextUp: resting && restKind == "next")
         LiveWorkout.update(info)
     }
 
@@ -748,95 +1029,69 @@ struct ExerciseRow: View {
     @State private var text = ""
     @State private var reps = 8
 
+    /// Content under the header lines up with the thumbnail.
+    private var indent: CGFloat { 44 }
+
+    /// Weight buttons move in plate-sized jumps (2.5 lb for small lifts).
+    private var weightStep: Double { exercise.step < 5 ? exercise.step : 5 }
+    private var repStep: Int { exercise.isTimed ? 5 : 1 }
+    private var repRange: ClosedRange<Int> { 1...(exercise.isTimed ? 600 : 100) }
+    private var weightUnit: String { exercise.isAssisted ? "lb assist" : exercise.weighted ? "lb" : "lb added" }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            HStack(alignment: .top, spacing: 12) {
-                Button(action: onToggle) {
-                    Image(systemName: isDone ? "checkmark.circle.fill" : "circle")
-                        .font(.title)
-                        .foregroundStyle(isDone ? tint : Color.secondary)
-                }
-                .buttonStyle(.borderless)
-                .accessibilityLabel(isDone ? "Mark \(exercise.name) not done" : "Mark \(exercise.name) done")
+        VStack(alignment: .leading, spacing: 12) {
+            header
 
-                Button(action: onTips) {
-                    ExerciseThumb(move: exercise.animation)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel("How to do \(exercise.name)")
-
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(exercise.name).font(.headline).strikethrough(isDone)
-                    Text(exercise.scheme).font(.subheadline).foregroundStyle(.secondary)
-                    if let r = replacing {
-                        Label("Instead of \(r.name)", systemImage: "arrow.triangle.swap")
-                            .font(.caption)
-                            .foregroundStyle(.orange)
-                    }
-                }
-                Spacer(minLength: 4)
-                VStack(alignment: .trailing, spacing: 6) {
-                    Button(action: onRest) {
-                        Label(formatClock(exercise.rest), systemImage: "timer")
-                            .font(.caption.monospacedDigit())
-                    }
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
-                    .accessibilityLabel("Start \(formatClock(exercise.rest)) rest timer")
-                    HStack(spacing: 6) {
-                        Button(action: onTips) {
-                            Image(systemName: "info.circle").font(.caption)
-                        }
-                        .accessibilityLabel("Form tips for \(exercise.name)")
-                        Button(action: onSwap) {
-                            Label("Swap", systemImage: "arrow.triangle.swap")
-                                .font(.caption)
-                        }
-                    }
-                    .buttonStyle(.bordered)
-                    .controlSize(.small)
-                }
-            }
-
-            // Weight and reps for the next set
+            // Rest timer, form tips and swap: same height and icon size, never wrapping.
             HStack(spacing: 8) {
-                stepButton(systemImage: "minus", delta: -5)
-                TextField(exercise.weighted ? "lb" : "+lb", text: $text)
-                    .keyboardType(.decimalPad)
-                    .multilineTextAlignment(.center)
-                    .font(.title3.monospacedDigit().bold())
-                    .frame(width: 72)
-                    .padding(.vertical, 6)
-                    .background(Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: 8))
-                    .focused(focus, equals: exercise.id)
-                stepButton(systemImage: "plus", delta: 5)
-                Text(exercise.isAssisted ? "lb assist" : exercise.weighted ? "lb" : "lb +").font(.caption).foregroundStyle(.secondary)
+                ActionChip(title: formatClock(exercise.rest), systemImage: "timer", tint: tint,
+                           accessibility: "Start \(formatClock(exercise.rest)) rest timer", action: onRest)
+                ActionChip(title: "Form", systemImage: "info.circle", tint: tint,
+                           accessibility: "Form tips for \(exercise.name)", action: onTips)
+                ActionChip(title: "Swap", systemImage: "arrow.triangle.swap", tint: tint,
+                           accessibility: "Swap \(exercise.name)", action: onSwap)
+                Spacer(minLength: 0)
             }
-            .padding(.leading, 44)
+            .padding(.leading, indent)
 
-            HStack(spacing: 10) {
-                Stepper(value: $reps, in: 1...(exercise.isTimed ? 600 : 100), step: exercise.isTimed ? 5 : 1) {
-                    Text(exercise.isTimed ? "\(reps) sec" : "\(reps) reps")
-                        .font(.subheadline.monospacedDigit().weight(.semibold))
+            // Weight and reps share one layout, so the − and + buttons line up exactly.
+            VStack(alignment: .leading, spacing: 8) {
+                StepperRow(unit: weightUnit, minusLabel: "Less weight", plusLabel: "More weight",
+                           onMinus: { stepWeight(-weightStep) }, onPlus: { stepWeight(weightStep) }) {
+                    TextField(exercise.weighted ? "lb" : "+lb", text: $text)
+                        .keyboardType(.decimalPad)
+                        .multilineTextAlignment(.center)
+                        .font(.title3.monospacedDigit().bold())
+                        .focused(focus, equals: exercise.id)
                 }
-                Button {
-                    commit()
-                    onLogSet(Double(text.replacingOccurrences(of: ",", with: ".")) ?? current ?? 0, reps)
-                } label: {
-                    Label("Log set \(todaySets.count + 1)", systemImage: "plus.circle.fill")
-                        .font(.subheadline.bold())
+                StepperRow(unit: exercise.isTimed ? "sec" : "reps",
+                           minusLabel: exercise.isTimed ? "Shorter" : "Fewer reps",
+                           plusLabel: exercise.isTimed ? "Longer" : "More reps",
+                           onMinus: { reps = max(repRange.lowerBound, reps - repStep) },
+                           onPlus: { reps = min(repRange.upperBound, reps + repStep) }) {
+                    Text("\(reps)")
+                        .font(.title3.monospacedDigit().bold())
+                        .contentTransition(.numericText(value: Double(reps)))
+                        .animation(.snappy, value: reps)
                 }
-                .buttonStyle(.borderedProminent)
-                .tint(tint)
-                .controlSize(.small)
             }
-            .padding(.leading, 44)
+            .padding(.leading, indent)
+
+            Button {
+                commit()
+                onLogSet(Double(text.replacingOccurrences(of: ",", with: ".")) ?? current ?? 0, reps)
+            } label: {
+                CenteredLabel("Log set \(todaySets.count + 1)", systemImage: "plus.circle.fill")
+            }
+            .buttonStyle(PrimaryButtonStyle(tint: tint, height: 44))
+            .padding(.leading, indent)
 
             if !todaySets.isEmpty {
-                VStack(alignment: .leading, spacing: 4) {
+                VStack(alignment: .leading, spacing: 6) {
                     ForEach(todaySets) { s in
                         HStack(spacing: 8) {
-                            Text("Set \(s.setIndex)").font(.caption).foregroundStyle(.secondary).frame(width: 40, alignment: .leading)
+                            Text("Set \(s.setIndex)").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                                .frame(width: 44, alignment: .leading)
                             Text(exercise.isTimed
                                  ? "\(s.reps) s\(s.weight > 0 ? " · \(formatWeight(s.weight)) lb" : "")"
                                  : "\(formatWeight(s.weight)) lb × \(s.reps)")
@@ -851,25 +1106,27 @@ struct ExerciseRow: View {
                             .buttonStyle(.borderless)
                             .accessibilityLabel("Delete set \(s.setIndex)")
                         }
+                        .transition(.move(edge: .top).combined(with: .opacity))
                     }
                 }
-                .padding(.leading, 44)
+                .padding(.leading, indent)
+                .animation(Design.spring, value: todaySets.count)
             }
 
             if let lastTime {
                 Text(lastTime)
                     .font(.caption)
                     .foregroundStyle(.secondary)
-                    .padding(.leading, 44)
+                    .padding(.leading, indent)
             } else if current == nil && todaySets.isEmpty {
-                Text("No weight logged yet").font(.caption).foregroundStyle(.secondary).padding(.leading, 44)
+                Text("No weight logged yet").font(.caption).foregroundStyle(.secondary).padding(.leading, indent)
             }
 
             if let autoNote {
                 Label(autoNote, systemImage: exercise.isAssisted ? "arrow.down.circle.fill" : "arrow.up.circle.fill")
                     .font(.caption.bold())
                     .foregroundStyle(.green)
-                    .padding(.leading, 44)
+                    .padding(.leading, indent)
             }
 
             if let s = suggestion {
@@ -888,14 +1145,14 @@ struct ExerciseRow: View {
                     }
                     .padding(10)
                     .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(Color.green.opacity(0.12), in: RoundedRectangle(cornerRadius: 10))
+                    .background(Color.green.opacity(0.12), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                 }
                 .buttonStyle(.borderless)
                 .tint(.green)
-                .padding(.leading, 44)
+                .padding(.leading, indent)
             }
         }
-        .padding(.vertical, 4)
+        .padding(.vertical, 6)
         .onAppear {
             text = formatWeight(current)
             reps = todaySets.last?.reps ?? exercise.repTop ?? (exercise.isTimed ? 30 : 8)
@@ -912,6 +1169,42 @@ struct ExerciseRow: View {
         }
     }
 
+    private var header: some View {
+        HStack(alignment: .top, spacing: 12) {
+            Button(action: onToggle) {
+                Image(systemName: isDone ? "checkmark.circle.fill" : "circle")
+                    .font(.title)
+                    .foregroundStyle(isDone ? tint : Color.secondary)
+                    .contentTransition(.symbolEffect(.replace))
+                    .animation(.snappy, value: isDone)
+            }
+            .buttonStyle(.borderless)
+            .frame(width: 32)
+            .accessibilityLabel(isDone ? "Mark \(exercise.name) not done" : "Mark \(exercise.name) done")
+
+            Button(action: onTips) {
+                ExerciseThumb(move: exercise.animation, size: 52, working: AIMoves.shared.isWorking(exercise.name))
+            }
+            .buttonStyle(PressableStyle())
+            .accessibilityLabel("How to do \(exercise.name)")
+
+            VStack(alignment: .leading, spacing: 3) {
+                Text(exercise.name)
+                    .font(.headline)
+                    .strikethrough(isDone)
+                    .fixedSize(horizontal: false, vertical: true)
+                Text(exercise.scheme).font(.subheadline).foregroundStyle(.secondary)
+                if let r = replacing {
+                    Label("Instead of \(r.name)", systemImage: "arrow.triangle.swap")
+                        .font(.caption)
+                        .foregroundStyle(.orange)
+                        .lineLimit(1)
+                }
+            }
+            Spacer(minLength: 0)
+        }
+    }
+
     private func isTodaysPR(_ s: SetEntry) -> Bool {
         guard let best = bestBefore else { return false }
         func score(_ x: SetEntry) -> Double { setScore(weight: x.weight, reps: x.reps, exercise: exercise) }
@@ -919,25 +1212,87 @@ struct ExerciseRow: View {
         return top?.id == s.id && score(s) > best
     }
 
-    private func stepButton(systemImage: String, delta: Double) -> some View {
-        Button {
-            let base = Double(text) ?? current ?? 0
-            let v = max(0, base + delta)
-            text = formatWeight(v)
-            onSetWeight(v)
-        } label: {
-            Image(systemName: systemImage)
-                .font(.headline)
-                .frame(width: 38, height: 38)
-                .background(Color(.tertiarySystemFill), in: RoundedRectangle(cornerRadius: 8))
-        }
-        .buttonStyle(.borderless)
+    private func stepWeight(_ delta: Double) {
+        let base = Double(text.replacingOccurrences(of: ",", with: ".")) ?? current ?? 0
+        let v = max(0, base + delta)
+        text = formatWeight(v)
+        onSetWeight(v)
     }
 
     private func commit() {
         let trimmed = text.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: ",", with: ".")
         if trimmed.isEmpty { onSetWeight(nil); return }
         if let v = Double(trimmed) { onSetWeight(max(0, v)) } else { text = formatWeight(current) }
+    }
+}
+
+// MARK: - Resume bar (other tabs)
+
+/// Floats above the tab bar on the other tabs while a workout is going: progress, the live timer and Resume.
+struct ResumeWorkoutBar: View {
+    let session: Session
+    let onResume: () -> Void
+
+    var body: some View {
+        let day = Program.day(session.dayID)
+        let total = max(1, session.totalCount)
+        let done = min(session.completedIDs.count, total)
+        Button(action: onResume) {
+            HStack(spacing: 12) {
+                ZStack {
+                    Circle().stroke(day.color.opacity(0.22), lineWidth: 4)
+                    Circle()
+                        .trim(from: 0, to: Double(done) / Double(total))
+                        .stroke(day.color, style: StrokeStyle(lineWidth: 4, lineCap: .round))
+                        .rotationEffect(.degrees(-90))
+                    Image(systemName: "dumbbell.fill")
+                        .font(.system(size: 12, weight: .bold))
+                        .foregroundStyle(day.color)
+                }
+                .frame(width: 38, height: 38)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(day.title)
+                        .font(.subheadline.weight(.bold))
+                        .foregroundStyle(.primary)
+                        .lineLimit(1)
+                    HStack(spacing: 4) {
+                        Text("\(done) of \(total) done ·")
+                        Text(session.startedAt, style: .timer).monospacedDigit()
+                    }
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                }
+                Spacer(minLength: 8)
+                Text("Resume")
+                    .font(.subheadline.weight(.bold))
+                    .foregroundStyle(.white)
+                    .padding(.horizontal, 16)
+                    .padding(.vertical, 9)
+                    .background(day.color, in: Capsule())
+            }
+            .padding(10)
+            .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 22, style: .continuous).strokeBorder(Color.primary.opacity(0.06)))
+            .shadow(color: .black.opacity(0.18), radius: 14, y: 6)
+        }
+        .buttonStyle(PressableStyle(scale: 0.98))
+        .padding(.horizontal, 12)
+        .padding(.bottom, 8)
+        .accessibilityLabel("Resume \(day.title), \(done) of \(total) exercises done")
+    }
+}
+
+extension View {
+    /// Shows the Resume bar above the tab bar while a workout is in progress.
+    func resumeBar(_ session: Session?, onResume: @escaping () -> Void) -> some View {
+        safeAreaInset(edge: .bottom, spacing: 0) {
+            if let session {
+                ResumeWorkoutBar(session: session, onResume: onResume)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+        }
+        .animation(Design.spring, value: session?.id)
     }
 }
 

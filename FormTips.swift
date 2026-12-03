@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 struct FormTip {
     let cues: [String]
@@ -77,6 +78,7 @@ struct FormTipsSheet: View {
     @State private var aiText: String?
     @State private var loading = false
     @State private var error: String?
+    @State private var animationError: String?
 
     var body: some View {
         NavigationStack {
@@ -85,7 +87,28 @@ struct FormTipsSheet: View {
                     ExerciseFigure(move: exercise.animation)
                         .frame(height: 210)
                         .frame(maxWidth: .infinity)
+                        .opacity(AIMoves.shared.isWorking(exercise.name) ? 0.3 : 1)
+                        .overlay {
+                            if AIMoves.shared.isWorking(exercise.name) {
+                                VStack(spacing: 8) {
+                                    Image(systemName: "sparkles")
+                                        .font(.largeTitle)
+                                        .foregroundStyle(.tint)
+                                        .symbolEffect(.pulse)
+                                    Text("Claude is drawing \(exercise.name)…")
+                                        .font(.subheadline.weight(.semibold))
+                                        .multilineTextAlignment(.center)
+                                }
+                                .padding()
+                            }
+                        }
+                        .animation(.easeInOut(duration: 0.35), value: AIMoves.shared.isWorking(exercise.name))
                         .listRowBackground(Color(.secondarySystemFill))
+                }
+                Section {
+                    animationControls
+                } footer: {
+                    Text("Claude draws a few key poses for this exercise (about a cent, using your Claude key from the Food tab) and it's saved on this phone. New exercises can get one automatically: Workout options → AI animations.")
                 }
                 if let tip = FormTips.builtIn[exercise.id] {
                     Section("Do this") {
@@ -123,6 +146,58 @@ struct FormTipsSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
             .onAppear { aiText = UserDefaults.standard.string(forKey: FormTips.cacheKey(exercise)) }
+        }
+    }
+
+    @ViewBuilder
+    private var animationControls: some View {
+        let ai = AIMoves.shared
+        if ai.isWorking(exercise.name) {
+            HStack(spacing: 10) {
+                ProgressView()
+                Text("Making the animation…").font(.subheadline).foregroundStyle(.secondary)
+            }
+        } else if ai.has(exercise.name) {
+            Label("Animation made by Claude", systemImage: "sparkles")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+            Button {
+                makeAnimation()
+            } label: {
+                Label("Make a new one", systemImage: "arrow.clockwise")
+            }
+            Button(role: .destructive) {
+                withAnimation { ai.remove(exercise.name) }
+            } label: {
+                Label("Use the standard animation", systemImage: "arrow.uturn.backward")
+            }
+        } else {
+            if !ExerciseMoves.hasOwnMove(exercise) {
+                Text("This exercise uses a general animation for its muscle group.")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+            }
+            Button {
+                makeAnimation()
+            } label: {
+                Label(ExerciseMoves.hasOwnMove(exercise) ? "Make a custom animation with AI" : "Create animation with AI",
+                      systemImage: "sparkles")
+            }
+        }
+        if let animationError {
+            Text(animationError).font(.caption).foregroundStyle(.red)
+        }
+    }
+
+    private func makeAnimation() {
+        animationError = nil
+        Task { @MainActor in
+            do {
+                try await AIMoves.shared.create(for: exercise)
+                UINotificationFeedbackGenerator().notificationOccurred(.success)
+            } catch {
+                animationError = error.localizedDescription
+            }
         }
     }
 

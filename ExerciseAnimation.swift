@@ -599,8 +599,10 @@ enum ExerciseMoves {
     // MARK: Matching exercises to moves
 
     static func move(for ex: Exercise) -> Move {
+        // One made with AI (by request or automatically for a new exercise) comes first.
+        if let m = AIMoves.shared.move(named: ex.name) { return m }
         if let m = byID(ex.id) { return m }
-        if let m = move(named: ex.name) { return m }
+        if let m = builtIn(named: ex.name) { return m }
         switch ex.muscleGroups.first ?? .core {
         case .chest: return benchPress(.barbell)
         case .back: return bentRow()
@@ -649,6 +651,16 @@ enum ExerciseMoves {
 
     /// Picks a move from the exercise name (works for swaps, travel, calisthenics and your own exercises).
     static func move(named raw: String) -> Move? {
+        AIMoves.shared.move(named: raw) ?? builtIn(named: raw)
+    }
+
+    /// True when the library has a move made for this exercise (not just the general one for its muscle group).
+    static func hasOwnMove(_ ex: Exercise) -> Bool {
+        byID(ex.id) != nil || builtIn(named: ex.name) != nil
+    }
+
+    /// The built-in library's match for a name, from keywords.
+    static func builtIn(named raw: String) -> Move? {
         let n = raw.lowercased()
         func has(_ words: String...) -> Bool { words.contains { n.contains($0) } }
         let db = has("dumbbell", " db", "db ")
@@ -1056,16 +1068,28 @@ struct ExerciseFigure: View {
     }
 }
 
-/// Small square thumbnail for lists.
+/// Small square thumbnail for lists. `working` shows a sparkle while Claude is making its animation.
 struct ExerciseThumb: View {
     let move: Move
     var size: CGFloat = 46
+    var working = false
 
     var body: some View {
         ExerciseFigure(move: move, fps: 20)
             .padding(2)
             .frame(width: size, height: size)
-            .background(Color(.secondarySystemFill), in: RoundedRectangle(cornerRadius: 10))
+            .opacity(working ? 0.35 : 1)
+            .background(Color(.secondarySystemFill), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+            .overlay {
+                if working {
+                    Image(systemName: "sparkles")
+                        .font(.system(size: size * 0.34, weight: .semibold))
+                        .foregroundStyle(.tint)
+                        .symbolEffect(.pulse)
+                        .accessibilityLabel("Making an animation")
+                }
+            }
+            .animation(.easeInOut(duration: 0.3), value: working)
     }
 }
 

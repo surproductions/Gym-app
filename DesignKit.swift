@@ -1,0 +1,504 @@
+import SwiftUI
+import UIKit
+
+// Shared building blocks: equal-size icons and chips, aligned steppers, bento tiles with gentle motion,
+// a sliding pill picker and up/down change chips. Used across the Workout, Food and Progress tabs.
+
+enum Design {
+    /// Day chips and the quick toggles (Music, Short on time, Travel) share this height.
+    static let chipHeight: CGFloat = 54
+    /// Every chip icon is fitted into the same square, so a wide airplane and a thin music note look the same size.
+    static let chipIcon: CGFloat = 18
+    /// Icons in the small action buttons (rest timer, form, swap).
+    static let actionIcon: CGFloat = 13
+    static let actionHeight: CGFloat = 32
+    /// The − / + buttons and the value box for weight and reps.
+    static let stepSize: CGFloat = 40
+    static let valueWidth: CGFloat = 76
+    static let tileCorner: CGFloat = 16
+    /// Tile fill inside cards.
+    static let tileFill = Color(.tertiarySystemFill)
+    /// A raised surface: white in light mode, a light gray in dark mode (like the system segmented control).
+    static let raised = Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor.systemGray4 : UIColor.white })
+    static let spring = Animation.spring(response: 0.45, dampingFraction: 0.85)
+}
+
+// MARK: - Icons and labels
+
+/// An SF Symbol scaled to fit a fixed square, so different symbols come out the same size.
+struct SymbolBox: View {
+    let name: String
+    var size: CGFloat = Design.chipIcon
+    var weight: Font.Weight = .semibold
+
+    var body: some View {
+        Image(systemName: name)
+            .resizable()
+            .scaledToFit()
+            .fontWeight(weight)
+            .frame(width: size, height: size)
+            .accessibilityHidden(true)
+    }
+}
+
+/// Icon and title for wide buttons. A hidden copy of the icon on the right keeps the title itself centered.
+struct CenteredLabel: View {
+    let title: String
+    let systemImage: String
+
+    init(_ title: String, systemImage: String) {
+        self.title = title
+        self.systemImage = systemImage
+    }
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: systemImage)
+            Text(title)
+                .lineLimit(1)
+                .minimumScaleFactor(0.85)
+            Image(systemName: systemImage).hidden()
+        }
+        .frame(maxWidth: .infinity, alignment: .center)
+        .multilineTextAlignment(.center)
+    }
+}
+
+/// Shrinks a little while pressed.
+struct PressableStyle: ButtonStyle {
+    var scale: CGFloat = 0.96
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .scaleEffect(configuration.isPressed ? scale : 1)
+            .opacity(configuration.isPressed ? 0.85 : 1)
+            .animation(.spring(response: 0.25, dampingFraction: 0.7), value: configuration.isPressed)
+    }
+}
+
+/// Big full-width call to action (Start workout, Log a meal, Resume) with the title exactly centered.
+struct PrimaryButtonStyle: ButtonStyle {
+    var tint: Color? = nil
+    var height: CGFloat = 52
+
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .font(height < 48 ? Font.subheadline.weight(.bold) : Font.headline)
+            .foregroundStyle(.white)
+            .frame(maxWidth: .infinity)
+            .frame(minHeight: height)
+            .background {
+                RoundedRectangle(cornerRadius: 16, style: .continuous)
+                    .fill(tint.map { AnyShapeStyle($0) } ?? AnyShapeStyle(.tint))
+            }
+            .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))
+            .scaleEffect(configuration.isPressed ? 0.97 : 1)
+            .opacity(configuration.isPressed ? 0.9 : 1)
+            .animation(.spring(response: 0.25, dampingFraction: 0.7), value: configuration.isPressed)
+    }
+}
+
+// MARK: - Chips
+
+/// Capsule shared by the day picker and the quick toggles, so both rows are the same size.
+struct ChipBackground: ViewModifier {
+    var active: Bool
+    var tint: Color?
+
+    func body(content: Content) -> some View {
+        content
+            .frame(maxWidth: .infinity)
+            .frame(height: Design.chipHeight)
+            .foregroundStyle(active ? Color.white : Color.primary)
+            .background {
+                Capsule().fill(active ? (tint.map { AnyShapeStyle($0) } ?? AnyShapeStyle(.tint))
+                                      : AnyShapeStyle(Color(.secondarySystemGroupedBackground)))
+            }
+            .overlay {
+                Capsule().strokeBorder(Color.primary.opacity(active ? 0 : 0.06), lineWidth: 1)
+            }
+            .contentShape(Capsule())
+            .animation(Design.spring, value: active)
+    }
+}
+
+extension View {
+    func chipStyle(active: Bool, tint: Color? = nil) -> some View {
+        modifier(ChipBackground(active: active, tint: tint))
+    }
+}
+
+/// Icon on top, short label underneath (Music, Short on time, Travel).
+struct ToggleChipLabel: View {
+    let title: String
+    let systemImage: String
+    var active = false
+    var tint: Color? = nil
+
+    var body: some View {
+        VStack(spacing: 5) {
+            SymbolBox(name: systemImage)
+            Text(title)
+                .font(.caption.weight(.semibold))
+                .lineLimit(1)
+                .minimumScaleFactor(0.75)
+        }
+        .padding(.horizontal, 6)
+        .chipStyle(active: active, tint: tint)
+    }
+}
+
+/// Small equal-height action button (rest timer, form tips, swap). Never wraps onto a second line.
+struct ActionChip: View {
+    let title: String
+    let systemImage: String
+    var tint: Color? = nil
+    var accessibility: String? = nil
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 5) {
+                SymbolBox(name: systemImage, size: Design.actionIcon)
+                Text(title)
+                    .font(.caption.weight(.semibold).monospacedDigit())
+                    .lineLimit(1)
+                    .fixedSize()
+            }
+            .padding(.horizontal, 11)
+            .frame(height: Design.actionHeight)
+            .foregroundStyle(tint.map { AnyShapeStyle($0) } ?? AnyShapeStyle(.tint))
+            .background(Design.tileFill, in: Capsule())
+            .contentShape(Capsule())
+        }
+        .buttonStyle(PressableStyle())
+        .accessibilityLabel(accessibility ?? title)
+    }
+}
+
+// MARK: - Steppers
+
+/// [−] value [+] unit. Weight and reps use the same sizes so their buttons line up in one column.
+struct StepperRow<Value: View>: View {
+    let unit: String
+    var minusLabel = "Less"
+    var plusLabel = "More"
+    let onMinus: () -> Void
+    let onPlus: () -> Void
+    @ViewBuilder var value: () -> Value
+
+    var body: some View {
+        HStack(spacing: 8) {
+            StepButton(systemImage: "minus", label: minusLabel, action: onMinus)
+            value()
+                .frame(width: Design.valueWidth, height: Design.stepSize)
+                .background(Design.tileFill, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            StepButton(systemImage: "plus", label: plusLabel, action: onPlus)
+            Text(unit)
+                .font(.caption.weight(.medium))
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .fixedSize()
+            Spacer(minLength: 0)
+        }
+    }
+}
+
+/// One − or + button.
+struct StepButton: View {
+    let systemImage: String
+    let label: String
+    let action: () -> Void
+
+    var body: some View {
+        Button {
+            UIImpactFeedbackGenerator(style: .light).impactOccurred()
+            action()
+        } label: {
+            Image(systemName: systemImage)
+                .font(.system(size: 15, weight: .bold))
+                .frame(width: Design.stepSize, height: Design.stepSize)
+                .background(Design.tileFill, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(PressableStyle(scale: 0.9))
+        .accessibilityLabel(label)
+    }
+}
+
+/// A whole-number stepper in the same style (calisthenics sets, reps).
+struct CountStepper: View {
+    @Binding var value: Int
+    var range: ClosedRange<Int> = 0...999
+    var step = 1
+    var unit: String
+    var highlight = false
+
+    var body: some View {
+        StepperRow(unit: unit,
+                   onMinus: { value = max(range.lowerBound, value - step) },
+                   onPlus: { value = min(range.upperBound, value + step) }) {
+            Text("\(value)")
+                .font(.title3.bold().monospacedDigit())
+                .foregroundStyle(highlight ? Color.green : Color.primary)
+                .contentTransition(.numericText(value: Double(value)))
+                .animation(.snappy, value: value)
+        }
+    }
+}
+
+// MARK: - Pill picker
+
+struct PillOption<Value: Hashable>: Identifiable {
+    let value: Value
+    let label: String
+    var id: Value { value }
+}
+
+/// Pill-shaped picker; the highlight slides between the options.
+struct SegmentedPills<Value: Hashable>: View {
+    let options: [PillOption<Value>]
+    @Binding var selection: Value
+    @Namespace private var ns
+
+    var body: some View {
+        HStack(spacing: 4) {
+            ForEach(options) { opt in
+                let on = opt.value == selection
+                Button {
+                    withAnimation(.spring(response: 0.35, dampingFraction: 0.82)) { selection = opt.value }
+                } label: {
+                    Text(opt.label)
+                        .font(.subheadline.weight(.semibold))
+                        .foregroundStyle(on ? Color.primary : Color.secondary)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.8)
+                        .frame(maxWidth: .infinity)
+                        .padding(.vertical, 8)
+                        .background {
+                            if on {
+                                Capsule()
+                                    .fill(Design.raised)
+                                    .shadow(color: .black.opacity(0.12), radius: 3, y: 1)
+                                    .matchedGeometryEffect(id: "pill", in: ns)
+                            }
+                        }
+                        .contentShape(Capsule())
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(4)
+        .background(Design.tileFill, in: Capsule())
+        .sensoryFeedback(.selection, trigger: selection)
+    }
+}
+
+// MARK: - Bento tiles and change chips
+
+/// "↑ +12%" in green, "↓ −2 lb" in red, or gray when the change is neither good nor bad.
+struct DeltaChip: View {
+    let text: String
+    let up: Bool
+    var good: Bool? = nil
+
+    private var color: Color {
+        switch good {
+        case .some(true): return .green
+        case .some(false): return .red
+        case .none: return .secondary
+        }
+    }
+
+    var body: some View {
+        HStack(spacing: 2) {
+            Image(systemName: up ? "arrow.up.right" : "arrow.down.right")
+                .font(.caption2.weight(.heavy))
+            Text(text)
+                .font(.caption.weight(.bold))
+                .monospacedDigit()
+                .lineLimit(1)
+        }
+        .padding(.horizontal, 7)
+        .padding(.vertical, 3)
+        .foregroundStyle(color)
+        .background(color.opacity(0.14), in: Capsule())
+    }
+}
+
+/// A bento tile: small caps title, a big number and an optional footer (a delta, a bar or a note).
+struct BentoStat<Footer: View>: View {
+    let title: String
+    let value: String
+    var systemImage: String? = nil
+    var tint: Color = .secondary
+    var numeric: Double = 0
+    @ViewBuilder var footer: () -> Footer
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 5) {
+                if let systemImage {
+                    SymbolBox(name: systemImage, size: 12).foregroundStyle(tint)
+                }
+                Text(title.uppercased())
+                    .font(.caption2.weight(.bold))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+            Text(value)
+                .font(.title2.weight(.bold).monospacedDigit())
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+                .contentTransition(.numericText(value: numeric))
+                .animation(.snappy, value: numeric)
+            footer()
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(12)
+        .background(Design.tileFill, in: RoundedRectangle(cornerRadius: Design.tileCorner, style: .continuous))
+    }
+}
+
+extension BentoStat where Footer == EmptyView {
+    init(title: String, value: String, systemImage: String? = nil, tint: Color = .secondary, numeric: Double = 0) {
+        self.init(title: title, value: value, systemImage: systemImage, tint: tint, numeric: numeric, footer: { EmptyView() })
+    }
+}
+
+// MARK: - Motion
+
+/// Fades and lifts a view in when it first appears, a little later for each index (bento grids).
+struct StaggeredAppear: ViewModifier {
+    let index: Int
+    @State private var shown = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    func body(content: Content) -> some View {
+        content
+            .opacity(shown ? 1 : 0)
+            .offset(y: shown ? 0 : 10)
+            .onAppear {
+                guard !shown else { return }
+                if reduceMotion { shown = true; return }
+                withAnimation(.spring(response: 0.5, dampingFraction: 0.85).delay(Double(index) * 0.06)) { shown = true }
+            }
+    }
+}
+
+extension View {
+    func staggeredAppear(_ index: Int) -> some View { modifier(StaggeredAppear(index: index)) }
+}
+
+/// A capsule bar that fills in when it appears and springs to new values.
+struct ProgressCapsule: View {
+    let value: Double
+    var tint: Color
+    var height: CGFloat = 8
+    @State private var shown = false
+
+    var body: some View {
+        GeometryReader { geo in
+            let v = min(1, max(0, value))
+            ZStack(alignment: .leading) {
+                Capsule().fill(tint.opacity(0.18))
+                if v > 0 {
+                    Capsule().fill(tint)
+                        .frame(width: max(height, geo.size.width * (shown ? v : 0)))
+                }
+            }
+        }
+        .frame(height: height)
+        .onAppear {
+            withAnimation(.spring(response: 0.8, dampingFraction: 0.85).delay(0.1)) { shown = true }
+        }
+        .animation(.spring(response: 0.6, dampingFraction: 0.85), value: value)
+        .accessibilityElement()
+        .accessibilityValue("\(Int((min(1, max(0, value)) * 100).rounded())) percent")
+    }
+}
+
+/// One short bar per item (exercises in a workout), each filled by how far along it is.
+struct SegmentedProgress: View {
+    let segments: [Double]
+    var tint: Color
+    var height: CGFloat = 8
+
+    var body: some View {
+        HStack(spacing: 4) {
+            ForEach(Array(segments.enumerated()), id: \.offset) { _, v in
+                GeometryReader { geo in
+                    ZStack(alignment: .leading) {
+                        Capsule().fill(tint.opacity(0.18))
+                        Capsule().fill(tint).frame(width: geo.size.width * min(1, max(0, v)))
+                    }
+                }
+            }
+        }
+        .frame(height: height)
+        .animation(.spring(response: 0.5, dampingFraction: 0.85), value: segments)
+        .accessibilityHidden(true)
+    }
+}
+
+/// A ring that sweeps in when it appears.
+struct ScoreRing: View {
+    let progress: Double
+    var tint: Color
+    var lineWidth: CGFloat = 10
+    @State private var shown = false
+
+    var body: some View {
+        ZStack {
+            Circle().stroke(tint.opacity(0.18), lineWidth: lineWidth)
+            Circle()
+                .trim(from: 0, to: shown ? min(1, max(0, progress)) : 0)
+                .stroke(tint, style: StrokeStyle(lineWidth: lineWidth, lineCap: .round))
+                .rotationEffect(.degrees(-90))
+        }
+        .padding(lineWidth / 2)
+        .onAppear {
+            withAnimation(.spring(response: 1.0, dampingFraction: 0.9).delay(0.1)) { shown = true }
+        }
+        .animation(.spring(response: 0.6, dampingFraction: 0.85), value: progress)
+    }
+}
+
+/// A pulsing "LIVE" badge for a workout in progress.
+struct LiveBadge: View {
+    var tint: Color = .red
+
+    var body: some View {
+        HStack(spacing: 4) {
+            Circle()
+                .fill(tint)
+                .frame(width: 7, height: 7)
+                .phaseAnimator([false, true]) { dot, on in
+                    dot.opacity(on ? 1 : 0.3).scaleEffect(on ? 1 : 0.8)
+                } animation: { _ in .easeInOut(duration: 0.8) }
+            Text("LIVE")
+                .font(.caption2.weight(.heavy))
+                .foregroundStyle(tint)
+        }
+        .padding(.horizontal, 8)
+        .padding(.vertical, 4)
+        .background(tint.opacity(0.12), in: Capsule())
+        .accessibilityLabel("Workout in progress")
+    }
+}
+
+// MARK: - Number formatting
+
+/// 950 → "950", 14,200 → "14.2k".
+func compactNumber(_ v: Double) -> String {
+    let a = abs(v)
+    if a >= 100_000 { return "\(Int((v / 1000).rounded()))k" }
+    if a >= 10_000 { return String(format: "%.1fk", v / 1000) }
+    return Int(v.rounded()).formatted()
+}
+
+/// Percent change from `before` to `now`, or nil when there's nothing to compare with.
+func percentChange(_ now: Double, _ before: Double) -> Double? {
+    guard before > 0 else { return nil }
+    return (now - before) / before * 100
+}

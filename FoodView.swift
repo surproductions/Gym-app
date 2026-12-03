@@ -56,12 +56,17 @@ struct FoodView: View {
                 }
 
                 if let p = person {
-                    Section("Today's goals") {
-                        GoalsCard(person: p, water: allWater.filter { $0.personID == p.id }, foods: mine,
-                                  sessions: sessions.filter { $0.personID == p.id }, bodyWeight: latestBodyWeight,
+                    let myWater = allWater.filter { $0.personID == p.id }
+                    let mySessions = sessions.filter { $0.personID == p.id }
+                    Section {
+                        WeekScoreCard(person: p, water: myWater, foods: mine, sessions: mySessions,
+                                      bodyWeight: latestBodyWeight, calorieTarget: calorieTarget, proteinTarget: proteinTarget)
+                    }
+                    Section {
+                        GoalsCard(person: p, water: myWater, foods: mine, sessions: mySessions, bodyWeight: latestBodyWeight,
                                   calorieTarget: calorieTarget, proteinTarget: proteinTarget)
                     }
-                    Section { WaterCard(person: p, water: allWater.filter { $0.personID == p.id }, bodyWeight: latestBodyWeight) }
+                    Section { WaterCard(person: p, water: myWater, bodyWeight: latestBodyWeight) }
                 }
 
                 Section { todayCard }
@@ -77,15 +82,13 @@ struct FoodView: View {
                 }
 
                 Section {
+                    // The title stays exactly centered (the camera icon is balanced on the other side).
                     Button {
                         showLog = true
                     } label: {
-                        Label("Log a meal", systemImage: "camera.fill")
-                            .font(.headline)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 6)
+                        CenteredLabel("Log a meal", systemImage: "camera.fill")
                     }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(PrimaryButtonStyle())
                     .listRowBackground(Color.clear)
                     .listRowInsets(EdgeInsets())
                 }
@@ -152,45 +155,59 @@ struct FoodView: View {
         }
     }
 
+    /// Bento: a big calories tile, then protein, carbs and fat.
     private var todayCard: some View {
         let kcal = today.reduce(0) { $0 + $1.calories }
         let protein = today.reduce(0) { $0 + $1.protein }
         let carbs = today.reduce(0) { $0 + $1.carbs }
         let fat = today.reduce(0) { $0 + $1.fat }
-        return VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .firstTextBaseline) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("CALORIES").font(.caption).foregroundStyle(.secondary)
-                    Text("\(Int(kcal))").font(.system(size: 36, weight: .bold, design: .rounded).monospacedDigit())
-                    + Text(" / \(Int(calorieTarget))").font(.headline).foregroundColor(.secondary)
+        let left = calorieTarget - kcal
+        return VStack(spacing: 10) {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(alignment: .firstTextBaseline) {
+                    HStack(spacing: 5) {
+                        SymbolBox(name: "flame.fill", size: 12).foregroundStyle(.orange)
+                        Text("CALORIES").font(.caption2.weight(.bold)).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Text(left > 0 ? "\(Int(left)) to go" : "Target hit ✓")
+                        .font(.caption.weight(.bold))
+                        .foregroundStyle(left > 0 ? Color.secondary : Color.green)
                 }
-                Spacer()
-                let left = calorieTarget - kcal
-                Text(left > 0 ? "\(Int(left)) to go" : "Target hit ✓")
-                    .font(.headline)
-                    .foregroundStyle(left > 0 ? Color.secondary : Color.green)
+                (Text("\(Int(kcal))").font(.system(size: 36, weight: .bold, design: .rounded).monospacedDigit())
+                 + Text(" / \(Int(calorieTarget)) kcal").font(.subheadline.weight(.semibold)).foregroundColor(.secondary))
+                    .contentTransition(.numericText(value: kcal))
+                    .animation(.snappy, value: kcal)
+                ProgressCapsule(value: kcal / max(1, calorieTarget), tint: .orange, height: 10)
             }
-            ProgressView(value: min(kcal, calorieTarget), total: max(1, calorieTarget)).tint(.orange)
+            .padding(14)
+            .background(Design.tileFill, in: RoundedRectangle(cornerRadius: Design.tileCorner, style: .continuous))
+            .staggeredAppear(0)
 
-            HStack(spacing: 16) {
-                macro("Protein", protein, target: proteinTarget, color: .red)
-                macro("Carbs", carbs, target: nil, color: .blue)
-                macro("Fat", fat, target: nil, color: .yellow)
+            HStack(spacing: 10) {
+                macroTile("Protein", "\(Int(protein))/\(Int(proteinTarget)) g", progress: protein / max(1, proteinTarget),
+                          color: .red, index: 1)
+                // Carbs and fat: the bar shows their share of today's calories.
+                macroTile("Carbs", "\(Int(carbs)) g", progress: kcal > 0 ? carbs * 4 / kcal : 0, color: .blue, index: 2)
+                macroTile("Fat", "\(Int(fat)) g", progress: kcal > 0 ? fat * 9 / kcal : 0, color: .yellow, index: 3)
             }
         }
         .padding(.vertical, 4)
     }
 
-    private func macro(_ label: String, _ value: Double, target: Double?, color: Color) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(label.uppercased()).font(.caption2).foregroundStyle(.secondary)
-            Text(target.map { "\(Int(value)) / \(Int($0)) g" } ?? "\(Int(value)) g")
-                .font(.subheadline.bold().monospacedDigit())
-            if let target {
-                ProgressView(value: min(value, target), total: max(1, target)).tint(color)
-            }
+    private func macroTile(_ label: String, _ value: String, progress: Double, color: Color, index: Int) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(label.uppercased()).font(.caption2.weight(.bold)).foregroundStyle(.secondary)
+            Text(value)
+                .font(.subheadline.weight(.bold).monospacedDigit())
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+            ProgressCapsule(value: progress, tint: color, height: 6)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(12)
+        .background(Design.tileFill, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .staggeredAppear(index)
     }
 
     private var pastDays: [(day: Date, kcal: Double, protein: Double)] {

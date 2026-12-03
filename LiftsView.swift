@@ -48,6 +48,9 @@ struct LiftsView: View {
                     Section { PersonPicker() }
                 }
                 if let p = person {
+                    TrendsSection(person: p, sets: sets.filter { $0.personID == p.id },
+                                  sessions: sessions.filter { $0.personID == p.id },
+                                  bodyWeights: bodyWeights.filter { $0.personID == p.id })
                     BodyWeightProgress(person: p, entries: bodyWeights.filter { $0.personID == p.id })
                     CheckInSection(person: p, sets: sets.filter { $0.personID == p.id },
                                    sessions: sessions.filter { $0.personID == p.id },

@@ -66,16 +66,29 @@ final class WatchModel: NSObject, ObservableObject, WCSessionDelegate {
         send([WatchKeys.action: WatchKeys.logSet, WatchKeys.slotID: ex.id, WatchKeys.exerciseID: ex.exerciseID,
               WatchKeys.weight: weight, WatchKeys.reps: reps])
         // Show it right away; the iPhone sends the real numbers back.
+        var finished = false
+        var nextName: String?
         if var c = ctx, let i = c.exercises.firstIndex(where: { $0.id == ex.id }) {
             c.exercises[i].setsDone += 1
             c.exercises[i].weight = weight
             c.exercises[i].lastReps = reps
             if c.exercises[i].setsDone >= c.exercises[i].targetSets { c.exercises[i].done = true }
+            finished = c.exercises[i].done
+            if finished {
+                // The next unfinished exercise after this one (wrapping around).
+                let order = Array(c.exercises[(i + 1)...]) + Array(c.exercises[..<i])
+                nextName = order.first { !$0.done }?.name
+            }
             c.inProgress = true
             ctx = c
         }
         WKInterfaceDevice.current().play(.success)
-        startRest(seconds: ex.rest, label: ex.name)
+        if !finished {
+            startRest(seconds: ex.rest, label: ex.name)
+        } else if let nextName {
+            // That was the last set: the rest leads into the next exercise.
+            startRest(seconds: ex.rest, label: "Up next: \(nextName)")
+        }
         if !HeartTracker.shared.running { HeartTracker.shared.start() }
     }
 
@@ -265,12 +278,21 @@ struct ExerciseScreen: View {
                     .digitalCrownRotation($weight, from: 0, through: 600, by: 2.5, sensitivity: .medium,
                                           isContinuous: false, isHapticFeedbackEnabled: true)
 
-                    HStack {
-                        Button { reps = max(1, reps - (ex.timed ? 5 : 1)) } label: { Image(systemName: "minus") }
+                    // Same-size − and + on either side of the value, evenly spaced.
+                    HStack(spacing: 6) {
+                        Button { reps = max(1, reps - (ex.timed ? 5 : 1)) } label: {
+                            Image(systemName: "minus").font(.body.bold()).frame(maxWidth: .infinity)
+                        }
+                        .frame(width: 44)
+                        .accessibilityLabel(ex.timed ? "Shorter" : "Fewer reps")
                         Text(ex.timed ? "\(reps)s" : "\(reps)")
                             .font(.title3.bold().monospacedDigit())
-                            .frame(minWidth: 44)
-                        Button { reps += ex.timed ? 5 : 1 } label: { Image(systemName: "plus") }
+                            .frame(maxWidth: .infinity)
+                        Button { reps += ex.timed ? 5 : 1 } label: {
+                            Image(systemName: "plus").font(.body.bold()).frame(maxWidth: .infinity)
+                        }
+                        .frame(width: 44)
+                        .accessibilityLabel(ex.timed ? "Longer" : "More reps")
                     }
 
                     Button {

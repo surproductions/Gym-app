@@ -155,12 +155,14 @@ enum Reminders {
 enum RestNotifier {
     static let id = "rest-timer"
 
-    static func schedule(at end: Date, exerciseName: String) {
+    /// `body` says what's next: "Next set: Bench press", or "Next exercise: Overhead press · 3 × 8 at 95 lb"
+    /// when the rest follows an exercise that was just finished.
+    static func schedule(at end: Date, body: String) {
         let center = UNUserNotificationCenter.current()
         center.removePendingNotificationRequests(withIdentifiers: [id])
         let content = UNMutableNotificationContent()
         content.title = "Rest's up ⏱"
-        content.body = "Next set: \(exerciseName)"
+        content.body = body
         content.sound = .default
         let interval = max(1, end.timeIntervalSinceNow)
         center.add(UNNotificationRequest(identifier: id, content: content,
