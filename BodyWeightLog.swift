@@ -19,52 +19,68 @@ enum BodyWeightLog {
     }
 }
 
-/// A big number with − and + (0.2 lb steps) that you can also type into.
+/// A big number with − and + (0.2 lb steps). Tap the number to type one in.
+///
+/// The text field only exists while you're typing: a text field in a sheet that's sliding up made the sheet and
+/// the field keep re-measuring each other forever, which froze the app on Workout Complete.
 struct WeightInput: View {
     @Binding var value: Double
     var tint: Color = .pink
     @State private var text = ""
+    @State private var editing = false
     @FocusState private var focused: Bool
 
     var body: some View {
         HStack(spacing: 14) {
             stepButton("minus", -0.2)
-            VStack(spacing: 0) {
-                TextField("0", text: $text)
-                    .keyboardType(.decimalPad)
-                    .multilineTextAlignment(.center)
-                    .font(.system(size: 48, weight: .bold, design: .rounded).monospacedDigit())
-                    .focused($focused)
-                    .onChange(of: text) { _, t in
-                        if let v = Double(t.replacingOccurrences(of: ",", with: ".")), abs(v - value) > 0.001 { value = v }
-                    }
-                // An inline Done instead of a keyboard toolbar: toolbars inside sheets can hang SwiftUI.
-                if focused {
-                    Button("Done") { focused = false }
+            VStack(spacing: 2) {
+                if editing {
+                    TextField("0", text: $text)
+                        .keyboardType(.decimalPad)
+                        .multilineTextAlignment(.center)
+                        .font(.system(size: 44, weight: .bold, design: .rounded).monospacedDigit())
+                        .frame(width: 150, height: 56)
+                        .focused($focused)
+                        .onAppear { focused = true }
+                        .onSubmit(finishEditing)
+                    Button("Done", action: finishEditing)
                         .font(.subheadline.weight(.bold))
                         .padding(.horizontal, 14).padding(.vertical, 4)
                         .background(tint.opacity(0.16), in: Capsule())
                         .foregroundStyle(tint)
                 } else {
-                    Text("lb").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+                    Button {
+                        text = Self.format(value)
+                        editing = true
+                    } label: {
+                        Text(Self.format(value))
+                            .font(.system(size: 44, weight: .bold, design: .rounded).monospacedDigit())
+                            .foregroundStyle(.primary)
+                            .contentTransition(.numericText(value: value))
+                            .animation(.snappy, value: value)
+                            .frame(width: 150, height: 56)
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("\(Self.format(value)) pounds. Tap to type a weight")
+                    Text("lb · tap to type").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
                 }
             }
             .frame(maxWidth: .infinity)
             stepButton("plus", 0.2)
         }
-        .onAppear { text = Self.format(value) }
-        .onChange(of: value) { _, v in
-            let t = Self.format(v)
-            if !focused && t != text { text = t }
-        }
+    }
+
+    private func finishEditing() {
+        if let v = Double(text.replacingOccurrences(of: ",", with: ".")), v > 0 { value = (v * 10).rounded() / 10 }
+        focused = false
+        editing = false
     }
 
     private func stepButton(_ symbol: String, _ delta: Double) -> some View {
         Button {
             UIImpactFeedbackGenerator(style: .light).impactOccurred()
-            focused = false
+            if editing { finishEditing() }
             value = max(0, ((value + delta) * 10).rounded() / 10)
-            text = Self.format(value)
         } label: {
             Image(systemName: symbol)
                 .font(.title3.weight(.bold))

@@ -85,12 +85,42 @@ final class FinishWorkoutUITests: XCTestCase {
         }
     }
 
-    func testBisectNoResumeBar() { finishInList(["dbgNoResumeBar"]) }
-    func testBisectNoSync() { finishInList(["dbgNoSync"]) }
-    func testBisectNoLiveActivity() { finishInList(["dbgNoLive"]) }
-    func testBisectNoSummary() { finishInList(["dbgNoSummary"]) }
-    func testBisectNoHome() { finishInList(["dbgNoHome"]) }
-    func testBisectAllOff() { finishInList(["dbgNoResumeBar", "dbgNoSync", "dbgNoLive", "dbgNoSummary", "dbgNoHome"]) }
+    /// The full-screen exercise mode opens, logs a set and closes without freezing.
+    func testFullScreenExerciseOpensAndLogs() {
+        let app = launch()
+        let workoutTab = app.tabBars.buttons["Workout"]
+        XCTAssertTrue(workoutTab.waitForExistence(timeout: 20))
+        workoutTab.tap()
+        let start = button(app, containing: "Start exercise")
+        XCTAssertTrue(start.waitForExistence(timeout: 10), "No Start exercise button")
+        start.tap()
+        let logSet = button(app, containing: "Log set")
+        XCTAssertTrue(logSet.waitForExistence(timeout: 15), "Full-screen mode didn't open (the app may have frozen)")
+        logSet.tap()
+        let close = app.buttons["Close full screen"]
+        XCTAssertTrue(close.waitForExistence(timeout: 15), "The app stopped responding after logging a set")
+        close.tap()
+        XCTAssertTrue(app.tabBars.buttons["Home"].waitForExistence(timeout: 15))
+    }
+
+    /// Log weight from the Progress tab opens and saves without freezing.
+    func testLogWeightFromProgress() {
+        let app = launch()
+        let progress = app.tabBars.buttons["Progress"]
+        XCTAssertTrue(progress.waitForExistence(timeout: 20))
+        progress.tap()
+        let log = button(app, containing: "Log weight")
+        scrollTo(log, in: app)
+        XCTAssertTrue(log.exists, "No Log weight button on Progress")
+        log.tap()
+        let save = button(app, containing: "Save weight")
+        XCTAssertTrue(save.waitForExistence(timeout: 15), "Body weight screen didn't open (the app may have frozen)")
+        save.tap()
+        let done = app.buttons["Done"]
+        XCTAssertTrue(done.waitForExistence(timeout: 15), "The app stopped responding after saving")
+        done.tap()
+        XCTAssertTrue(app.tabBars.buttons["Home"].waitForExistence(timeout: 15))
+    }
 
     func testFinishWorkoutButtonInList() {
         let app = launch()
