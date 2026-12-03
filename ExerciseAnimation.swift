@@ -931,8 +931,9 @@ enum FigureRenderer {
 
     static func torsoMuscles(_ ctx: GraphicsContext, _ hl: MuscleHighlight, shoulder: CGPoint, hip: CGPoint) {
         if let c = hl.tint(.back) { band(ctx, shoulder, hip, 0.06, 0.66, shift: -2.6, width: 5, color: c) }
-        if let c = hl.tint(.chest) { band(ctx, shoulder, hip, 0.1, 0.45, shift: 2.6, width: 5, color: c) }
-        if let c = hl.tint(.core) { band(ctx, shoulder, hip, 0.52, 0.92, shift: 2.4, width: 4.4, color: c) }
+        if let c = hl.tint(.core) { band(ctx, shoulder, hip, 0.6, 0.94, shift: 2.4, width: 4.4, color: c) }
+        // The chest runs a little further down so it still shows past the arm in presses and push-ups.
+        if let c = hl.tint(.chest) { band(ctx, shoulder, hip, 0.05, 0.58, shift: 2.5, width: 5.4, color: c) }
     }
 
     static func legMuscles(_ ctx: GraphicsContext, _ hl: MuscleHighlight, hip: CGPoint, knee: CGPoint, far: Bool) {

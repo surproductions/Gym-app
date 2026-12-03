@@ -16,16 +16,22 @@ jobs:
         run: xcodegen generate
 
       - name: Build (unsigned)
+        # No -sdk flag: the destination builds the app and widget for iPhone and the embedded Watch app
+        # for watchOS. Forcing -sdk iphoneos built the Watch app for iPhone, and its icon failed.
         run: |
           xcodebuild -project GymLog.xcodeproj -scheme GymLog -configuration Release \
-            -sdk iphoneos -destination 'generic/platform=iOS' \
+            -destination 'generic/platform=iOS' \
             -derivedDataPath build \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
             build
 
       - name: Ad-hoc sign with entitlements
+        # Inside out: the Watch app and the widget first, then the app that contains them.
         run: |
           APP=build/Build/Products/Release-iphoneos/GymLog.app
+          if [ -d "$APP/Watch/GymLogWatch.app" ]; then
+            codesign -f -s - --entitlements GymLogWatch.entitlements "$APP/Watch/GymLogWatch.app"
+          fi
           codesign -f -s - --entitlements GymLogWidget.entitlements "$APP/PlugIns/GymLogWidget.appex"
           codesign -f -s - --entitlements GymLog.entitlements "$APP"
 
