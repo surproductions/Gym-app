@@ -167,8 +167,19 @@ struct WorkoutView: View {
                         } label: {
                             Label("Mark all exercises done", systemImage: "checkmark.circle")
                         }
+                        // The pop-up is attached to this button, so it opens right next to it.
                         Button("Discard this workout", role: .destructive) {
                             confirmDiscard = true
+                        }
+                        .confirmationDialog("Discard this workout?", isPresented: $confirmDiscard, titleVisibility: .visible) {
+                            Button("Discard", role: .destructive) {
+                                if let s = activeSession { context.delete(s) }
+                                stopRest()
+                                LiveWorkout.end()
+                            }
+                            Button("Keep going", role: .cancel) {}
+                        } message: {
+                            Text("The timer and checkmarks are removed. Weights and sets you logged stay saved.")
                         }
                     }
                 }
@@ -195,15 +206,6 @@ struct WorkoutView: View {
                     if let pr = prBanner { prBar(pr) }
                     if restEnd > 0 { restBar }
                 }
-            }
-            .confirmationDialog("Discard this workout?", isPresented: $confirmDiscard, titleVisibility: .visible) {
-                Button("Discard", role: .destructive) {
-                    if let s = activeSession { context.delete(s) }
-                    stopRest()
-                    LiveWorkout.end()
-                }
-            } message: {
-                Text("The timer and checkmarks are removed. Weights and sets you logged stay saved.")
             }
             .sheet(item: $swapSlot) { slot in
                 SwapSheet(slot: slot, current: effective(slot)) { choice, permanent in

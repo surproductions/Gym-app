@@ -60,6 +60,9 @@ struct ContentView: View {
     // Split into a few steps: as one long chain this was too much for the compiler to type-check in time.
     var body: some View {
         let themed = tabs
+            .modifier(MinimizeTabBarOnScroll())
+            // No scroll bars anywhere, for a cleaner look.
+            .scrollIndicators(.hidden)
             .sensoryFeedback(.selection, trigger: tab)
             .tint(Theme.named(themeID).accent)
             .fontDesign(Theme.named(themeID).font)
@@ -291,6 +294,21 @@ struct ContentView: View {
         }
         if let person { scheduleRecap(person, days: days) }
         PhoneBridge.shared.pushContext()
+    }
+}
+
+/// iOS 26: the tab bar shrinks away while you scroll down and comes back when you scroll up.
+struct MinimizeTabBarOnScroll: ViewModifier {
+    func body(content: Content) -> some View {
+        #if compiler(>=6.2)
+        if #available(iOS 26.0, *) {
+            content.tabBarMinimizeBehavior(.onScrollDown)
+        } else {
+            content
+        }
+        #else
+        content
+        #endif
     }
 }
 
