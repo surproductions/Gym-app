@@ -56,7 +56,7 @@ jobs:
           name: GymLog-ipa
           path: GymLog.ipa
 
-  # Runs alongside the build; the IPA is uploaded either way. Includes the backup-compatibility tests.
+  # Runs after the build; the IPA is uploaded either way. Includes the backup-compatibility tests.
   test:
     # After the build, not beside it: two Mac jobs at once left one waiting until GitHub cancelled it.
     # always(): the tests still run (and report) when the build fails.
