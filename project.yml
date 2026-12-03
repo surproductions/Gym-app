@@ -132,7 +132,7 @@ targets:
         INFOPLIST_KEY_NSHealthUpdateUsageDescription: Gym Log saves your strength workouts to Apple Health.
         TARGETED_DEVICE_FAMILY: "4"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
-  # Unit tests (Product → Test in Xcode, or the "Tests" workflow): old backups must keep importing.
+  # Unit tests (Product → Test in Xcode, and the "test" job in Build IPA): old backups must keep importing.
   GymLogTests:
     type: bundle.unit-test
     platform: iOS
