@@ -859,10 +859,11 @@ enum FigureRenderer {
     // Colors
     // Soft tones that follow light and dark mode (ink on light backgrounds, near-white on dark), no heavy outlines.
     static let outline = Color.primary.opacity(0.10)
-    static let nearBody = tone(light: 0x2B2F36, dark: 0xEEF0F4)
-    static let torsoColor = tone(light: 0x5A606A, dark: 0xB8BDC6)
-    static let farBody = tone(light: 0xC6CAD1, dark: 0x4B5059)
-    static let propColor = tone(light: 0xB4B9C1, dark: 0x5C626B)
+    // A white "clay mannequin" (shaded like 3D tubes) and charcoal equipment, as in the reference.
+    static let nearBody = tone(light: 0xF1F2F5, dark: 0xECEEF2)
+    static let torsoColor = tone(light: 0xE6E8EC, dark: 0xDEE1E6)
+    static let farBody = tone(light: 0xC4C8CF, dark: 0x9AA0A9)
+    static let propColor = tone(light: 0x3A3F47, dark: 0x6A707A)
 
     /// An opaque color with a light-mode and a dark-mode value.
     static func tone(light: UInt32, dark: UInt32) -> Color {
@@ -874,10 +875,17 @@ enum FigureRenderer {
     }
 
     static func limb(_ ctx: GraphicsContext, _ pts: [CGPoint], width: CGFloat, color: Color) {
-        var path = Path()
-        path.move(to: pts[0])
-        for p in pts.dropFirst() { path.addLine(to: p) }
-        ctx.stroke(path, with: .color(color), style: StrokeStyle(lineWidth: width, lineCap: .round, lineJoin: .round))
+        func path(_ dx: CGFloat, _ dy: CGFloat) -> Path {
+            var p = Path()
+            p.move(to: CGPoint(x: pts[0].x + dx, y: pts[0].y + dy))
+            for q in pts.dropFirst() { p.addLine(to: CGPoint(x: q.x + dx, y: q.y + dy)) }
+            return p
+        }
+        let round = { (w: CGFloat) in StrokeStyle(lineWidth: w, lineCap: .round, lineJoin: .round) }
+        ctx.stroke(path(0.6, 1.0), with: .color(.black.opacity(0.10)), style: round(width + 0.6))   // contact shadow
+        ctx.stroke(path(0, 0), with: .color(color), style: round(width))                             // body
+        ctx.stroke(path(width * 0.2, width * 0.24), with: .color(.black.opacity(0.09)), style: round(width * 0.55))   // shade
+        ctx.stroke(path(-width * 0.2, -width * 0.24), with: .color(.white.opacity(0.75)), style: round(width * 0.34))  // highlight
     }
 
     static func disc(_ ctx: GraphicsContext, _ c: CGPoint, _ r: CGFloat, _ color: Color, hub: Bool = true) {
@@ -896,6 +904,25 @@ enum FigureRenderer {
         p.move(to: a)
         p.addLine(to: b)
         ctx.stroke(p, with: .color(color), style: StrokeStyle(lineWidth: w, lineCap: .round))
+    }
+
+    /// A cable machine: an upright, a weight stack, a foot, and an arm out to the pulley.
+    static func drawCableTower(_ ctx: GraphicsContext, anchor: CGPoint) {
+        let right = anchor.x > 60
+        let post = right ? min(anchor.x + 5, 116) : max(anchor.x - 5, 4)
+        let stackX = right ? post - 1 : post - 7
+        let metal = propColor
+        line(ctx, CGPoint(x: post - 10, y: 92), CGPoint(x: post + 10, y: 92), 3, metal)          // foot
+        line(ctx, CGPoint(x: post, y: 92), CGPoint(x: post, y: -10), 3.4, metal)                 // upright
+        line(ctx, CGPoint(x: post - 0.8, y: 90), CGPoint(x: post - 0.8, y: -8), 0.8, .white.opacity(0.22))
+        if anchor.y < 30 { line(ctx, CGPoint(x: post, y: -10), CGPoint(x: anchor.x, y: -10), 2.6, metal) }
+        for i in 0..<7 {                                                                            // weight stack
+            let y = 52 + CGFloat(i) * 4.4
+            ctx.fill(Path(roundedRect: CGRect(x: stackX, y: y, width: 8, height: 3.6), cornerRadius: 0.8),
+                     with: .color(metal))
+            ctx.fill(Path(CGRect(x: stackX, y: y, width: 8, height: 0.7)), with: .color(.white.opacity(0.18)))
+        }
+        line(ctx, CGPoint(x: stackX + 4, y: -8), CGPoint(x: stackX + 4, y: 52), 0.6, Color(white: 0.3).opacity(0.7))
     }
 
     static func drawProps(_ ctx: GraphicsContext, _ props: [Prop]) {
@@ -939,6 +966,8 @@ enum FigureRenderer {
         let p1 = CGPoint(x: a.x + dx * t1 + nx * shift, y: a.y + dy * t1 + ny * shift)
         line(ctx, p0, p1, width * 2.1, color.opacity(0.22))   // glow
         line(ctx, p0, p1, width, color)
+        line(ctx, CGPoint(x: p0.x - 0.4, y: p0.y - 0.5), CGPoint(x: p1.x - 0.4, y: p1.y - 0.5), width * 0.35,
+             .white.opacity(0.28))                              // gloss
     }
 
     static func torsoMuscles(_ ctx: GraphicsContext, _ hl: MuscleHighlight, shoulder: CGPoint, hip: CGPoint) {
@@ -1012,8 +1041,9 @@ enum FigureRenderer {
 
         // Cables and landmine behind the body
         if let anchor = m.cable {
-            line(ctx, anchor, nh, 0.9, Color.secondary.opacity(0.8))
-            disc(ctx, anchor, 2.4, propColor, hub: false)
+            drawCableTower(ctx, anchor: anchor)
+            line(ctx, anchor, nh, 0.8, Color(white: 0.25).opacity(0.85))
+            disc(ctx, anchor, 2.8, propColor)
         }
         if let pivot = m.landmine {
             let dx = nh.x - pivot.x, dy = nh.y - pivot.y
@@ -1036,7 +1066,9 @@ enum FigureRenderer {
         if let hl { torsoMuscles(ctx, hl, shoulder: shoulder, hip: hip) }
         let hr: CGFloat = 6.4
         let headRect = CGRect(x: head.x - hr, y: head.y - hr, width: hr * 2, height: hr * 2)
-        ctx.fill(Path(ellipseIn: headRect), with: .color(nearBody))
+        ctx.fill(Path(ellipseIn: headRect), with: .radialGradient(Gradient(colors: [.white, nearBody, farBody]),
+                                                                   center: CGPoint(x: head.x - hr * 0.35, y: head.y - hr * 0.4),
+                                                                   startRadius: 0, endRadius: hr * 1.6))
         ctx.stroke(Path(ellipseIn: headRect), with: .color(outline), lineWidth: 0.9)
 
         // Gear held against the body
@@ -1097,7 +1129,9 @@ enum FigureRenderer {
         }
         let hr: CGFloat = 6.4
         let headRect = CGRect(x: head.x - hr, y: head.y - hr, width: hr * 2, height: hr * 2)
-        ctx.fill(Path(ellipseIn: headRect), with: .color(nearBody))
+        ctx.fill(Path(ellipseIn: headRect), with: .radialGradient(Gradient(colors: [.white, nearBody, farBody]),
+                                                                   center: CGPoint(x: head.x - hr * 0.35, y: head.y - hr * 0.4),
+                                                                   startRadius: 0, endRadius: hr * 1.6))
         ctx.stroke(Path(ellipseIn: headRect), with: .color(outline), lineWidth: 0.9)
 
         func arm(_ root: CGPoint, _ sign: CGFloat, moving: Bool) {
@@ -1153,10 +1187,13 @@ struct MuscleHighlight {
     static let color = Color(red: 1.0, green: 0.33, blue: 0.24)
 
     /// The color for a muscle (dimmer on the far side of the body), or nil when it isn't worked.
+    /// Cool blue for the muscles that help.
+    static let support = Color(red: 0.30, green: 0.62, blue: 1.0)
+
     func tint(_ m: Muscle, far: Bool = false) -> Color? {
-        let strength: Double = m == main ? 0.95 : (others.contains(m) ? 0.55 : 0)
-        guard strength > 0 else { return nil }
-        return Self.color.opacity(far ? strength * 0.6 : strength)
+        if m == main { return Self.color.opacity(far ? 0.6 : 0.95) }
+        if others.contains(m) { return Self.support.opacity(far ? 0.45 : 0.8) }
+        return nil
     }
 }
 
@@ -1178,7 +1215,7 @@ struct MuscleChips: View {
             ForEach(Array(muscles.enumerated()), id: \.element) { i, m in
                 HStack(spacing: 5) {
                     Circle()
-                        .fill(MuscleHighlight.color.opacity(i == 0 ? 0.95 : 0.55))
+                        .fill(i == 0 ? MuscleHighlight.color : MuscleHighlight.support)
                         .frame(width: 8, height: 8)
                     Text(m.rawValue)
                         .font(.caption.weight(i == 0 ? .bold : .medium))
@@ -1190,7 +1227,7 @@ struct MuscleChips: View {
                 }
                 .padding(.horizontal, 9)
                 .padding(.vertical, 5)
-                .background(MuscleHighlight.color.opacity(i == 0 ? 0.16 : 0.08), in: Capsule())
+                .background((i == 0 ? MuscleHighlight.color : MuscleHighlight.support).opacity(0.13), in: Capsule())
             }
         }
         .accessibilityElement(children: .ignore)
