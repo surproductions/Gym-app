@@ -197,21 +197,38 @@ private struct HomeContent: View {
     let data: HomeData
     @Binding var tab: AppTab
 
+    @AppStorage(SectionPrefs.key) private var sections = ""
+
+    private func on(_ s: AppSection) -> Bool { SectionPrefs.isOn(s, in: sections) }
+
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
             PersonPicker()
             HomeGreeting(name: person.name).staggeredAppear(0)
-            TodayGoalsCard(data: data) { tab = .food }.staggeredAppear(1)
-            NextWorkoutCard(data: data) {
-                // Start actually starts it (Resume just goes to it).
-                if data.live == nil { WorkoutStart.request(dayID: data.nextDay.id) }
-                tab = .workout
+            if on(.homeGoals) {
+                TodayGoalsCard(data: data) { tab = .food }.staggeredAppear(1)
             }
-            .staggeredAppear(2)
+            if on(.homeUpNext) {
+                NextWorkoutCard(data: data) {
+                    // Start actually starts it (Resume just goes to it).
+                    if data.live == nil { WorkoutStart.request(dayID: data.nextDay.id) }
+                    tab = .workout
+                }
+                .staggeredAppear(2)
+            }
             // Friends right under Up next, so their progress and activity are the first thing after your own plan.
-            FriendsHomeCard(person: person).id(person.id).staggeredAppear(3)
-            WeekStrip(data: data) { tab = .calendar }.staggeredAppear(4)
-            ProgressPreview(data: data) { tab = .progress }
+            if on(.homeFriends) {
+                FriendsHomeCard(person: person).id(person.id).staggeredAppear(3)
+            }
+            if on(.homeBalance) {
+                CalorieBalanceLoader(person: person).id(person.id)
+            }
+            if on(.homeWeek) {
+                WeekStrip(data: data) { tab = .calendar }.staggeredAppear(4)
+            }
+            if on(.homeProgress) {
+                ProgressPreview(data: data) { tab = .progress }
+            }
         }
         .padding()
         .padding(.bottom, 20)

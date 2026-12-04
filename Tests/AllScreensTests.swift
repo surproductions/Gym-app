@@ -120,6 +120,8 @@ final class AllScreensTests: XCTestCase {
         show("Plans", PlanPickerSheet(context: PlanContext(goalWeight: 160, bodyWeight: 170, workoutsLast4Weeks: 12,
                                                            avgMinutes: 50, trainingDaysSet: 5, missedLast4Weeks: 3)),
              asSheet: true)
+        show("Customize tabs", NavigationStack { TabSectionsView() })
+        show("Calorie balance", ScrollView { CalorieBalanceLoader(person: person).padding() })
         show("Lift detail", NavigationStack { LiftDetailView(exercise: ex, color: .blue, points: []) })
         show("Day detail", DayDetailSheet(date: .now.addingTimeInterval(-86_400), person: person), asSheet: true)
         show("Log a meal", MealLogSheet(person: person), asSheet: true)

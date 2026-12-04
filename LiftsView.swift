@@ -18,6 +18,7 @@ struct LiftsView: View {
     @Query(sort: \FoodEntry.date) private var foods: [FoodEntry]
     @Query(sort: \WaterEntry.date) private var water: [WaterEntry]
     @AppStorage("activePersonID") private var activePersonID = ""
+    @AppStorage(SectionPrefs.key) private var sectionPrefs = ""
 
     private var person: Person? {
         people.first { $0.id.uuidString == activePersonID } ?? people.first
@@ -60,26 +61,29 @@ struct LiftsView: View {
                 if let p = person {
                     personSections(p)
                 }
-                ForEach(Program.days) { day in
-                    Section(day.title) {
-                        ForEach(day.exercises) { ex in
-                            let pts = points(for: ex)
-                            NavigationLink {
-                                LiftDetailView(exercise: ex, color: day.color, points: pts)
-                            } label: {
-                                LiftRow(exercise: ex, color: day.color, points: pts)
+                // Every exercise, by day, with its chart.
+                if on(.progressLifts) {
+                    ForEach(Program.days) { day in
+                        Section(day.title) {
+                            ForEach(day.exercises) { ex in
+                                let pts = points(for: ex)
+                                NavigationLink {
+                                    LiftDetailView(exercise: ex, color: day.color, points: pts)
+                                } label: {
+                                    LiftRow(exercise: ex, color: day.color, points: pts)
+                                }
                             }
                         }
                     }
-                }
-                if !otherExercises.isEmpty {
-                    Section("Swaps & past exercises") {
-                        ForEach(otherExercises) { ex in
-                            let pts = points(for: ex)
-                            NavigationLink {
-                                LiftDetailView(exercise: ex, color: .gray, points: pts)
-                            } label: {
-                                LiftRow(exercise: ex, color: .gray, points: pts)
+                    if !otherExercises.isEmpty {
+                        Section("Swaps & past exercises") {
+                            ForEach(otherExercises) { ex in
+                                let pts = points(for: ex)
+                                NavigationLink {
+                                    LiftDetailView(exercise: ex, color: .gray, points: pts)
+                                } label: {
+                                    LiftRow(exercise: ex, color: .gray, points: pts)
+                                }
                             }
                         }
                     }
@@ -95,13 +99,25 @@ struct LiftsView: View {
     @ViewBuilder
     private func personSections(_ p: Person) -> some View {
         let sets = mySets, sessions = mySessions, bodies = myBodyWeights
-        TrendsSection(person: p, sets: sets, sessions: sessions, bodyWeights: bodies)
-        BodyWeightProgress(person: p, entries: bodies)
-        CheckInSection(person: p, sets: sets, sessions: sessions, weights: myWeights,
-                       bodyWeights: bodies, foods: myFoods, water: myWater)
-        VolumeSection(sets: sets, sessions: sessions)
-        PRSection(sets: sets)
+        if on(.progressTrends) {
+            TrendsSection(person: p, sets: sets, sessions: sessions, bodyWeights: bodies)
+        }
+        if on(.progressBodyWeight) {
+            BodyWeightProgress(person: p, entries: bodies)
+        }
+        if on(.progressCheckIn) {
+            CheckInSection(person: p, sets: sets, sessions: sessions, weights: myWeights,
+                           bodyWeights: bodies, foods: myFoods, water: myWater)
+        }
+        if on(.progressVolume) {
+            VolumeSection(sets: sets, sessions: sessions)
+        }
+        if on(.progressRecords) {
+            PRSection(sets: sets)
+        }
     }
+
+    private func on(_ s: AppSection) -> Bool { SectionPrefs.isOn(s, in: sectionPrefs) }
 }
 
 // MARK: - Body weight toward the goal

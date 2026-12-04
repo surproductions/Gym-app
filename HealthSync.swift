@@ -71,6 +71,8 @@ final class HealthStore {
     let store = HKHealthStore()
     /// Active calories burned today (everything Apple Health counted: walking around, workouts, the Watch).
     var activeKcalToday: Double = 0
+    /// Active calories for each day of about the last 6 months, by start of day (for the calorie balance).
+    var activeKcalByDay: [Date: Double] = [:]
     /// Walks, runs and other workouts from the last 14 days, newest first.
     var recent: [CardioItem] = []
     /// Every workout in Apple Health (Apple Watch and other apps), all time, minus the ones Gym Log saved itself.
@@ -116,6 +118,8 @@ final class HealthStore {
             activeKcalToday = r.sumQuantity()?.doubleValue(for: .kilocalorie()) ?? 0
         }
 
+        await loadDailyActive()
+
         let since = cal.date(byAdding: .day, value: -14, to: startOfDay) ?? startOfDay
         let query = HKSampleQueryDescriptor(
             predicates: [.workout(HKQuery.predicateForSamples(withStart: since, end: .now))],
@@ -125,6 +129,27 @@ final class HealthStore {
             recent = workouts.map(item(from:))
         }
         await loadHistory()
+    }
+
+    /// Active calories per day for the calorie balance (today included, so far).
+    func loadDailyActive() async {
+        guard available, HealthSettings.on else { activeKcalByDay = [:]; return }
+        let cal = Calendar.current
+        let today = cal.startOfDay(for: .now)
+        let start = cal.date(byAdding: .day, value: -(CalorieBalance.sixMonths + 1), to: today) ?? today
+        let descriptor = HKStatisticsCollectionQueryDescriptor(
+            predicate: .quantitySample(type: energy, predicate: HKQuery.predicateForSamples(withStart: start, end: .now)),
+            options: .cumulativeSum,
+            anchorDate: start,
+            intervalComponents: DateComponents(day: 1))
+        guard let collection = try? await descriptor.result(for: store) else { return }
+        var out: [Date: Double] = [:]
+        collection.enumerateStatistics(from: start, to: .now) { stats, _ in
+            if let kcal = stats.sumQuantity()?.doubleValue(for: .kilocalorie()) {
+                out[cal.startOfDay(for: stats.startDate)] = kcal
+            }
+        }
+        activeKcalByDay = out
     }
 
     /// Pulls every past workout from Apple Health for the calendar.

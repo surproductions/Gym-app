@@ -21,6 +21,15 @@ struct AppSettingsView: View {
             ReminderSection()
             CalendarSyncSection()
             ThemeSection()
+            Section {
+                NavigationLink {
+                    TabSectionsView()
+                } label: {
+                    Label("Customize tabs", systemImage: "square.grid.2x2.fill")
+                }
+            } footer: {
+                Text("Choose which sections show on Home, Progress and Food & Water, to see more or less.")
+            }
             BackupSection(pickers: pickers)
             Section {
             } footer: {

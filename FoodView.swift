@@ -21,6 +21,9 @@ struct FoodView: View {
     @AppStorage(HealthSettings.onKey) private var healthOn = false
     @AppStorage(HealthSettings.eatBackKey) private var eatBack = false
     @AppStorage("savedMealsNonce") private var savedMealsNonce = 0
+    @AppStorage(SectionPrefs.key) private var sectionPrefs = ""
+
+    private func on(_ s: AppSection) -> Bool { SectionPrefs.isOn(s, in: sectionPrefs) }
 
     private var person: Person? {
         people.first { $0.id.uuidString == activePersonID } ?? people.first
@@ -59,16 +62,28 @@ struct FoodView: View {
                 if let p = person {
                     let myWater = allWater.filter { $0.personID == p.id }
                     let mySessions = sessions.filter { $0.personID == p.id }
-                    Section {
-                        GoalsCard(person: p, water: myWater, foods: mine, sessions: mySessions, bodyWeight: latestBodyWeight,
-                                  calorieTarget: calorieTarget, proteinTarget: proteinTarget)
+                    if on(.foodGoals) {
+                        Section {
+                            GoalsCard(person: p, water: myWater, foods: mine, sessions: mySessions, bodyWeight: latestBodyWeight,
+                                      calorieTarget: calorieTarget, proteinTarget: proteinTarget)
+                        }
                     }
-                    Section { WaterCard(person: p, water: myWater, bodyWeight: latestBodyWeight) }
+                    if on(.foodWater) {
+                        Section { WaterCard(person: p, water: myWater, bodyWeight: latestBodyWeight) }
+                    }
                 }
 
-                Section { todayCard }
+                if on(.foodCalories) {
+                    Section { todayCard }
+                }
 
-                ActivitySection(bodyWeight: latestBodyWeight)
+                if let p = person, on(.foodBalance) {
+                    Section { CalorieBalanceLoader(person: p, plain: true).id(p.id) }
+                }
+
+                if on(.foodActivity) {
+                    ActivitySection(bodyWeight: latestBodyWeight)
+                }
 
                 if let p = person, isGaining {
                     let kcalLeft = calorieTarget - today.reduce(0) { $0 + $1.calories }
@@ -90,7 +105,7 @@ struct FoodView: View {
                     .listRowInsets(EdgeInsets())
                 }
 
-                if let p = person {
+                if let p = person, on(.foodQuickAdd) {
                     QuickAddSection(person: p).id(p.id)
                 }
 
@@ -121,7 +136,7 @@ struct FoodView: View {
                     .onDelete { idx in idx.map { today[$0] }.forEach { context.delete($0) } }
                 }
 
-                if !pastDays.isEmpty {
+                if !pastDays.isEmpty, on(.foodWeekChart) {
                     Section("Last 7 days") { weekChart }
                 }
             }
