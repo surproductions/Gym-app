@@ -44,7 +44,10 @@ final class ScreenshotTests: XCTestCase {
 
     private func shoot<V: View>(_ name: String, _ view: V, dark: Bool, scroll: CGFloat = 0) {
         let host = UIHostingController(rootView: view.modelContainer(container))
-        let window = UIWindow(frame: CGRect(x: 0, y: 0, width: 393, height: 852))
+        // A window on the app's own screen, so it's really drawn (one without a scene stays blank).
+        let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
+        let window = scene.map { UIWindow(windowScene: $0) } ?? UIWindow(frame: UIScreen.main.bounds)
+        window.frame = UIScreen.main.bounds
         window.overrideUserInterfaceStyle = dark ? .dark : .light
         window.rootViewController = host
         window.makeKeyAndVisible()
