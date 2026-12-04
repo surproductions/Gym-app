@@ -2,9 +2,15 @@ name: Build IPA
 
 on:
   workflow_dispatch:
+    inputs:
+      gallery:
+        description: "Only draw the exercise animation contact sheets (no IPA, no other tests)"
+        type: boolean
+        default: false
 
 jobs:
   build:
+    if: ${{ !inputs.gallery }}
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
@@ -134,6 +140,7 @@ jobs:
             -derivedDataPath build \
             CODE_SIGNING_ALLOWED=NO \
             -test-timeouts-enabled YES -default-test-execution-time-allowance 180 -maximum-test-execution-time-allowance 300 \
+            ${{ inputs.gallery && '-only-testing:GymLogTests/AnimationGalleryTests' || '' }} \
             test 2>&1 | tee test.log | grep -E "Test Case .*(passed|failed)|error:|Executed [0-9]+ test|\*\* TEST|PROBE" \
             || { echo "---- end of the log ----"; tail -60 test.log; kill $SAMPLER 2>/dev/null; \
                  for f in $(ls -t samples/*.txt 2>/dev/null | head -3); do echo "==== SAMPLE $f"; \
@@ -147,3 +154,5 @@ jobs:
           grep -A60 "Unnatural movement" test.log | head -80 || true
           # A test that crashes never prints "passed" or "failed"; show why.
           grep -B4 -A40 -E "Fatal error|unexpected exit|Restarting after|crashed|EXC_" test.log | head -120 || true
+          # Exercise animation contact sheets (base64 JPEG), for reviewing the animations by eye.
+          grep "^GALLERY" test.log || true
