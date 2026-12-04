@@ -984,6 +984,107 @@ enum FigureRenderer {
         ctx.stroke(path(-width * 0.2, -width * 0.24), with: .color(.white.opacity(0.75)), style: round(width * 0.34))  // highlight
     }
 
+    /// One body segment chain drawn the way a real limb looks: thick at the root, narrowing to the end, with rounded
+    /// joints (a thigh tapering to the knee and the calf to the ankle, the upper arm to the elbow and wrist).
+    static func taperedLimb(_ ctx: GraphicsContext, _ pts: [CGPoint], widths w: [CGFloat], color: Color) {
+        guard pts.count >= 2, w.count == pts.count else { return }
+        func pieces(_ dx: CGFloat, _ dy: CGFloat) -> [Path] {
+            var out: [Path] = []
+            for i in 0..<(pts.count - 1) {
+                let a = pts[i], b = pts[i + 1]
+                let vx = b.x - a.x, vy = b.y - a.y
+                let len = max(0.001, hypot(vx, vy))
+                let nx = -vy / len, ny = vx / len
+                let ra = w[i] / 2, rb = w[i + 1] / 2
+                var p = Path()
+                p.move(to: CGPoint(x: a.x + nx * ra + dx, y: a.y + ny * ra + dy))
+                p.addLine(to: CGPoint(x: b.x + nx * rb + dx, y: b.y + ny * rb + dy))
+                p.addLine(to: CGPoint(x: b.x - nx * rb + dx, y: b.y - ny * rb + dy))
+                p.addLine(to: CGPoint(x: a.x - nx * ra + dx, y: a.y - ny * ra + dy))
+                p.closeSubpath()
+                out.append(p)
+            }
+            for (i, q) in pts.enumerated() {
+                let r = w[i] / 2
+                out.append(Path(ellipseIn: CGRect(x: q.x - r + dx, y: q.y - r + dy, width: r * 2, height: r * 2)))
+            }
+            return out
+        }
+        // Contact shadow, then the body pieces (opaque, so overlaps at the joints don't show).
+        for piece in pieces(0.6, 1.0) { ctx.fill(piece, with: .color(.black.opacity(0.05))) }
+        for piece in pieces(0, 0) { ctx.fill(piece, with: .color(color)) }
+        // Soft roundness: shade on one side, a highlight on the other, following the limb.
+        let thin = w.min() ?? 4
+        func offset(_ k: CGFloat) -> Path {
+            var p = Path()
+            p.move(to: CGPoint(x: pts[0].x + thin * k * 0.8, y: pts[0].y + thin * k))
+            for q in pts.dropFirst() { p.addLine(to: CGPoint(x: q.x + thin * k * 0.8, y: q.y + thin * k)) }
+            return p
+        }
+        let round = { (lw: CGFloat) in StrokeStyle(lineWidth: lw, lineCap: .round, lineJoin: .round) }
+        ctx.stroke(offset(0.22), with: .color(.black.opacity(0.08)), style: round(thin * 0.6))
+        ctx.stroke(offset(-0.24), with: .color(.white.opacity(0.7)), style: round(thin * 0.32))
+    }
+
+    /// A fist at the end of the arm.
+    static func fist(_ ctx: GraphicsContext, _ c: CGPoint, _ r: CGFloat, _ color: Color) {
+        let rect = CGRect(x: c.x - r, y: c.y - r, width: r * 2, height: r * 2)
+        ctx.fill(Path(ellipseIn: rect.offsetBy(dx: 0.4, dy: 0.6)), with: .color(.black.opacity(0.08)))
+        ctx.fill(Path(ellipseIn: rect), with: .color(color))
+        ctx.stroke(Path(ellipseIn: rect), with: .color(outline), lineWidth: 0.5)
+    }
+
+    /// A foot from the ankle, at a right angle to the shin, toes pointing the way the knee points (that's where real
+    /// toes point: forward in a squat, away from the head with feet planted on a bench press). A straight leg uses
+    /// the way the body faces instead (forward standing, into the floor in a plank).
+    static func foot(_ ctx: GraphicsContext, hip: CGPoint, knee: CGPoint, ankle: CGPoint, facing: CGVector,
+                     width: CGFloat, color: Color) {
+        let sx = ankle.x - knee.x, sy = ankle.y - knee.y
+        let sl = max(0.001, hypot(sx, sy))
+        let ux = sx / sl, uy = sy / sl
+        // How far the knee sits off the hip-to-ankle line, and to which side.
+        let lx = ankle.x - hip.x, ly = ankle.y - hip.y
+        let ll = max(0.001, hypot(lx, ly))
+        let t = ((knee.x - hip.x) * lx + (knee.y - hip.y) * ly) / (ll * ll)
+        let kx = knee.x - (hip.x + lx * t), ky = knee.y - (hip.y + ly * t)
+        let bent = hypot(kx, ky) > 1.5
+        let hint = bent ? CGVector(dx: kx, dy: ky) : facing
+        let along = hint.dx * ux + hint.dy * uy
+        var tx = hint.dx - along * ux
+        var ty = hint.dy - along * uy
+        let tl = hypot(tx, ty)
+        if tl < 0.2 { tx = -uy; ty = ux } else { tx /= tl; ty /= tl }
+        let heel = CGPoint(x: ankle.x - tx * 1.4 + ux * 1.2, y: ankle.y - ty * 1.4 + uy * 1.2)
+        let toe = CGPoint(x: ankle.x + tx * 5.6 + ux * 1.6, y: ankle.y + ty * 5.6 + uy * 1.6)
+        let round = StrokeStyle(lineWidth: width, lineCap: .round, lineJoin: .round)
+        var p = Path()
+        p.move(to: heel)
+        p.addLine(to: toe)
+        ctx.stroke(p.offsetBy(dx: 0.5, dy: 0.8), with: .color(.black.opacity(0.09)), style: round)
+        ctx.stroke(p, with: .color(color), style: round)
+    }
+
+    /// Head on a neck: slightly taller than wide, tilted with the body, with an ear toward the back so it's clear
+    /// which way the figure faces.
+    static func headAndNeck(_ ctx: GraphicsContext, shoulder: CGPoint, up: CGVector, facing: CGVector, showEar: Bool = true) {
+        line(ctx, add(shoulder, up, 1.5), add(shoulder, up, 6), 4.6, torsoColor)
+        let center = add(add(shoulder, up, 11), facing, 0.6)
+        let angle = atan2(up.dx, -up.dy)
+        let head = Path(ellipseIn: CGRect(x: -5.8, y: -6.6, width: 11.6, height: 13.2))
+            .applying(CGAffineTransform(rotationAngle: angle))
+            .applying(CGAffineTransform(translationX: center.x, y: center.y))
+        ctx.fill(head.offsetBy(dx: 0.5, dy: 0.8), with: .color(.black.opacity(0.08)))
+        ctx.fill(head, with: .radialGradient(Gradient(colors: [.white, nearBody, farBody]),
+                                             center: CGPoint(x: center.x - 2.2, y: center.y - 2.6),
+                                             startRadius: 0, endRadius: 10))
+        ctx.stroke(head, with: .color(outline), lineWidth: 0.8)
+        if showEar {
+            let ear = add(add(center, facing, -1.6), up, -0.4)
+            ctx.fill(Path(ellipseIn: CGRect(x: ear.x - 1.3, y: ear.y - 1.6, width: 2.6, height: 3.2)),
+                     with: .color(farBody.opacity(0.7)))
+        }
+    }
+
     static func disc(_ ctx: GraphicsContext, _ c: CGPoint, _ r: CGFloat, _ color: Color, hub: Bool = true) {
         let rect = CGRect(x: c.x - r, y: c.y - r, width: r * 2, height: r * 2)
         ctx.fill(Path(ellipseIn: rect), with: .radialGradient(Gradient(colors: [color.opacity(0.75), color]),
@@ -1148,24 +1249,27 @@ enum FigureRenderer {
             disc(ctx, CGPoint(x: pivot.x + dx * 0.78, y: pivot.y + dy * 0.78), 6.5, accent)
         }
 
+        // Which way the body faces: the toes and face point this way.
+        let facing = CGVector(dx: cos(r), dy: sin(r))
+
         // Far side
         if pose.gear == .dumbbells { disc(ctx, fh, 3.8, accent.opacity(0.65)) }
-        limb(ctx, [fHip, fk_, ff], width: 6.5, color: farBody)
-        limb(ctx, [fShoulder, fe, fh], width: 5.2, color: farBody)
+        foot(ctx, hip: fHip, knee: fk_, ankle: ff, facing: facing, width: 3.2, color: farBody)
+        taperedLimb(ctx, [fHip, fk_, ff], widths: [7.6, 5.6, 4.2], color: farBody)
+        taperedLimb(ctx, [fShoulder, fe, fh], widths: [5.6, 4.4, 3.6], color: farBody)
+        fist(ctx, fh, 2.2, farBody)
         if let hl {
             legMuscles(ctx, hl, hip: fHip, knee: fk_, far: true)
             armMuscles(ctx, hl, shoulder: fShoulder, elbow: fe, hand: fh, far: true)
         }
 
-        // Torso and head
-        limb(ctx, [hip, shoulder], width: 11, color: torsoColor)
+        // Torso: hips, a narrower waist, a fuller chest pushed slightly forward, then the shoulders; head on a neck.
+        let waist = add(hip, up, torso * 0.38)
+        let chest = add(add(hip, up, torso * 0.74), facing, 0.9)
+        _ = head
+        headAndNeck(ctx, shoulder: shoulder, up: up, facing: facing)
+        taperedLimb(ctx, [hip, waist, chest, shoulder], widths: [10.4, 9.2, 12.6, 10.4], color: torsoColor)
         if let hl { torsoMuscles(ctx, hl, shoulder: shoulder, hip: hip) }
-        let hr: CGFloat = 6.4
-        let headRect = CGRect(x: head.x - hr, y: head.y - hr, width: hr * 2, height: hr * 2)
-        ctx.fill(Path(ellipseIn: headRect), with: .radialGradient(Gradient(colors: [.white, nearBody, farBody]),
-                                                                   center: CGPoint(x: head.x - hr * 0.35, y: head.y - hr * 0.4),
-                                                                   startRadius: 0, endRadius: hr * 1.6))
-        ctx.stroke(Path(ellipseIn: headRect), with: .color(outline), lineWidth: 0.9)
 
         // Gear held against the body
         switch pose.gear {
@@ -1176,10 +1280,12 @@ enum FigureRenderer {
         }
 
         // Near side
-        limb(ctx, [hip, nk, nf], width: 7.5, color: nearBody)
+        foot(ctx, hip: hip, knee: nk, ankle: nf, facing: facing, width: 3.6, color: nearBody)
+        taperedLimb(ctx, [hip, nk, nf], widths: [8.6, 6.2, 4.6], color: nearBody)
         if let hl { legMuscles(ctx, hl, hip: hip, knee: nk, far: false) }
-        limb(ctx, [shoulder, ne, nh], width: 6, color: nearBody)
+        taperedLimb(ctx, [shoulder, ne, nh], widths: [6.4, 5.0, 4.0], color: nearBody)
         if let hl { armMuscles(ctx, hl, shoulder: shoulder, elbow: ne, hand: nh, far: false) }
+        fist(ctx, nh, 2.5, nearBody)
 
         switch pose.gear {
         case .barbell: disc(ctx, nh, 8.5, accent)
@@ -1203,15 +1309,31 @@ enum FigureRenderer {
         let ls = add(top, side, -8), rs = add(top, side, 8)
         let lh = add(hipC, side, -4.5), rh = add(hipC, side, 4.5)
 
-        limb(ctx, [lh, CGPoint(x: 54, y: 73), CGPoint(x: 53, y: 92)], width: 7.5, color: nearBody)
-        limb(ctx, [rh, CGPoint(x: 66, y: 73), CGPoint(x: 67, y: 92)], width: 7.5, color: nearBody)
+        // Feet first (toes toward the viewer, turned out a little), then the legs over them.
+        for (x, turn) in [(CGFloat(52.4), CGFloat(-1)), (CGFloat(67.6), CGFloat(1))] {
+            let footRect = CGRect(x: x - 3.4 + turn * 0.6, y: 89.6, width: 6.8, height: 3.6)
+            ctx.fill(Path(ellipseIn: footRect.offsetBy(dx: 0.4, dy: 0.6)), with: .color(.black.opacity(0.08)))
+            ctx.fill(Path(ellipseIn: footRect), with: .color(nearBody))
+        }
+        taperedLimb(ctx, [lh, CGPoint(x: 54, y: 73), CGPoint(x: 53, y: 90)], widths: [8.6, 6.2, 4.6], color: nearBody)
+        taperedLimb(ctx, [rh, CGPoint(x: 66, y: 73), CGPoint(x: 67, y: 90)], widths: [8.6, 6.2, 4.6], color: nearBody)
         if let hl, let c = hl.tint(.quads) {
             band(ctx, lh, CGPoint(x: 54, y: 73), 0.15, 0.85, shift: 0, width: 3.8, color: c)
             band(ctx, rh, CGPoint(x: 66, y: 73), 0.15, 0.85, shift: 0, width: 3.8, color: c)
         }
-        // torso as a wide shape
+        // Torso: broad shoulders, the chest, a narrower waist, then the hips.
+        let lChest = add(add(top, side, -8.6), up, -6), rChest = add(add(top, side, 8.6), up, -6)
+        let lWaist = add(add(hipC, side, -5.6), up, 9), rWaist = add(add(hipC, side, 5.6), up, 9)
         var body = Path()
-        body.move(to: ls); body.addLine(to: rs); body.addLine(to: rh); body.addLine(to: lh); body.closeSubpath()
+        body.move(to: add(ls, up, 1))
+        body.addQuadCurve(to: add(rs, up, 1), control: add(top, up, 3))
+        body.addLine(to: rChest)
+        body.addQuadCurve(to: rWaist, control: add(add(hipC, side, 7.2), up, 15))
+        body.addLine(to: add(rh, side, 1.4))
+        body.addLine(to: add(lh, side, -1.4))
+        body.addLine(to: lWaist)
+        body.addQuadCurve(to: lChest, control: add(add(hipC, side, -7.2), up, 15))
+        body.closeSubpath()
         ctx.fill(body, with: .color(torsoColor))
         ctx.stroke(body, with: .color(outline), style: StrokeStyle(lineWidth: 1, lineJoin: .round))
         if let hl {
@@ -1224,12 +1346,8 @@ enum FigureRenderer {
             }
             if let c = hl.tint(.core) { line(ctx, add(top, up, -11), add(hipC, up, 3), 4.6, c) }
         }
-        let hr: CGFloat = 6.4
-        let headRect = CGRect(x: head.x - hr, y: head.y - hr, width: hr * 2, height: hr * 2)
-        ctx.fill(Path(ellipseIn: headRect), with: .radialGradient(Gradient(colors: [.white, nearBody, farBody]),
-                                                                   center: CGPoint(x: head.x - hr * 0.35, y: head.y - hr * 0.4),
-                                                                   startRadius: 0, endRadius: hr * 1.6))
-        ctx.stroke(Path(ellipseIn: headRect), with: .color(outline), lineWidth: 0.9)
+        _ = head
+        headAndNeck(ctx, shoulder: top, up: up, facing: CGVector(dx: 0, dy: 0), showEar: false)
 
         func arm(_ root: CGPoint, _ sign: CGFloat, moving: Bool) {
             let a = (moving ? p.abduct : 4) * .pi / 180
@@ -1238,8 +1356,9 @@ enum FigureRenderer {
             let b = ((moving ? p.abduct + p.elbow : 6)) * .pi / 180
             let fore = CGVector(dx: sign * sin(b), dy: cos(b))
             let hand = add(elbow, fore, foreArm)
-            limb(ctx, [root, elbow, hand], width: 6, color: nearBody)
+            taperedLimb(ctx, [root, elbow, hand], widths: [6.4, 5.0, 4.0], color: nearBody)
             if let hl { armMuscles(ctx, hl, shoulder: root, elbow: elbow, hand: hand, far: false, centered: true) }
+            fist(ctx, hand, 2.5, nearBody)
             switch p.gear {
             case .dumbbells: disc(ctx, hand, 4.2, accent)
             case .dumbbell: if moving { disc(ctx, hand, 4.2, accent) }
@@ -1252,8 +1371,8 @@ enum FigureRenderer {
             let a = p.abduct * .pi / 180, b = (p.abduct + p.elbow) * .pi / 180
             let le = add(ls, CGVector(dx: -sin(a), dy: cos(a)), upperArm), re = add(rs, CGVector(dx: sin(a), dy: cos(a)), upperArm)
             let lhd = add(le, CGVector(dx: -sin(b), dy: cos(b)), foreArm), rhd = add(re, CGVector(dx: sin(b), dy: cos(b)), foreArm)
-            limb(ctx, [ls, le, lhd], width: 6, color: nearBody)
-            limb(ctx, [rs, re, rhd], width: 6, color: nearBody)
+            taperedLimb(ctx, [ls, le, lhd], widths: [6.4, 5.0, 4.0], color: nearBody)
+            taperedLimb(ctx, [rs, re, rhd], widths: [6.4, 5.0, 4.0], color: nearBody)
             if let hl {
                 armMuscles(ctx, hl, shoulder: ls, elbow: le, hand: lhd, far: false, centered: true)
                 armMuscles(ctx, hl, shoulder: rs, elbow: re, hand: rhd, far: false, centered: true)
