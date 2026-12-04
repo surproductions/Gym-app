@@ -7,10 +7,14 @@ on:
         description: "Only draw the exercise animation contact sheets (no IPA, no other tests)"
         type: boolean
         default: false
+      screens:
+        description: "Only take screenshots of the main screens (no IPA, no other tests)"
+        type: boolean
+        default: false
 
 jobs:
   build:
-    if: ${{ !inputs.gallery }}
+    if: ${{ !inputs.gallery && !inputs.screens }}
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
@@ -141,6 +145,7 @@ jobs:
             CODE_SIGNING_ALLOWED=NO \
             -test-timeouts-enabled YES -default-test-execution-time-allowance 180 -maximum-test-execution-time-allowance 300 \
             ${{ inputs.gallery && '-only-testing:GymLogTests/AnimationGalleryTests' || '' }} \
+            ${{ inputs.screens && '-only-testing:GymLogTests/ScreenshotTests' || '-skip-testing:GymLogTests/ScreenshotTests' }} \
             test 2>&1 | tee test.log | grep -E "Test Case .*(passed|failed)|error:|Executed [0-9]+ test|\*\* TEST|PROBE|SCREEN " \
             || { echo "---- end of the log ----"; tail -60 test.log; kill $SAMPLER 2>/dev/null; \
                  for f in $(ls -t samples/*.txt 2>/dev/null | head -3); do echo "==== SAMPLE $f"; \
