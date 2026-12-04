@@ -121,10 +121,14 @@ struct FormTipsSheet: View {
                         Text("Highlighted on the animation: the main muscle is brightest.")
                     }
                 }
-                Section {
-                    animationControls
-                } footer: {
-                    Text("Claude draws a few key poses for this exercise (about a cent, using your Claude key from Profile → Settings) and it's saved on this phone. New exercises can get one automatically: Workout options → AI animations.")
+                // Exercises with their own animation don't offer an AI one; only those showing a general stand-in
+                // (or that already have one made) do.
+                if showsAnimationControls {
+                    Section {
+                        animationControls
+                    } footer: {
+                        Text("Claude draws a few key poses for this exercise (about a cent, using your Claude key from Profile → Settings) and it's saved on this phone. New exercises can get one automatically: Workout options → AI animations.")
+                    }
                 }
                 if let tip = FormTips.builtIn[exercise.id] {
                     Section("Do this") {
@@ -165,6 +169,11 @@ struct FormTipsSheet: View {
         }
     }
 
+    private var showsAnimationControls: Bool {
+        let ai = AIMoves.shared
+        return ai.isWorking(exercise.name) || ai.has(exercise.name) || !ExerciseMoves.hasOwnMove(exercise)
+    }
+
     @ViewBuilder
     private var animationControls: some View {
         let ai = AIMoves.shared
@@ -196,8 +205,7 @@ struct FormTipsSheet: View {
             Button {
                 makeAnimation()
             } label: {
-                Label(ExerciseMoves.hasOwnMove(exercise) ? "Make a custom animation with AI" : "Create animation with AI",
-                      systemImage: "sparkles")
+                Label("Create animation with AI", systemImage: "sparkles")
             }
         }
         if let animationError {
