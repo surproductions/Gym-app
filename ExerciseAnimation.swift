@@ -42,6 +42,9 @@ struct FrontPose {
     var side: Double = 0
     var gear: Gear = .dumbbells
     var oneArm = false
+    /// How far the arms point toward the viewer (0 = out in the picture, 1 = straight at the viewer, so they look
+    /// short). Lets a front view show hands held out in front, like the start of a band pull-apart or face pull.
+    var forward: Double = 0
 }
 
 enum Prop {
@@ -236,7 +239,7 @@ enum ExerciseMoves {
     // MARK: Presses
 
     /// Lying on a flat bench: the bench ends at the hips, knees bent about 90° with the feet flat on the floor.
-    static let benchLegs = ik(86, G, 6, -14)
+    static let benchLegs = ik(83, G, 6, -14)
     static let flatBench = Prop.bench(22, 74, 68)
 
     static func benchPress(_ gear: Gear, closeGrip: Bool = false) -> Move {
@@ -448,8 +451,8 @@ enum ExerciseMoves {
     /// Seen from the front: arms reach forward, then pull apart to the "goalpost" finish, elbows high and wide
     /// at shoulder height with the hands by the ears (a side view can't show the elbows flaring out).
     static let facePull: Move = {
-        Move(front: [FrontPose(abduct: 60, elbow: 22, gear: .handle), FrontPose(abduct: 88, elbow: 96, gear: .handle)],
-             seconds: 2.4)
+        Move(front: [FrontPose(abduct: 86, elbow: 4, gear: .handle, forward: 0.9),
+                     FrontPose(abduct: 88, elbow: 96, gear: .handle)], seconds: 2.4)
     }()
 
     /// Chest-supported row: chest down on an incline bench, arms hanging, then the elbows drive back.
@@ -692,7 +695,9 @@ enum ExerciseMoves {
     }
 
     static let pullApart: Move = {
-        Move(front: [FrontPose(abduct: 74, elbow: 0, gear: .band), FrontPose(abduct: 92, elbow: 0, gear: .band)], seconds: 2)
+        // Arms straight out in front at shoulder height (pointing at the viewer), then pulled apart wide.
+        Move(front: [FrontPose(abduct: 90, elbow: 0, gear: .band, forward: 0.92),
+                     FrontPose(abduct: 90, elbow: 0, gear: .band, forward: 0)], seconds: 2)
     }()
 
     static let sideBend: Move = {
@@ -976,7 +981,8 @@ enum FigureRenderer {
              nearForearm: lerp(a.nearForearm, b.nearForearm, t), farForearm: lerp(a.farForearm, b.farForearm, t))
     }
     static func lerp(_ a: FrontPose, _ b: FrontPose, _ t: Double) -> FrontPose {
-        FrontPose(abduct: lerp(a.abduct, b.abduct, t), elbow: lerp(a.elbow, b.elbow, t), side: lerp(a.side, b.side, t), gear: a.gear, oneArm: a.oneArm)
+        FrontPose(abduct: lerp(a.abduct, b.abduct, t), elbow: lerp(a.elbow, b.elbow, t), side: lerp(a.side, b.side, t), gear: a.gear,
+                  oneArm: a.oneArm, forward: lerp(a.forward, b.forward, t))
     }
 
     /// Which two frames to blend at this moment, and how far between them.
@@ -1407,11 +1413,13 @@ enum FigureRenderer {
         @discardableResult
         func arm(_ root: CGPoint, _ sign: CGFloat, moving: Bool) -> CGPoint {
             let a = (moving ? p.abduct : 4) * .pi / 180
+            // Arms pointing at the viewer look shorter.
+            let shorten = CGFloat(1 - 0.82 * (moving ? p.forward : 0))
             let upper = CGVector(dx: sign * sin(a), dy: cos(a))
-            let elbow = add(root, upper, upperArm)
+            let elbow = add(root, upper, upperArm * shorten)
             let b = ((moving ? p.abduct + p.elbow : 6)) * .pi / 180
             let fore = CGVector(dx: sign * sin(b), dy: cos(b))
-            let hand = add(elbow, fore, foreArm)
+            let hand = add(elbow, fore, foreArm * shorten)
             taperedLimb(ctx, [root, elbow, hand], widths: [6.4, 5.0, 4.0], color: nearBody)
             if let hl { armMuscles(ctx, hl, shoulder: root, elbow: elbow, hand: hand, far: false, centered: true) }
             fist(ctx, hand, 2.5, nearBody)
