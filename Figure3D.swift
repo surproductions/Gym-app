@@ -123,98 +123,112 @@ enum Figure3D {
         ctx.fill(shadow, with: .color(.black.opacity(0.10)))
     }
 
+    /// The dark outline every part gets, like an inked cartoon, so overlapping limbs stay easy to tell apart.
+    static let ink = Color(white: 0.06).opacity(0.92)
+
     private static func render(_ item: Item, _ cam: Camera3D, _ ctx: GraphicsContext, bodyCenter: CGFloat) {
-        // Parts on the far side of the body are a little darker, so near and far limbs read apart.
-        let shade = item.kind == .body || item.kind == .head
-            ? min(0.26, max(0, (bodyCenter - item.depth) / 22 * 0.26 + 0.05)) : 0
+        // The side of the body away from the viewer is a darker grey, so the near arm and leg stand out in front.
+        var shade: CGFloat = 0
+        if item.kind == .body {
+            let t = min(1, max(0, (bodyCenter - item.depth) / 9))
+            shade = 0.04 + 0.44 * t
+        }
+        let ow = max(1.0, cam.scale * 0.95)      // outline thickness on each side, in points
+        let inked = item.kind != .muscle && item.kind != .cable
         switch item.shape {
         case .taper(let pts, let w):
             let proj = pts.map { cam.project($0) }
-            let screen = proj.map(\.0)
             let widths = zip(w, proj).map { $0 * $1.2 }
-            taper(ctx, screen, widths, item.color, shade: shade, gloss: item.kind == .body)
+            taper(ctx, proj.map(\.0), widths, item.color, shade: shade, outline: inked ? ow : 0,
+                  gloss: item.kind == .body)
         case .ball(let c, let r):
             let (p, _, k) = cam.project(c)
             let rr = r * k
             let rect = CGRect(x: p.x - rr, y: p.y - rr, width: rr * 2, height: rr * 2)
-            ctx.fill(Path(ellipseIn: rect), with: .radialGradient(Gradient(colors: [.white, item.color, FigureRenderer.farBody]),
-                                                                   center: CGPoint(x: p.x - rr * 0.35, y: p.y - rr * 0.4),
-                                                                   startRadius: 0, endRadius: rr * 1.6))
+            if inked { ctx.fill(Path(ellipseIn: rect.insetBy(dx: -ow, dy: -ow)), with: .color(ink)) }
+            ctx.fill(Path(ellipseIn: rect), with: .color(item.color))
             if shade > 0 { ctx.fill(Path(ellipseIn: rect), with: .color(.black.opacity(shade))) }
-            ctx.stroke(Path(ellipseIn: rect), with: .color(.black.opacity(0.22)), lineWidth: max(0.6, rr * 0.08))
+            if item.kind != .muscle {
+                // A soft light from the upper left.
+                ctx.fill(Path(ellipseIn: rect), with: .radialGradient(Gradient(colors: [.white.opacity(0.4), .white.opacity(0)]),
+                                                                      center: CGPoint(x: p.x - rr * 0.38, y: p.y - rr * 0.42),
+                                                                      startRadius: 0, endRadius: rr * 0.9))
+            }
         case .slab(let pts, let thick):
             let proj = pts.map { cam.project($0) }
             var path = Path()
             path.addLines(proj.map(\.0))
             path.closeSubpath()
             let k = proj.map(\.2).reduce(0, +) / CGFloat(max(1, proj.count))
-            let style = StrokeStyle(lineWidth: thick * k, lineCap: .round, lineJoin: .round)
+            let width = thick * k
+            if inked {
+                ctx.stroke(path, with: .color(ink), style: StrokeStyle(lineWidth: width + ow * 2, lineCap: .round, lineJoin: .round))
+            }
+            let style = StrokeStyle(lineWidth: width, lineCap: .round, lineJoin: .round)
             ctx.fill(path, with: .color(item.color))
             ctx.stroke(path, with: .color(item.color), style: style)
             if shade > 0 {
                 ctx.fill(path, with: .color(.black.opacity(shade)))
                 ctx.stroke(path, with: .color(.black.opacity(shade)), style: style)
             }
-            if item.kind == .body {
-                ctx.stroke(path, with: .color(.black.opacity(0.18)),
-                           style: StrokeStyle(lineWidth: thick * k + max(0.8, k * 0.7), lineCap: .round, lineJoin: .round))
-                ctx.stroke(path, with: .color(item.color), style: style)
-                if shade > 0 { ctx.stroke(path, with: .color(.black.opacity(shade)), style: style) }
-            }
         case .disc(let c, let axis, let r, let thick):
             let n = axis.normalized
             let helper = abs(n.y) < 0.9 ? P3(x: 0, y: 1, z: 0) : P3(x: 1, y: 0, z: 0)
             let u = n.cross(helper).normalized, v = n.cross(u).normalized
-            func ring(_ at: P3) -> Path {
-                var p = Path()
-                for k in 0...28 {
-                    let a = CGFloat(k) / 28 * 2 * .pi
-                    let pt = cam.project(at + u * (r * cos(a)) + v * (r * sin(a))).0
-                    if k == 0 { p.move(to: pt) } else { p.addLine(to: pt) }
+            func ring(_ at: P3) -> [CGPoint] {
+                (0..<32).map { k in
+                    let a = CGFloat(k) / 32 * 2 * .pi
+                    return cam.project(at + u * (r * cos(a)) + v * (r * sin(a))).0
                 }
-                p.closeSubpath()
-                return p
             }
-            // The side facing the camera is drawn last.
+            func closed(_ pts: [CGPoint]) -> Path { var p = Path(); p.addLines(pts); p.closeSubpath(); return p }
+            // The face toward the camera is drawn last; the rim joins the two faces.
             let a = c + n * (thick / 2), b = c - n * (thick / 2)
             let (front, back) = cam.project(a).1 > cam.project(b).1 ? (a, b) : (b, a)
-            let backRing = ring(back), frontRing = ring(front)
-            ctx.fill(backRing, with: .color(item.color))
-            ctx.fill(backRing, with: .color(.black.opacity(0.35)))
-            ctx.stroke(backRing, with: .color(.black.opacity(0.3)), lineWidth: 0.8)
-            // Sides of the plate: the outline of both rings together.
-            for k in stride(from: 0, to: 28, by: 1) {
-                let ang = CGFloat(k) / 28 * 2 * .pi
-                let off = u * (r * cos(ang)) + v * (r * sin(ang))
-                var side = Path()
-                side.move(to: cam.project(back + off).0)
-                side.addLine(to: cam.project(front + off).0)
-                ctx.stroke(side, with: .color(item.color), lineWidth: 2.2)
-                ctx.stroke(side, with: .color(.black.opacity(0.25)), lineWidth: 2.2)
+            let backPts = ring(back), frontPts = ring(front)
+            var rim = Path()
+            for k in 0..<32 {
+                let j = (k + 1) % 32
+                var q = Path()
+                q.addLines([backPts[k], backPts[j], frontPts[j], frontPts[k]])
+                q.closeSubpath()
+                rim.addPath(q)
             }
-            ctx.fill(frontRing, with: .color(item.color))
-            ctx.stroke(frontRing, with: .color(.black.opacity(0.35)), lineWidth: 0.9)
+            if inked {
+                let all = closed(backPts)
+                ctx.stroke(all, with: .color(ink), lineWidth: ow * 2)
+                ctx.stroke(rim, with: .color(ink), style: StrokeStyle(lineWidth: ow * 2, lineJoin: .round))
+                ctx.stroke(closed(frontPts), with: .color(ink), lineWidth: ow * 2)
+            }
+            ctx.fill(closed(backPts), with: .color(item.color))
+            ctx.fill(rim, with: .color(item.color))
+            ctx.fill(rim, with: .color(.black.opacity(0.32)))
+            ctx.fill(closed(frontPts), with: .color(item.color))
+            if inked { ctx.stroke(closed(frontPts), with: .color(ink.opacity(0.6)), lineWidth: max(0.7, ow * 0.6)) }
             let hub = cam.project(front)
-            let hr = r * 0.22 * hub.2
+            let hr = r * 0.2 * hub.2
             ctx.fill(Path(ellipseIn: CGRect(x: hub.0.x - hr, y: hub.0.y - hr, width: hr * 2, height: hr * 2)),
-                     with: .color(.white.opacity(0.5)))
+                     with: .color(.black.opacity(0.35)))
         case .line(let a, let b, let w):
             let pa = cam.project(a), pb = cam.project(b)
             var p = Path()
             p.move(to: pa.0)
             p.addLine(to: pb.0)
-            ctx.stroke(p, with: .color(item.color), style: StrokeStyle(lineWidth: w * (pa.2 + pb.2) / 2, lineCap: .round))
+            let width = w * (pa.2 + pb.2) / 2
+            if inked { ctx.stroke(p, with: .color(ink), style: StrokeStyle(lineWidth: width + ow * 2, lineCap: .round)) }
+            ctx.stroke(p, with: .color(item.color), style: StrokeStyle(lineWidth: width, lineCap: .round))
         case .face(let pts):
             var p = Path()
             p.addLines(pts.map { cam.project($0).0 })
             p.closeSubpath()
             ctx.fill(p, with: .color(item.color))
-            ctx.stroke(p, with: .color(.black.opacity(0.25)), lineWidth: 0.7)
+            ctx.stroke(p, with: .color(ink), style: StrokeStyle(lineWidth: ow * 1.4, lineJoin: .round))
         }
     }
 
-    /// A limb in screen space: thick at the root, narrowing to the end, rounded joints, a soft highlight.
-    private static func taper(_ ctx: GraphicsContext, _ pts: [CGPoint], _ w: [CGFloat], _ color: Color, shade: CGFloat, gloss: Bool) {
+    /// A limb in screen space: thick at the root, narrowing to the end, rounded joints, inked edge, a soft highlight.
+    private static func taper(_ ctx: GraphicsContext, _ pts: [CGPoint], _ w: [CGFloat], _ color: Color, shade: CGFloat,
+                              outline ow: CGFloat, gloss: Bool) {
         guard pts.count >= 2 else { return }
         var pieces: [Path] = []
         for i in 0..<(pts.count - 1) {
@@ -235,26 +249,27 @@ enum Figure3D {
             let r = w[i] / 2
             pieces.append(Path(ellipseIn: CGRect(x: q.x - r, y: q.y - r, width: r * 2, height: r * 2)))
         }
-        // A thin dark edge all round (one pass under the fill), so limbs stay readable against the body.
-        if gloss {
-            for (i, q) in pts.enumerated() {
-                let r = w[i] / 2 + 0.6
-                ctx.fill(Path(ellipseIn: CGRect(x: q.x - r, y: q.y - r, width: r * 2, height: r * 2)), with: .color(.black.opacity(0.16)))
-            }
-            for i in 0..<(pts.count - 1) {
-                var p = Path()
-                p.move(to: pts[i]); p.addLine(to: pts[i + 1])
-                ctx.stroke(p, with: .color(.black.opacity(0.16)), style: StrokeStyle(lineWidth: (w[i] + w[i + 1]) / 2 + 1.2, lineCap: .round))
+        if ow > 0 {
+            // The outline is the same shape grown by `ow`: each piece stroked twice as wide underneath the fill.
+            for piece in pieces {
+                ctx.stroke(piece, with: .color(ink), style: StrokeStyle(lineWidth: ow * 2, lineCap: .round, lineJoin: .round))
             }
         }
-        for piece in pieces { ctx.fill(piece, with: .color(color)) }
-        if shade > 0 { for piece in pieces { ctx.fill(piece, with: .color(.black.opacity(shade))) } }
+        // Filled as one layer, so the shading lies evenly over the pieces where they overlap.
+        let bounds = pieces.reduce(CGRect.null) { $0.union($1.boundingRect) }.insetBy(dx: -2, dy: -2)
+        ctx.drawLayer { layer in
+            for piece in pieces { layer.fill(piece, with: .color(color)) }
+            if shade > 0 {
+                layer.blendMode = .sourceAtop
+                layer.fill(Path(bounds), with: .color(.black.opacity(shade)))
+            }
+        }
         if gloss {
             var hl = Path()
             let thin = w.min() ?? 3
-            hl.move(to: CGPoint(x: pts[0].x - thin * 0.18, y: pts[0].y - thin * 0.22))
-            for q in pts.dropFirst() { hl.addLine(to: CGPoint(x: q.x - thin * 0.18, y: q.y - thin * 0.22)) }
-            ctx.stroke(hl, with: .color(.white.opacity(0.55)), style: StrokeStyle(lineWidth: thin * 0.3, lineCap: .round, lineJoin: .round))
+            hl.move(to: CGPoint(x: pts[0].x - thin * 0.2, y: pts[0].y - thin * 0.24))
+            for q in pts.dropFirst() { hl.addLine(to: CGPoint(x: q.x - thin * 0.2, y: q.y - thin * 0.24)) }
+            ctx.stroke(hl, with: .color(.white.opacity(0.3)), style: StrokeStyle(lineWidth: thin * 0.28, lineCap: .round, lineJoin: .round))
         }
     }
 
@@ -309,25 +324,25 @@ enum Figure3D {
         let nkP = place(nk, -hh), nfP = place(nf, -hh)
         let fkP = place(fk, hh), ffP = place(ff, hh)
 
-        items.append(Item(shape: .taper([shN, neP, nhP], [5.8, 4.8, 3.9]), color: body))
-        items.append(Item(shape: .taper([shF, feP, fhP], [5.8, 4.8, 3.9]), color: body))
-        items.append(Item(shape: .ball(nhP, 2.4), color: body))
-        items.append(Item(shape: .ball(fhP, 2.4), color: body))
-        items.append(Item(shape: .taper([hpN, nkP, nfP], [8.2, 6.0, 4.6]), color: body))
-        items.append(Item(shape: .taper([hpF, fkP, ffP], [8.2, 6.0, 4.6]), color: body))
+        items.append(Item(shape: .taper([shN, neP, nhP], [7.0, 6.0, 5.0]), color: body))
+        items.append(Item(shape: .taper([shF, feP, fhP], [7.0, 6.0, 5.0]), color: body))
+        items.append(Item(shape: .ball(nhP, 3.2), color: body))
+        items.append(Item(shape: .ball(fhP, 3.2), color: body))
+        items.append(Item(shape: .taper([hpN, nkP, nfP], [10.0, 7.8, 6.0]), color: body))
+        items.append(Item(shape: .taper([hpF, fkP, ffP], [10.0, 7.8, 6.0]), color: body))
         // Feet: toes where the knee points (or where the body faces with a straight leg), as in the side view.
         for (k, a, lat) in [(nk, nf, -hh), (fk, ff, hh)] {
             let toe2 = toePoint(hip: hip, knee: k, ankle: a, facing: face2)
-            items.append(Item(shape: .taper([place(a, lat), place(toe2, lat)], [4.2, 3.6]), color: body))
+            items.append(Item(shape: .taper([place(a, lat), place(toe2, lat)], [5.6, 4.8]), color: body))
         }
         // Torso as a solid block from the hips to the shoulders, a neck and the head.
         let chestN = place(FigureRenderer.add(hip, up2, FigureRenderer.torso * 0.72), -sh + 0.4) + forward * 0.8
         let chestF = place(FigureRenderer.add(hip, up2, FigureRenderer.torso * 0.72), sh - 0.4) + forward * 0.8
-        items.append(Item(shape: .slab([shN, shF, chestF, hpF, hpN, chestN], 6.4), color: torsoC))
+        items.append(Item(shape: .slab([shN, shF, chestF, hpF, hpN, chestN], 8.6), color: torsoC))
         let neckBase = place(FigureRenderer.add(shoulder, up2, 1.5), 0)
         let headC = place(FigureRenderer.add(shoulder, up2, 11), 0) + forward * 0.6
-        items.append(Item(shape: .taper([neckBase, place(FigureRenderer.add(shoulder, up2, 6), 0)], [4.4, 4.4]), color: torsoC))
-        items.append(Item(shape: .ball(headC, 6.4), color: body, kind: .head))
+        items.append(Item(shape: .taper([neckBase, place(FigureRenderer.add(shoulder, up2, 6), 0)], [5.6, 5.6]), color: torsoC))
+        items.append(Item(shape: .ball(headC, 7.4), color: body, kind: .head))
 
         if let hl {
             muscles(hl, shoulders: (shN, shF), elbows: (neP, feP), hands: (nhP, fhP), hips: (hpN, hpF), knees: (nkP, fkP),
@@ -415,15 +430,15 @@ enum Figure3D {
 
         // Legs and feet
         for (hp, knee, ankle) in [(lh, P3(x: -6, y: 19, z: 0.5), P3(x: -7, y: 2, z: 0)), (rh, P3(x: 6, y: 19, z: 0.5), P3(x: 7, y: 2, z: 0))] {
-            items.append(Item(shape: .taper([hp, knee, ankle], [8.2, 6.0, 4.6]), color: body))
+            items.append(Item(shape: .taper([hp, knee, ankle], [10.0, 7.8, 6.0]), color: body))
             let toe = ankle + P3(x: ankle.x > 0 ? 1.2 : -1.2, y: 0, z: 5.6)
-            items.append(Item(shape: .taper([ankle + P3(x: 0, y: 0, z: -1), toe], [4.2, 3.6]), color: body))
+            items.append(Item(shape: .taper([ankle + P3(x: 0, y: 0, z: -1), toe], [5.6, 4.8]), color: body))
         }
         // Torso, neck, head
         let lc = top - sideV * 6.4 - up * 7, rc = top + sideV * 6.4 - up * 7
-        items.append(Item(shape: .slab([top - sideV * 5.6, top + sideV * 5.6, rc, rh, lh, lc], 6.4), color: torsoC))
-        items.append(Item(shape: .taper([top + up * 1.5, top + up * 6], [4.4, 4.4]), color: torsoC))
-        items.append(Item(shape: .ball(top + up * 11 + forward * 0.6, 6.4), color: body, kind: .head))
+        items.append(Item(shape: .slab([top - sideV * 5.6, top + sideV * 5.6, rc, rh, lh, lc], 8.6), color: torsoC))
+        items.append(Item(shape: .taper([top + up * 1.5, top + up * 6], [5.6, 5.6]), color: torsoC))
+        items.append(Item(shape: .ball(top + up * 11 + forward * 0.6, 7.4), color: body, kind: .head))
 
         // Arms (pointing toward the viewer as much as `forward` says)
         func arm(_ root: P3, _ sign: CGFloat, moving: Bool) -> (P3, P3) {
@@ -436,8 +451,8 @@ enum Figure3D {
             }
             let elbow = root + dir(a) * FigureRenderer.upperArm
             let hand = elbow + dir(b) * FigureRenderer.foreArm
-            items.append(Item(shape: .taper([root, elbow, hand], [5.8, 4.8, 3.9]), color: body))
-            items.append(Item(shape: .ball(hand, 2.4), color: body))
+            items.append(Item(shape: .taper([root, elbow, hand], [7.0, 6.0, 5.0]), color: body))
+            items.append(Item(shape: .ball(hand, 3.2), color: body))
             return (elbow, hand)
         }
         let (le, lhand) = arm(ls, -1, moving: !p.oneArm)
