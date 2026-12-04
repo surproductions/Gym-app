@@ -1614,7 +1614,7 @@ struct ExerciseThumb: View {
     var body: some View {
         let accent = Theme.named(themeID).accent == .primary ? Color.blue : Theme.named(themeID).accent
         let shape = RoundedRectangle(cornerRadius: size * 0.26, style: .continuous)
-        ExerciseFigure(move: move, fps: 20, muscles: muscles, spin: false, interactive: false)
+        ExerciseFigure(move: move, fps: 15, muscles: muscles, spin: false, interactive: false)
             .padding(3)
             .frame(width: size, height: size)
             .opacity(working ? 0.35 : 1)

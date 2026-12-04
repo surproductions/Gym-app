@@ -136,21 +136,22 @@ enum Figure3D {
             let t = min(1, max(0, (bodyCenter - item.depth) / 9))
             shade = 0.04 + 0.44 * t
         }
+        // One solid, darker colour (no see-through overlay), so each part is filled in a single cheap pass.
+        let fill = shade > 0 ? darker(item.color, by: shade, in: ctx.environment) : item.color
         let ow = max(1.0, cam.scale * 0.95)      // outline thickness on each side, in points
         let inked = item.kind != .muscle && item.kind != .cable
         switch item.shape {
         case .taper(let pts, let w):
             let proj = pts.map { cam.project($0) }
             let widths = zip(w, proj).map { $0 * $1.2 }
-            taper(ctx, proj.map(\.0), widths, item.color, shade: shade, outline: inked ? ow : 0,
+            taper(ctx, proj.map(\.0), widths, fill, outline: inked ? ow : 0,
                   gloss: item.kind == .body)
         case .ball(let c, let r):
             let (p, _, k) = cam.project(c)
             let rr = r * k
             let rect = CGRect(x: p.x - rr, y: p.y - rr, width: rr * 2, height: rr * 2)
             if inked { ctx.fill(Path(ellipseIn: rect.insetBy(dx: -ow, dy: -ow)), with: .color(ink)) }
-            ctx.fill(Path(ellipseIn: rect), with: .color(item.color))
-            if shade > 0 { ctx.fill(Path(ellipseIn: rect), with: .color(.black.opacity(shade))) }
+            ctx.fill(Path(ellipseIn: rect), with: .color(fill))
             if item.kind != .muscle {
                 // A soft light from the upper left.
                 ctx.fill(Path(ellipseIn: rect), with: .radialGradient(Gradient(colors: [.white.opacity(0.4), .white.opacity(0)]),
@@ -168,12 +169,8 @@ enum Figure3D {
                 ctx.stroke(path, with: .color(ink), style: StrokeStyle(lineWidth: width + ow * 2, lineCap: .round, lineJoin: .round))
             }
             let style = StrokeStyle(lineWidth: width, lineCap: .round, lineJoin: .round)
-            ctx.fill(path, with: .color(item.color))
-            ctx.stroke(path, with: .color(item.color), style: style)
-            if shade > 0 {
-                ctx.fill(path, with: .color(.black.opacity(shade)))
-                ctx.stroke(path, with: .color(.black.opacity(shade)), style: style)
-            }
+            ctx.fill(path, with: .color(fill))
+            ctx.stroke(path, with: .color(fill), style: style)
         case .disc(let c, let axis, let r, let thick):
             let n = axis.normalized
             let helper = abs(n.y) < 0.9 ? P3(x: 0, y: 1, z: 0) : P3(x: 1, y: 0, z: 0)
@@ -219,6 +216,13 @@ enum Figure3D {
         }
     }
 
+    /// `color` with its light turned down by `amount` (0…1), as a solid colour.
+    private static func darker(_ color: Color, by amount: CGFloat, in env: EnvironmentValues) -> Color {
+        let r = color.resolve(in: env)
+        let k = Float(max(0, 1 - amount))
+        return Color(Color.Resolved(colorSpace: .sRGB, red: r.red * k, green: r.green * k, blue: r.blue * k, opacity: r.opacity))
+    }
+
     /// The smallest convex outline around a set of points (monotone chain).
     private static func convexHull(_ points: [CGPoint]) -> [CGPoint] {
         let pts = points.sorted { $0.x == $1.x ? $0.y < $1.y : $0.x < $1.x }
@@ -239,7 +243,7 @@ enum Figure3D {
     }
 
     /// A limb in screen space: thick at the root, narrowing to the end, rounded joints, inked edge, a soft highlight.
-    private static func taper(_ ctx: GraphicsContext, _ pts: [CGPoint], _ w: [CGFloat], _ color: Color, shade: CGFloat,
+    private static func taper(_ ctx: GraphicsContext, _ pts: [CGPoint], _ w: [CGFloat], _ color: Color,
                               outline ow: CGFloat, gloss: Bool) {
         guard pts.count >= 2 else { return }
         var pieces: [Path] = []
@@ -267,15 +271,7 @@ enum Figure3D {
                 ctx.stroke(piece, with: .color(ink), style: StrokeStyle(lineWidth: ow * 2, lineCap: .round, lineJoin: .round))
             }
         }
-        // Filled as one layer, so the shading lies evenly over the pieces where they overlap.
-        let bounds = pieces.reduce(CGRect.null) { $0.union($1.boundingRect) }.insetBy(dx: -2, dy: -2)
-        ctx.drawLayer { layer in
-            for piece in pieces { layer.fill(piece, with: .color(color)) }
-            if shade > 0 {
-                layer.blendMode = .sourceAtop
-                layer.fill(Path(bounds), with: .color(.black.opacity(shade)))
-            }
-        }
+        for piece in pieces { ctx.fill(piece, with: .color(color)) }
         if gloss {
             var hl = Path()
             let thin = w.min() ?? 3

@@ -51,7 +51,10 @@ final class AllScreensTests: XCTestCase {
         let extra = Date().timeIntervalSince(start) - seconds
         print("SCREEN \(name): \(String(format: "%.2f", extra)) s over")
         XCTAssertLessThan(extra, 3, "\(name) stalled the app")
+        // Take this screen down before the next one, so its animations stop and can't slow the next measurement.
         window.isHidden = true
+        window.rootViewController?.dismiss(animated: false)
+        window.rootViewController = nil
         return extra
     }
 

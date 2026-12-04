@@ -141,7 +141,7 @@ jobs:
             CODE_SIGNING_ALLOWED=NO \
             -test-timeouts-enabled YES -default-test-execution-time-allowance 180 -maximum-test-execution-time-allowance 300 \
             ${{ inputs.gallery && '-only-testing:GymLogTests/AnimationGalleryTests' || '' }} \
-            test 2>&1 | tee test.log | grep -E "Test Case .*(passed|failed)|error:|Executed [0-9]+ test|\*\* TEST|PROBE" \
+            test 2>&1 | tee test.log | grep -E "Test Case .*(passed|failed)|error:|Executed [0-9]+ test|\*\* TEST|PROBE|SCREEN " \
             || { echo "---- end of the log ----"; tail -60 test.log; kill $SAMPLER 2>/dev/null; \
                  for f in $(ls -t samples/*.txt 2>/dev/null | head -3); do echo "==== SAMPLE $f"; \
                    awk '/^Call graph:/{p=1} /^Total number in stack/{p=0} p' "$f" | head -120; done; exit 1; }
