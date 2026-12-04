@@ -412,6 +412,7 @@ struct CalendarView: View {
                     .font(.title2.bold().monospacedDigit())
                     .lineLimit(1)
                     .minimumScaleFactor(0.6)
+                    .centeredUnderIcon(30)
                 Text(label).font(.caption.weight(.medium)).foregroundStyle(.secondary)
             }
         }

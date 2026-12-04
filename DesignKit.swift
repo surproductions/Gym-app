@@ -835,6 +835,14 @@ struct GradientTile: View {
     }
 }
 
+extension View {
+    /// For a big number under an icon badge: a short value (a single digit like "2") sits centered under the icon
+    /// instead of hugging its left edge; anything wider than the icon ("1h 16m") stays left-aligned.
+    func centeredUnderIcon(_ iconSize: CGFloat) -> some View {
+        frame(minWidth: iconSize, alignment: .center)
+    }
+}
+
 /// Dashboard tile: badge on top, big number, label, and an optional colored note.
 struct DashTile: View {
     let value: String
@@ -852,6 +860,7 @@ struct DashTile: View {
                     .font(.system(size: 26, weight: .bold, design: .rounded).monospacedDigit())
                     .lineLimit(1)
                     .minimumScaleFactor(0.6)
+                    .centeredUnderIcon(36)
                 Text(label).font(.subheadline).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.8)
                 if let note {
                     Text(note).font(.caption.weight(.semibold)).foregroundStyle(noteColor).lineLimit(1)
