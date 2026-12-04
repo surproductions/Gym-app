@@ -200,6 +200,17 @@ struct FoodView: View {
                     macroLine("Fat", "\(Int(fat)) g", progress: kcal > 0 ? fat * 9 / kcal : 0, color: .yellow, index: 3)
                 }
             }
+            // When burned calories are added, say so, so the goal never looks different from the one you set.
+            if healthOn && eatBack && health.activeKcalToday.rounded() > 0 {
+                let base = calorieTarget - health.activeKcalToday.rounded()
+                Label {
+                    Text("Goal \(Int(base)) + \(Int(health.activeKcalToday.rounded())) burned today")
+                        + Text(" · turn off in Activity below").foregroundColor(.secondary)
+                } icon: {
+                    Image(systemName: "flame.fill").foregroundStyle(.orange)
+                }
+                .font(.caption)
+            }
         }
         .padding(.vertical, 8)
         .accessibilityElement(children: .combine)
