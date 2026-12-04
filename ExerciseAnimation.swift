@@ -16,7 +16,7 @@ enum LimbSpec {
     case fk(Double, Double)
 }
 
-enum Gear { case none, barbell, dumbbells, dumbbell, kettle, backBar, hipBar, wheel, handle }
+enum Gear { case none, barbell, dumbbells, dumbbell, kettle, backBar, hipBar, wheel, handle, band }
 
 struct Pose {
     var hip: CGPoint
@@ -210,7 +210,9 @@ enum ExerciseMoves {
     static let legPress: Move = {
         let bent = P(40, 72, -60, arm: fk(30, 40), leg: ik(62, 52, 6, -14))
         let straight = P(40, 72, -60, arm: fk(30, 40), leg: ik(70, 46, 6, -14))
-        return Move(frames: [bent, straight], props: [.incline(CGPoint(x: 18, y: 58), CGPoint(x: 46, y: 76)), .pad(CGPoint(x: 64, y: 39), CGPoint(x: 76, y: 53))], seconds: 2.6)
+        return Move(frames: [bent, straight], props: [.box(CGRect(x: 22, y: 77, width: 34, height: 15)),
+                                                      .incline(CGPoint(x: 18, y: 58), CGPoint(x: 46, y: 76)),
+                                                      .pad(CGPoint(x: 64, y: 39), CGPoint(x: 76, y: 53))], seconds: 2.6)
     }()
 
     static func legCurl(seated: Bool) -> Move {
@@ -233,11 +235,15 @@ enum ExerciseMoves {
 
     // MARK: Presses
 
+    /// Lying on a flat bench: the bench ends at the hips, knees bent about 90° with the feet flat on the floor.
+    static let benchLegs = ik(86, G, 6, -14)
+    static let flatBench = Prop.bench(22, 74, 68)
+
     static func benchPress(_ gear: Gear, closeGrip: Bool = false) -> Move {
-        let legs = ik(90, G, 2, -12)
+        let legs = benchLegs
         let top = P(70, 64, -90, arm: ik(45, 38, 2, 14), leg: legs, gear: gear)
         let bottom = P(70, 64, -90, arm: ik(49, 56, closeGrip ? 6 : 2, 14), leg: legs, gear: gear)
-        return Move(frames: [top, bottom], props: [.bench(26, 82, 68)], seconds: 2.6)
+        return Move(frames: [top, bottom], props: [flatBench], seconds: 2.6)
     }
 
     static func inclinePress(_ gear: Gear) -> Move {
@@ -255,10 +261,10 @@ enum ExerciseMoves {
     }()
 
     static let pullover: Move = {
-        let legs = ik(90, G, 2, -12)
+        let legs = benchLegs
         let back = P(70, 64, -90, arm: ik(20, 62, 0, -6), leg: legs, gear: .kettle)
         let over = P(70, 64, -90, arm: ik(46, 38, 0, -6), leg: legs, gear: .kettle)
-        return Move(frames: [back, over], props: [.bench(26, 82, 68)], seconds: 3)
+        return Move(frames: [back, over], props: [flatBench], seconds: 3)
     }()
 
     static let machineChestPress: Move = {
@@ -357,10 +363,12 @@ enum ExerciseMoves {
     }
 
     static func dips(slow: Bool = false) -> Move {
-        let bar = CGPoint(x: 62, y: 46)
+        // Parallel bars at hip height of the top position: arms straight at the top, then the shoulders drop toward
+        // the hands; knees bent with the feet behind, off the floor the whole time.
+        let bar = CGPoint(x: 62, y: 38)
         let hands = LimbSpec.ik(bar, CGVector(dx: -10, dy: 2))
-        let top = P(58, 46, 4, arm: hands, leg: ik(48, 76, 10, 4))
-        let bottom = P(56, 60, 12, arm: hands, leg: ik(46, 90, 10, 4))
+        let top = P(58, 38, 4, arm: hands, leg: ik(46, 66, 10, 4))
+        let bottom = P(56, 52, 12, arm: hands, leg: ik(44, 80, 10, 4))
         return Move(frames: [top, bottom], props: [.dipBar(bar)], seconds: slow ? 3.6 : 2.4, slowDown: slow)
     }
 
@@ -378,18 +386,19 @@ enum ExerciseMoves {
         // head is above it, elbows driving down in front of the ribs. Knees bend a little with the feet behind.
         let bar = CGPoint(x: 60, y: 1)
         let hands = LimbSpec.ik(bar, CGVector(dx: 3, dy: 12))
-        let hang = P(60, 55, -2, arm: hands, leg: ik(52, 85, 8, 0))
+        // Knees bent with the feet behind, clearly off the floor (the bar is as high as the frame allows).
+        let hang = P(60, 55, -2, arm: hands, leg: ik(50, 78, 8, 0))
         if hangOnly {
             var b = hang
             b.hip.y -= 1
             return Move(frames: [hang, b], props: [.pullBar(bar)], seconds: 3.2)
         }
         if scap {
-            let up = P(60, 51, -4, arm: hands, leg: ik(52, 81, 8, 0))
+            let up = P(60, 51, -4, arm: hands, leg: ik(50, 74, 8, 0))
             return Move(frames: [hang, up], props: [.pullBar(bar)], seconds: 2)
         }
-        let mid = P(58.8, 41.9, -4, arm: hands, leg: ik(52, 75, 8, 0))
-        let top = P(57.7, 28.4, -6, arm: hands, leg: ik(51, 63, 8, 0))
+        let mid = P(58.8, 41.9, -4, arm: hands, leg: ik(48.8, 65, 8, 0))
+        let top = P(57.7, 28.4, -6, arm: hands, leg: ik(47.7, 51.5, 8, 0))
         return Move(frames: [hang, mid, top], props: [.pullBar(bar)], seconds: slow ? 4 : 2.6, slowDown: slow)
     }
 
@@ -443,6 +452,16 @@ enum ExerciseMoves {
              seconds: 2.4)
     }()
 
+    /// Chest-supported row: chest down on an incline bench, arms hanging, then the elbows drive back.
+    static let chestSupportedRow: Move = {
+        let hx: CGFloat = 46, hy: CGFloat = 66, lean = 55.0
+        let s = shoulder(hx, hy, lean)
+        let legs = ik(34, G, 8, 0)
+        let a = P(hx, hy, lean, arm: ik(s.x + 1, s.y + 26, -4, 8), leg: legs, gear: .dumbbells)
+        let b = P(hx, hy, lean, arm: ik(s.x - 8, s.y + 12, -12, -2), leg: legs, gear: .dumbbells)
+        return Move(frames: [a, b], props: [.incline(CGPoint(x: 48, y: 73), CGPoint(x: 72, y: 56))], seconds: 2.4)
+    }()
+
     static let rearDelt: Move = {
         let a = P(52, 58, 70, arm: fk(2, 4), leg: ik(62, G, 10, 0), gear: .dumbbells)
         let b = P(52, 58, 70, arm: fk(-70, -72), leg: ik(62, G, 10, 0), gear: .dumbbells)
@@ -467,7 +486,7 @@ enum ExerciseMoves {
         case .preacher:
             let a = P(52, 62, 10, arm: fk(42, 48), leg: ik(60, G, 10, 0), gear: gear)
             let b = P(52, 62, 10, arm: fk(42, 160), leg: ik(60, G, 10, 0), gear: gear)
-            return Move(frames: [a, b], props: [.pad(CGPoint(x: 62, y: 40), CGPoint(x: 78, y: 58))], seconds: 2.4)
+            return Move(frames: [a, b], props: [.bench(38, 62, 66), .pad(CGPoint(x: 62, y: 40), CGPoint(x: 78, y: 58))], seconds: 2.4)
         case .incline:
             let legs = ik(84, G, 2, -12)
             let a = P(60, 68, -40, arm: fk(-14, -12), leg: legs, gear: gear)
@@ -499,25 +518,31 @@ enum ExerciseMoves {
     }
 
     static let skullCrusher: Move = {
-        let legs = ik(90, G, 2, -12)
+        let legs = benchLegs
         let a = P(70, 64, -90, arm: fk(188, 186), leg: legs, gear: .barbell)
         let b = P(70, 64, -90, arm: fk(192, 262), leg: legs, gear: .barbell)
-        return Move(frames: [a, b], props: [.bench(26, 82, 68)], seconds: 2.4)
+        return Move(frames: [a, b], props: [flatBench], seconds: 2.4)
     }()
 
     // MARK: Core
 
     static func hanging(knees: Bool, toes: Bool = false, captain: Bool = false) -> Move {
         if captain {
-            let a = P(58, 50, 0, arm: fk(4, 90), leg: fk(4, 2))
-            let b = P(58, 50, 0, arm: fk(4, 90), leg: fk(100, 6))
-            return Move(frames: [a, b], props: [.pad(CGPoint(x: 50, y: 18), CGPoint(x: 50, y: 56)), .pad(CGPoint(x: 52, y: 38), CGPoint(x: 72, y: 38))], seconds: 2.4)
+            // Held up off the floor on the forearms (elbows bent 90° on the armrests), back against the pad, legs
+            // hanging; the knees come up to hip height.
+            let a = P(58, 40, 0, arm: fk(4, 90), leg: fk(4, 2))
+            let b = P(58, 40, 0, arm: fk(4, 90), leg: fk(96, 6))
+            return Move(frames: [a, b], props: [.pad(CGPoint(x: 51, y: 6), CGPoint(x: 51, y: 46)),
+                                                .pad(CGPoint(x: 54, y: 30.5), CGPoint(x: 76, y: 30.5)),
+                                                .pad(CGPoint(x: 49, y: 46), CGPoint(x: 49, y: 92)),
+                                                .pad(CGPoint(x: 76, y: 30.5), CGPoint(x: 76, y: 92))], seconds: 2.4)
         }
-        let bar = CGPoint(x: 60, y: -8)
+        // The bar as high as the frame allows, so straight legs hang clear of the floor.
+        let bar = CGPoint(x: 60, y: -12)
         let hands = LimbSpec.ik(bar, CGVector(dx: 8, dy: 4))
-        let a = P(60, 46, -2, arm: hands, leg: fk(4, 2))
+        let a = P(60, 40.5, -2, arm: hands, leg: fk(4, 2))
         // Hips swing forward under the bar so the hands stay on it.
-        let b = P(toes ? 68 : 60, toes ? 44 : 46, toes ? -18 : -6, arm: hands, leg: knees ? fk(100, 8) : (toes ? fk(150, 152) : fk(92, 92)))
+        let b = P(toes ? 68 : 60, toes ? 38.5 : 40.5, toes ? -18 : -6, arm: hands, leg: knees ? fk(100, 8) : (toes ? fk(150, 152) : fk(92, 92)))
         return Move(frames: [a, b], props: [.pullBar(bar)], seconds: 2.6)
     }
 
@@ -580,6 +605,23 @@ enum ExerciseMoves {
         let a = P(40, 70, 58, arm: ik(63, 83, 4, 8), leg: legs, gear: .wheel)
         let b = P(52, 74.6, 82, arm: ik(101.5, 85, 4, 8), leg: legs, gear: .wheel)
         return Move(frames: [a, b], seconds: 3)
+    }()
+
+    /// Low-to-high cable fly: standing, cables from low behind; the arms sweep from by the hips up and forward to
+    /// chest height with soft elbows.
+    static let cableFly: Move = {
+        let a = stand(fk(-14, -6), gear: .handle, lean: 6)
+        let b = stand(fk(100, 110), gear: .handle, lean: 6)
+        return Move(frames: [a, b], cable: CGPoint(x: 8, y: 86), seconds: 2.4)
+    }()
+
+    /// Decline sit-up: on a decline bench with the feet hooked at the high end; lie back head-low, then curl up.
+    static let declineSitUp: Move = {
+        let legs = ik(84, 58, 0, -12)
+        let a = P(64, 70, -110, arm: fk(250, 29), leg: legs)
+        let b = P(64, 70, -40, arm: fk(250, 29), leg: legs)
+        return Move(frames: [a, b], props: [.incline(CGPoint(x: 36, y: 86), CGPoint(x: 80, y: 68)),
+                                            .pad(CGPoint(x: 84, y: 61), CGPoint(x: 92, y: 61))], seconds: 2.4)
     }()
 
     static let pallof: Move = {
@@ -650,7 +692,7 @@ enum ExerciseMoves {
     }
 
     static let pullApart: Move = {
-        Move(front: [FrontPose(abduct: 74, elbow: 0, gear: .none), FrontPose(abduct: 92, elbow: 0, gear: .none)], seconds: 2)
+        Move(front: [FrontPose(abduct: 74, elbow: 0, gear: .band), FrontPose(abduct: 92, elbow: 0, gear: .band)], seconds: 2)
     }()
 
     static let sideBend: Move = {
@@ -774,7 +816,8 @@ enum ExerciseMoves {
         if has("incline") && has("press", "bench", "fly") { return inclinePress(has("barbell") ? .barbell : (has("machine") ? .handle : .dumbbells)) }
         if has("close-grip bench", "close grip bench") { return benchPress(.barbell, closeGrip: true) }
         if has("chest press") { return machineChestPress }
-        if has("bench press", "chest fly", "cable fly", "pec deck") && !has("reverse") {
+        if has("cable fly", "crossover", "low-to-high", "low to high") && !has("reverse") { return cableFly }
+        if has("bench press", "chest fly", "pec deck") && !has("reverse") {
             return benchPress(has("barbell") ? .barbell : (db || has("fly") ? .dumbbells : .barbell))
         }
 
@@ -788,6 +831,7 @@ enum ExerciseMoves {
         if has("pull-apart", "pull apart") { return pullApart }
         if has("y-t", "y t raise") { return ytRaise }
         if has("row") {
+            if has("chest-supported", "chest supported") { return chestSupportedRow }
             if has("seated", "cable", "machine") { return seatedRow }
             if has("one-arm", "single", "meadows") || (db && !has("chest")) { return dbRow }
             return bentRow(db ? .dumbbells : .barbell)
@@ -821,6 +865,7 @@ enum ExerciseMoves {
         if has("ab wheel", "rollout", "roll-out") { return abWheel }
         if has("cable crunch") { return cableCrunch }
         if has("reverse crunch") { return reverseCrunch }
+        if has("decline") && has("sit-up", "situp", "crunch") { return declineSitUp }
         if has("crunch", "sit-up", "situp") { return crunch }
         if has("dragon flag") { return lyingLegRaise }
         if has("pallof") { return pallof }
@@ -1054,8 +1099,16 @@ enum FigureRenderer {
         var ty = hint.dy - along * uy
         let tl = hypot(tx, ty)
         if tl < 0.2 { tx = -uy; ty = ux } else { tx /= tl; ty /= tl }
-        let heel = CGPoint(x: ankle.x - tx * 1.4 + ux * 1.2, y: ankle.y - ty * 1.4 + uy * 1.2)
-        let toe = CGPoint(x: ankle.x + tx * 5.6 + ux * 1.6, y: ankle.y + ty * 5.6 + uy * 1.6)
+        var heel = CGPoint(x: ankle.x - tx * 1.4 + ux * 1.2, y: ankle.y - ty * 1.4 + uy * 1.2)
+        var toe = CGPoint(x: ankle.x + tx * 5.6 + ux * 1.6, y: ankle.y + ty * 5.6 + uy * 1.6)
+        // Standing (shin upright, ankle near the floor): the toes rest on the floor, so lifted heels tip the foot
+        // down (calf raises, the back foot of a lunge) instead of the foot floating.
+        if abs(uy) > 0.7 && ankle.y > 82 {
+            let dy = min(1, max(-0.2, (91.2 - ankle.y) / 5.6))
+            let dx = (tx >= 0 ? 1 : -1) * sqrt(max(0, 1 - dy * dy))
+            toe = CGPoint(x: ankle.x + dx * 5.6, y: ankle.y + dy * 5.6)
+            heel = CGPoint(x: ankle.x - dx * 1.4, y: min(ankle.y + 0.6, 91.2))
+        }
         let round = StrokeStyle(lineWidth: width, lineCap: .round, lineJoin: .round)
         var p = Path()
         p.move(to: heel)
@@ -1139,8 +1192,10 @@ enum FigureRenderer {
                 line(ctx, CGPoint(x: p.x, y: p.y), CGPoint(x: p.x + 30, y: p.y), 2, propColor.opacity(0.6))
                 disc(ctx, p, 2.6, Color(white: 0.6), hub: false)
             case .dipBar(let p):
-                line(ctx, p, CGPoint(x: p.x, y: 92), 2.2, propColor)
-                disc(ctx, p, 2.6, Color(white: 0.6), hub: false)
+                // Parallel bars run front to back, so from the side they show as a rail with a post at each end.
+                line(ctx, CGPoint(x: p.x - 14, y: p.y), CGPoint(x: p.x - 14, y: 92), 2.2, propColor)
+                line(ctx, CGPoint(x: p.x + 14, y: p.y), CGPoint(x: p.x + 14, y: 92), 2.2, propColor)
+                line(ctx, CGPoint(x: p.x - 18, y: p.y), CGPoint(x: p.x + 18, y: p.y), 2.6, propColor)
             case .box(let r):
                 ctx.fill(Path(roundedRect: r, cornerRadius: 2), with: .color(propColor.opacity(0.8)))
             case .wall(let x):
@@ -1349,7 +1404,8 @@ enum FigureRenderer {
         _ = head
         headAndNeck(ctx, shoulder: top, up: up, facing: CGVector(dx: 0, dy: 0), showEar: false)
 
-        func arm(_ root: CGPoint, _ sign: CGFloat, moving: Bool) {
+        @discardableResult
+        func arm(_ root: CGPoint, _ sign: CGFloat, moving: Bool) -> CGPoint {
             let a = (moving ? p.abduct : 4) * .pi / 180
             let upper = CGVector(dx: sign * sin(a), dy: cos(a))
             let elbow = add(root, upper, upperArm)
@@ -1365,6 +1421,7 @@ enum FigureRenderer {
             case .handle: if moving { ctx.fill(Path(roundedRect: CGRect(x: hand.x - 3, y: hand.y - 1.4, width: 6, height: 2.8), cornerRadius: 1.2), with: .color(accent)) }
             default: break
             }
+            return hand
         }
         if p.gear == .barbell {
             // upright row: one bar between both hands
@@ -1381,8 +1438,22 @@ enum FigureRenderer {
             disc(ctx, CGPoint(x: lhd.x - 14, y: (lhd.y + rhd.y) / 2), 5, accent, hub: false)
             disc(ctx, CGPoint(x: rhd.x + 14, y: (lhd.y + rhd.y) / 2), 5, accent, hub: false)
         } else {
-            arm(ls, -1, moving: !p.oneArm)
-            arm(rs, 1, moving: true)
+            // A one-arm cable raise: the cable runs across the body from a low pulley on the other side.
+            if p.gear == .handle && p.oneArm {
+                drawCableTower(ctx, anchor: CGPoint(x: 14, y: 86))
+            }
+            let left = arm(ls, -1, moving: !p.oneArm)
+            let right = arm(rs, 1, moving: true)
+            if p.gear == .handle && p.oneArm {
+                line(ctx, CGPoint(x: 14, y: 86), right, 0.8, Color(white: 0.25).opacity(0.85))
+            }
+            if p.gear == .band {
+                // The band stretched between the hands, sagging a little until it's pulled tight.
+                var band = Path()
+                band.move(to: left)
+                band.addQuadCurve(to: right, control: CGPoint(x: (left.x + right.x) / 2, y: max(left.y, right.y) + 3))
+                ctx.stroke(band, with: .color(accent), style: StrokeStyle(lineWidth: 2.2, lineCap: .round))
+            }
         }
     }
 }
