@@ -69,6 +69,9 @@ struct Move {
     var cycle = false
     /// Quick up, slow down (negatives).
     var slowDown = false
+    /// The side-view poses are drawn as seen from the front, the body lying in the picture (the side plank). The 3D
+    /// figure turns this back into a body lying on its side.
+    var frontal = false
 }
 
 // MARK: - Library
@@ -354,7 +357,7 @@ enum ExerciseMoves {
             a.farForearm = fist
             var b = a
             b.hip.y -= 1.2
-            return Move(frames: [a, b], seconds: 3.2)
+            return Move(frames: [a, b], seconds: 3.2, frontal: true)
         }
         // Elbow on the floor right under the shoulder, forearm flat.
         let s = straightBodyShoulder(feet: f, y: 75)
@@ -1537,19 +1540,65 @@ struct ExerciseFigure: View {
     var fps: Double = 30
     /// Muscles to light up on the figure, main one first.
     var muscles: [Muscle] = []
+    /// Turn slowly around the figure so every angle shows. Off for small thumbnails, which hold a three-quarter view.
+    var spin = true
+    /// Let a finger turn the figure (drag left or right); the slow turn picks up again a few seconds after letting go.
+    var interactive = true
+    /// The starting angle (90 is the classic side view).
+    var yaw: Double = 58
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage(ThemeSettings.key) private var themeID = Theme.classic.id
+
+    /// Degrees per second of the slow turn: one full turn in about 16 seconds.
+    static let spinRate: Double = 22
+    @State private var baseYaw: Double?
+    @State private var resumeAt: Date = .distantPast
+    @State private var dragFrom: Double?
+    @State private var dragYaw: Double?
+
+    private func currentYaw(_ now: Date) -> Double {
+        if let dragYaw { return dragYaw }
+        let start = baseYaw ?? yaw
+        guard spin, !reduceMotion else { return start }
+        let since = now.timeIntervalSince(max(resumeAt, Self.epoch))
+        return start + Self.spinRate * max(0, since)
+    }
+    /// Figures that start spinning at the same time stay in step.
+    private static let epoch = Date()
 
     var body: some View {
         let accent = Theme.named(themeID).accent == .primary ? Color.blue : Theme.named(themeID).accent
         let highlight: MuscleHighlight? = muscles.isEmpty ? nil : MuscleHighlight(muscles)
-        TimelineView(.animation(minimumInterval: 1 / fps, paused: reduceMotion)) { tl in
+        TimelineView(.animation(minimumInterval: 1 / fps, paused: reduceMotion && dragYaw == nil)) { tl in
             Canvas { ctx, size in
                 let t = reduceMotion ? move.seconds * 0.25 : tl.date.timeIntervalSinceReferenceDate
-                FigureRenderer.draw(move, time: t, ctx: ctx, size: size, accent: accent, muscles: highlight)
+                Figure3D.draw(move, time: t, yaw: currentYaw(tl.date), ctx: ctx, size: size, accent: accent, muscles: highlight)
             }
         }
+        .contentShape(Rectangle())
+        .gesture(interactive ? turnGesture : nil)
         .accessibilityHidden(true)
+    }
+
+    private var turnGesture: some Gesture {
+        DragGesture(minimumDistance: 6)
+            .onChanged { g in
+                let from = dragFrom ?? currentYaw(Date())
+                if dragFrom == nil { dragFrom = from }
+                dragYaw = from - Double(g.translation.width) * 0.75
+            }
+            .onEnded { g in
+                let from = dragFrom ?? currentYaw(Date())
+                // A flick carries on a little in the same direction.
+                let fling = Double(g.predictedEndTranslation.width - g.translation.width) * 0.25
+                let end = from - Double(g.translation.width) * 0.75 - fling
+                // Hold the angle the finger left it at, then keep turning from there after a pause.
+                let pause: TimeInterval = 3
+                resumeAt = Date().addingTimeInterval(pause)
+                baseYaw = end
+                dragFrom = nil
+                withAnimation(.easeOut(duration: 0.35)) { dragYaw = nil }
+            }
     }
 }
 
@@ -1565,7 +1614,7 @@ struct ExerciseThumb: View {
     var body: some View {
         let accent = Theme.named(themeID).accent == .primary ? Color.blue : Theme.named(themeID).accent
         let shape = RoundedRectangle(cornerRadius: size * 0.26, style: .continuous)
-        ExerciseFigure(move: move, fps: 20, muscles: muscles)
+        ExerciseFigure(move: move, fps: 20, muscles: muscles, spin: false, interactive: false)
             .padding(3)
             .frame(width: size, height: size)
             .opacity(working ? 0.35 : 1)

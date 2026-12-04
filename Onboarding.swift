@@ -904,7 +904,7 @@ private struct WelcomeFigures: View {
             shape.fill(LinearGradient(colors: [tint.opacity(0.22), tint.opacity(0.05)],
                                       startPoint: .topLeading, endPoint: .bottomTrailing))
             shape.strokeBorder(tint.opacity(0.18), lineWidth: 1)
-            ExerciseFigure(move: Self.moves[index])
+            ExerciseFigure(move: Self.moves[index], interactive: false)
                 .padding(26)
                 .id(index)
                 .transition(.opacity.combined(with: .scale(scale: 0.92)))
@@ -1063,7 +1063,7 @@ private struct LiftArt: View {
 
     var body: some View {
         VStack(spacing: 10) {
-            ExerciseFigure(move: ExerciseMoves.benchPress(.barbell))
+            ExerciseFigure(move: ExerciseMoves.benchPress(.barbell), interactive: false)
                 .frame(width: 140, height: 120)
             VStack(spacing: 6) {
                 ForEach(0..<2, id: \.self) { i in

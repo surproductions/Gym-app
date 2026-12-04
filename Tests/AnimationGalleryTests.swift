@@ -46,7 +46,7 @@ final class AnimationGalleryTests: XCTestCase {
     }
 
     private struct Sheet: View {
-        let rows: [(String, Move, [Double])]
+        let rows: [(String, Move, [(Double, Double)])]
 
         var body: some View {
             VStack(alignment: .leading, spacing: 6) {
@@ -57,9 +57,10 @@ final class AnimationGalleryTests: XCTestCase {
                             .foregroundStyle(.black)
                             .frame(width: 150, alignment: .leading)
                             .lineLimit(4)
-                        ForEach(Array(row.2.enumerated()), id: \.offset) { _, t in
+                        ForEach(Array(row.2.enumerated()), id: \.offset) { _, shot in
                             Canvas { ctx, size in
-                                FigureRenderer.draw(row.1, time: t, ctx: ctx, size: size, accent: .blue)
+                                Figure3D.draw(row.1, time: shot.0, yaw: shot.1, ctx: ctx, size: size, accent: .blue,
+                                              muscles: MuscleHighlight([.chest, .triceps]))
                             }
                             .frame(width: 120, height: 114)
                             .background(Color(white: 0.97))
@@ -80,11 +81,16 @@ final class AnimationGalleryTests: XCTestCase {
         var page = 0
         for start in stride(from: 0, to: all.count, by: perPage) {
             let slice = all[start..<min(all.count, start + perPage)]
-            let rows: [(String, Move, [Double])] = slice.map { e in
+            // Each key pose at the three-quarter angle the thumbnails use, then the middle pose from the front and
+            // from behind, to check the figure holds together all the way round.
+            let rows: [(String, Move, [(Double, Double)])] = slice.map { e in
                 let n = e.move.front.isEmpty ? e.move.frames.count : e.move.front.count
-                let poses = min(n, 5)
-                let times = (0..<poses).map { k in time(e.move, pose: k * (n - 1) / max(1, poses - 1), of: n) }
-                return (e.names.joined(separator: " / "), e.move, times)
+                let poses = min(n, 3)
+                var shots = (0..<poses).map { k in (time(e.move, pose: k * (n - 1) / max(1, poses - 1), of: n), 58.0) }
+                let mid = time(e.move, pose: min(n - 1, n / 2), of: n)
+                shots.append((mid, 0))
+                shots.append((mid, 150))
+                return (e.names.joined(separator: " / "), e.move, shots)
             }
             let renderer = ImageRenderer(content: Sheet(rows: rows))
             renderer.scale = 1.5
