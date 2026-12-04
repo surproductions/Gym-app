@@ -86,8 +86,11 @@ enum Figure3D {
         for k in items.indices { items[k].depth = depth(items[k].shape, cam) }
         // Far to near; at the same depth, the body before what it holds.
         items.sort { $0.depth < $1.depth }
-        let mid = items.filter { $0.kind == .body }.map(\.depth)
-        let center = mid.isEmpty ? 0 : (mid.max()! + mid.min()!) / 2
+        // Near and far are measured from the torso, so arms reaching forward don't make the near leg look far.
+        var center: CGFloat = 0
+        for item in items where item.kind == .body {
+            if case .slab = item.shape { center = item.depth; break }
+        }
         for item in items { render(item, cam, ctx, bodyCenter: center) }
     }
 
@@ -182,27 +185,17 @@ enum Figure3D {
                 }
             }
             func closed(_ pts: [CGPoint]) -> Path { var p = Path(); p.addLines(pts); p.closeSubpath(); return p }
-            // The face toward the camera is drawn last; the rim joins the two faces.
+            // The whole plate (both faces and the rim between them) is the outline around both rings; the face
+            // toward the camera goes on top.
             let a = c + n * (thick / 2), b = c - n * (thick / 2)
             let (front, back) = cam.project(a).1 > cam.project(b).1 ? (a, b) : (b, a)
-            let backPts = ring(back), frontPts = ring(front)
-            var rim = Path()
-            for k in 0..<32 {
-                let j = (k + 1) % 32
-                var q = Path()
-                q.addLines([backPts[k], backPts[j], frontPts[j], frontPts[k]])
-                q.closeSubpath()
-                rim.addPath(q)
-            }
+            let frontPts = ring(front)
+            let solid = closed(convexHull(ring(back) + frontPts))
             if inked {
-                let all = closed(backPts)
-                ctx.stroke(all, with: .color(ink), lineWidth: ow * 2)
-                ctx.stroke(rim, with: .color(ink), style: StrokeStyle(lineWidth: ow * 2, lineJoin: .round))
-                ctx.stroke(closed(frontPts), with: .color(ink), lineWidth: ow * 2)
+                ctx.stroke(solid, with: .color(ink), style: StrokeStyle(lineWidth: ow * 2, lineJoin: .round))
             }
-            ctx.fill(closed(backPts), with: .color(item.color))
-            ctx.fill(rim, with: .color(item.color))
-            ctx.fill(rim, with: .color(.black.opacity(0.32)))
+            ctx.fill(solid, with: .color(item.color))
+            ctx.fill(solid, with: .color(.black.opacity(0.32)))
             ctx.fill(closed(frontPts), with: .color(item.color))
             if inked { ctx.stroke(closed(frontPts), with: .color(ink.opacity(0.6)), lineWidth: max(0.7, ow * 0.6)) }
             let hub = cam.project(front)
@@ -224,6 +217,25 @@ enum Figure3D {
             ctx.fill(p, with: .color(item.color))
             ctx.stroke(p, with: .color(inked ? ink : item.color.opacity(0.6)), style: StrokeStyle(lineWidth: ow * 1.4, lineJoin: .round))
         }
+    }
+
+    /// The smallest convex outline around a set of points (monotone chain).
+    private static func convexHull(_ points: [CGPoint]) -> [CGPoint] {
+        let pts = points.sorted { $0.x == $1.x ? $0.y < $1.y : $0.x < $1.x }
+        guard pts.count > 2 else { return pts }
+        func cross(_ o: CGPoint, _ a: CGPoint, _ b: CGPoint) -> CGFloat {
+            (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x)
+        }
+        var lower: [CGPoint] = [], upper: [CGPoint] = []
+        for p in pts {
+            while lower.count >= 2 && cross(lower[lower.count - 2], lower[lower.count - 1], p) <= 0 { lower.removeLast() }
+            lower.append(p)
+        }
+        for p in pts.reversed() {
+            while upper.count >= 2 && cross(upper[upper.count - 2], upper[upper.count - 1], p) <= 0 { upper.removeLast() }
+            upper.append(p)
+        }
+        return Array(lower.dropLast() + upper.dropLast())
     }
 
     /// A limb in screen space: thick at the root, narrowing to the end, rounded joints, inked edge, a soft highlight.
