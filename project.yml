@@ -7,8 +7,8 @@ options:
     iOS: "17.0"
 settings:
   base:
-    MARKETING_VERSION: "1.7"
-    CURRENT_PROJECT_VERSION: "8"
+    MARKETING_VERSION: "2.0"
+    CURRENT_PROJECT_VERSION: "9"
     TARGETED_DEVICE_FAMILY: "1"
     SWIFT_VERSION: "5.0"
     CODE_SIGN_STYLE: Automatic
@@ -25,6 +25,8 @@ targets:
         excludes:
           - "Widget*.swift"
           - "Watch/**"
+          - "Tests/**"
+          - "UITests/**"
       - path: Watch/WatchShared.swift
       - Assets.xcassets
     dependencies:
@@ -41,10 +43,21 @@ targets:
       properties:
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        # Which CI build this is (shown at the bottom of Settings), so test builds can be told apart.
+        GymLogBuildStamp: $(GYMLOG_BUILD_STAMP)
         UIBackgroundModes:
           - fetch
         BGTaskSchedulerPermittedIdentifiers:
           - com.surproductions.gymlog.friends
+        # Lets you open a backup from the Files app (Share → Gym Log) to restore it.
+        CFBundleDocumentTypes:
+          - CFBundleTypeName: Gym Log backup
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: Alternate
+            LSItemContentTypes:
+              - public.json
+              - public.comma-separated-values-text
+        LSSupportsOpeningDocumentsInPlace: false
     entitlements:
       path: GymLog.entitlements
       properties:
@@ -53,10 +66,14 @@ targets:
         aps-environment: development
         com.apple.developer.healthkit: true
         com.apple.developer.healthkit.access: []
-    scheme: {}
+    scheme:
+      testTargets:
+        - GymLogTests
+        - GymLogUITests
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.surproductions.gymlog
+        GYMLOG_BUILD_STAMP: dev
         PRODUCT_NAME: GymLog
         GENERATE_INFOPLIST_FILE: YES
         INFOPLIST_KEY_CFBundleDisplayName: Gym Log
@@ -66,7 +83,7 @@ targets:
         INFOPLIST_KEY_NSCameraUsageDescription: Gym Log uses the camera to photograph meals so Claude can estimate their calories and nutrition.
         INFOPLIST_KEY_NSPhotoLibraryUsageDescription: Gym Log lets you pick a meal photo so Claude can estimate its calories and nutrition.
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
-        ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES: "AppIcon-Light AppIcon-Mono AppIcon-Crimson AppIcon-Forest AppIcon-Midnight AppIcon-Neon AppIcon-Sunset AppIcon-Ocean AppIcon-Cockpit AppIcon-Gold AppIcon-Camo AppIcon-Vapor AppIcon-Acid AppIcon-Beast"
+        ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES: "AppIcon-Light AppIcon-Mono AppIcon-Crimson AppIcon-Forest AppIcon-Midnight AppIcon-Neon AppIcon-Sunset AppIcon-Ocean AppIcon-Cockpit AppIcon-Gold AppIcon-Camo AppIcon-Vapor AppIcon-Acid AppIcon-Beast AppIcon-Blueprint"
         ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS: YES
         INFOPLIST_KEY_NSSupportsLiveActivities: YES
         INFOPLIST_KEY_NSCalendarsFullAccessUsageDescription: Gym Log adds your upcoming gym days to your calendar and keeps them updated.
@@ -129,3 +146,27 @@ targets:
         INFOPLIST_KEY_NSHealthUpdateUsageDescription: Gym Log saves your strength workouts to Apple Health.
         TARGETED_DEVICE_FAMILY: "4"
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+  # Unit tests (Product → Test in Xcode, and the "test" job in Build IPA): old backups must keep importing.
+  GymLogTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: Tests
+    dependencies:
+      - target: GymLog
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.surproductions.gymlog.tests
+        GENERATE_INFOPLIST_FILE: YES
+  # Taps through finishing a workout on the simulator, so a freeze there fails the build's tests.
+  GymLogUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - path: UITests
+    dependencies:
+      - target: GymLog
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.surproductions.gymlog.uitests
+        GENERATE_INFOPLIST_FILE: YES

@@ -13,6 +13,10 @@ struct WorkoutOptionsSheet: View {
     @AppStorage(GymMusic.linkKey) private var musicLink = ""
     @AppStorage(GymMusic.autoKey) private var musicAutoPlay = false
     @AppStorage("autoRest") private var autoRest = true
+    @AppStorage("restFullScreen") private var restFullScreen = true
+    @AppStorage("exerciseFullScreen") private var exerciseFullScreen = true
+    @AppStorage(Warmups.key) private var warmups = true
+    @AppStorage(AIMoves.autoKey) private var aiAnimations = true
     @FocusState private var linkFocused: Bool
 
     private var shortBinding: Binding<Int> {
@@ -35,11 +39,27 @@ struct WorkoutOptionsSheet: View {
                             Text("2 sessions in a row").tag(2)
                         }
                     }
+                    Toggle("Full-screen exercise mode", isOn: $exerciseFullScreen)
+                    Toggle("Suggest warm-up sets", isOn: $warmups)
                     Toggle("Start rest timer after each set", isOn: $autoRest)
+                    if autoRest {
+                        Toggle("Show it full screen", isOn: $restFullScreen)
+                    }
                 } header: {
                     Text("Progression")
                 } footer: {
-                    Text("When you hit the top of your rep range on every set, the next workout starts one step heavier (or with less assistance on assisted moves). You'll see a green \"Auto\" note on that exercise.")
+                    Text("When you hit the top of your rep range on every set, the next workout starts one step heavier (or with less assistance on assisted moves). You'll see a green \"Auto\" note on that exercise. Full-screen mode adds a Start button to each exercise: log sets, rest and move on from one clean screen, with a stopwatch for planks and other timed holds. After the last set of an exercise, the rest timer counts down to the next exercise and its alert names it.")
+                }
+
+                Section {
+                    Toggle("Make animations for new exercises", isOn: $aiAnimations)
+                        .onChange(of: aiAnimations) { _, on in
+                            if on { AIMoves.shared.autoCreate() }
+                        }
+                } header: {
+                    Text("AI animations")
+                } footer: {
+                    Text("When you add an exercise the app has no animation for (in Edit program, or as a swap), Claude draws one automatically, about a cent each with your Claude key from Profile → Settings. You can also make or redo one from any exercise's form tips.")
                 }
 
                 Section {

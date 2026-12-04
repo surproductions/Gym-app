@@ -12,6 +12,12 @@ final class Person {
     var proteinTarget: Double? = nil
     /// Daily water goal in ounces; nil = suggested from body weight.
     var waterGoal: Double? = nil
+    /// Height in inches (shown in cm when using kilograms); nil until set.
+    var height: Double? = nil
+    /// From first-time setup, for calorie targets; nil until set.
+    var birthYear: Int? = nil
+    /// "male" or "female"; nil means not given.
+    var sex: String? = nil
 
     init(name: String, goalWeight: Double? = nil) {
         self.id = UUID()
@@ -92,6 +98,8 @@ final class SetEntry {
     var setIndex: Int
     var weight: Double
     var reps: Int
+    /// How hard it felt, as reps left in the tank: 3 = easy (3+ left), 2 = good, 1 = hard, 0 = max. nil = not rated.
+    var effort: Int? = nil
 
     init(personID: UUID, exerciseID: String, setIndex: Int, weight: Double, reps: Int, date: Date = .now) {
         self.id = UUID()

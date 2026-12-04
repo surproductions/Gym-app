@@ -21,6 +21,19 @@ struct CaliTrack: Identifiable {
     let icon: String
     let goal: String
     let steps: [CaliStep]
+
+    /// Muscles the skill works, main one first (shown on its animation).
+    var muscles: [Muscle] {
+        switch id {
+        case "pullup": return [.back, .biceps, .forearms]
+        case "dip": return [.triceps, .chest, .shoulders]
+        case "pushup": return [.chest, .triceps, .shoulders, .core]
+        case "lsit": return [.core, .quads, .triceps]
+        case "handstand": return [.shoulders, .triceps, .core]
+        case "pistol": return [.quads, .glutes, .hamstrings]
+        default: return []
+        }
+    }
 }
 
 enum Calisthenics {
@@ -140,7 +153,11 @@ struct CalisthenicsView: View {
                     CaliTrackView(track: track, progress: binding(track.id))
                 } label: {
                     HStack(spacing: 12) {
-                        Image(systemName: track.icon).font(.title2).frame(width: 36).foregroundStyle(.tint)
+                        // Every track icon fitted into the same box, on the same tile.
+                        SymbolBox(name: track.icon, size: 22)
+                            .foregroundStyle(.tint)
+                            .frame(width: 40, height: 40)
+                            .background(Design.tileFill, in: RoundedRectangle(cornerRadius: 11, style: .continuous))
                         VStack(alignment: .leading, spacing: 3) {
                             Text(track.name).font(.headline)
                             Text("Level \(p.level + 1) of \(track.steps.count): \(step.name)")
@@ -193,13 +210,16 @@ struct CaliTrackView: View {
             }
 
             Section {
-                ExerciseFigure(move: ExerciseMoves.move(named: step.name) ?? ExerciseMoves.move(named: track.name) ?? ExerciseMoves.holdStill)
+                ExerciseFigure(move: ExerciseMoves.move(named: step.name) ?? ExerciseMoves.move(named: track.name) ?? ExerciseMoves.holdStill,
+                               muscles: track.muscles)
                     .frame(height: 190)
                     .frame(maxWidth: .infinity)
                 VStack(alignment: .leading, spacing: 6) {
                     Text("LEVEL \(progress.level + 1) OF \(track.steps.count)").font(.caption.bold()).foregroundStyle(.secondary)
                     Text(step.name).font(.title2.bold())
                     Text(step.scheme).font(.headline).foregroundStyle(.tint)
+                    MuscleChips(muscles: track.muscles)
+                        .padding(.vertical, 2)
                     Text(step.tip).font(.subheadline).foregroundStyle(.secondary)
                     let s = progress.streak(step)
                     Text(isTop ? "Top level. Keep it up or add weight."
@@ -211,22 +231,23 @@ struct CaliTrackView: View {
             }
 
             Section("Log today") {
+                // Same [−] value [+] layout as weight and reps on the Workout tab.
                 ForEach(reps.indices, id: \.self) { i in
-                    Stepper(value: $reps[i], in: 0...300, step: step.timed ? 5 : 1) {
-                        HStack {
-                            Text("Set \(i + 1)")
-                            Spacer()
-                            Text(step.timed ? "\(reps[i]) s" : "\(reps[i]) reps")
-                                .monospacedDigit()
-                                .foregroundStyle(reps[i] >= step.target ? Color.green : Color.primary)
-                        }
+                    HStack(spacing: 12) {
+                        Text("Set \(i + 1)")
+                            .font(.subheadline.weight(.semibold))
+                            .frame(width: 48, alignment: .leading)
+                        CountStepper(value: $reps[i], range: 0...300, step: step.timed ? 5 : 1,
+                                     unit: step.timed ? "sec" : "reps", highlight: reps[i] >= step.target)
                     }
                 }
                 Button {
                     log()
                 } label: {
-                    Label("Save session", systemImage: "checkmark.circle.fill").font(.headline)
+                    CenteredLabel("Save session", systemImage: "checkmark.circle.fill")
                 }
+                .buttonStyle(PrimaryButtonStyle(height: 46))
+                .listRowSeparator(.hidden)
             }
 
             Section("All levels") {

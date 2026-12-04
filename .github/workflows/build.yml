@@ -2,12 +2,31 @@ name: Build IPA
 
 on:
   workflow_dispatch:
+    inputs:
+      gallery:
+        description: "Only draw the exercise animation contact sheets (no IPA, no other tests)"
+        type: boolean
+        default: false
+      screens:
+        description: "Only take screenshots of the main screens (no IPA, no other tests)"
+        type: boolean
+        default: false
 
 jobs:
   build:
+    if: ${{ !inputs.gallery && !inputs.screens }}
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
+
+      # Liquid Glass (tab bar, navigation bars, glass buttons) needs the iOS 26 SDK, so use the newest Xcode 26.
+      - name: Use Xcode 26
+        run: |
+          ls -d /Applications/Xcode*.app
+          XC=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1)
+          if [ -z "$XC" ]; then echo "::error::No Xcode 26 on this runner; the app would build without Liquid Glass."; exit 1; fi
+          sudo xcode-select -s "$XC/Contents/Developer"
+          xcodebuild -version
 
       - name: Install XcodeGen
         run: brew install xcodegen
@@ -16,18 +35,38 @@ jobs:
         run: xcodegen generate
 
       - name: Build (unsigned)
+        # No -sdk flag: the destination builds the app and widget for iPhone and the embedded Watch app
+        # for watchOS. Forcing -sdk iphoneos built the Watch app for iPhone, and its icon failed.
         run: |
           xcodebuild -project GymLog.xcodeproj -scheme GymLog -configuration Release \
-            -sdk iphoneos -destination 'generic/platform=iOS' \
+            -destination 'generic/platform=iOS' \
             -derivedDataPath build \
             CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
+            GYMLOG_BUILD_STAMP="${{ github.run_number }}" \
             build
 
       - name: Ad-hoc sign with entitlements
+        # Inside out: the Watch app and the widget first, then the app that contains them.
         run: |
           APP=build/Build/Products/Release-iphoneos/GymLog.app
+          if [ -d "$APP/Watch/GymLogWatch.app" ]; then
+            codesign -f -s - --entitlements GymLogWatch.entitlements "$APP/Watch/GymLogWatch.app"
+          fi
           codesign -f -s - --entitlements GymLogWidget.entitlements "$APP/PlugIns/GymLogWidget.appex"
           codesign -f -s - --entitlements GymLog.entitlements "$APP"
+
+      - name: Check the embedded Watch app
+        # What the phone checks before installing the Watch app: it's there, its bundle ID starts with the iPhone
+        # app's, it names the iPhone app as its companion, versions match, and it's built for Apple Watch chips.
+        run: |
+          APP=build/Build/Products/Release-iphoneos/GymLog.app
+          W="$APP/Watch/GymLogWatch.app"
+          if [ ! -d "$W" ]; then echo "::error::No Watch app inside GymLog.app"; ls "$APP"; exit 1; fi
+          echo "== iPhone app"; plutil -p "$APP/Info.plist" | grep -E "CFBundleIdentifier|CFBundleShortVersionString|CFBundleVersion|MinimumOSVersion"
+          echo "== Watch app"; plutil -p "$W/Info.plist" | grep -E "CFBundleIdentifier|CFBundleShortVersionString|CFBundleVersion|MinimumOSVersion|WK|UIDeviceFamily|CFBundleSupportedPlatforms|DTPlatformName" -A2
+          echo "== Watch binary"; lipo -info "$W/GymLogWatch"
+          echo "== Watch signature"; codesign -dv "$W" 2>&1 | grep -E "Identifier|Format|Signature" || true
+          ls "$W"
 
       - name: Package IPA
         run: |
@@ -39,3 +78,86 @@ jobs:
         with:
           name: GymLog-ipa
           path: GymLog.ipa
+
+  # Runs after the build; the IPA is uploaded either way. Includes the backup-compatibility tests.
+  test:
+    # After the build, not beside it: two Mac jobs at once left one waiting until GitHub cancelled it.
+    # The tests still run (and report) when the build fails, but not when the run was cancelled: a cancelled run's
+    # tests would hold the only Mac and leave the next build waiting until GitHub cancels it too.
+    needs: build
+    if: ${{ !cancelled() }}
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+
+      # Liquid Glass (tab bar, navigation bars, glass buttons) needs the iOS 26 SDK, so use the newest Xcode 26.
+      - name: Use Xcode 26
+        run: |
+          ls -d /Applications/Xcode*.app
+          XC=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1)
+          if [ -z "$XC" ]; then echo "::error::No Xcode 26 on this runner; the app would build without Liquid Glass."; exit 1; fi
+          sudo xcode-select -s "$XC/Contents/Developer"
+          xcodebuild -version
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        run: xcodegen generate
+
+      # Simulator names change between runner images, so pick an available iPhone whose iOS matches the SDK.
+      - name: Pick an iPhone simulator
+        id: sim
+        run: |
+          SDK=$(xcrun --sdk iphonesimulator --show-sdk-version)
+          xcrun simctl list devices available -j > devices.json
+          UDID=$(python3 - "$SDK" <<'PY'
+          import json, sys
+          sdk = tuple(int(x) for x in sys.argv[1].split("."))
+          best = None
+          for runtime, devices in json.load(open("devices.json"))["devices"].items():
+              if ".iOS-" not in runtime:
+                  continue
+              version = tuple(int(x) for x in runtime.split(".iOS-")[1].split("-"))
+              if version[0] != sdk[0] or version > sdk:
+                  continue
+              for d in devices:
+                  if d["name"].startswith("iPhone") and (best is None or version > best[0]):
+                      best = (version, d["udid"], d["name"])
+          print(best[1] if best else "")
+          PY
+          )
+          if [ -z "$UDID" ]; then echo "No iPhone simulator for iOS $SDK:"; xcrun simctl list devices available; exit 1; fi
+          echo "Testing on $(xcrun simctl list devices | grep "$UDID")"
+          echo "udid=$UDID" >> "$GITHUB_OUTPUT"
+
+      - name: Run unit tests on the simulator
+        run: |
+          set -o pipefail
+          # If the app hangs, these samples show exactly where its main thread is stuck.
+          mkdir -p samples
+          ( set +e; while true; do sleep 20; pid=$(pgrep -x GymLog | head -1); \
+              if [ -n "$pid" ]; then sample "$pid" 2 -file "samples/s-$(date +%s).txt" >/dev/null 2>&1; fi; done ) &
+          SAMPLER=$!
+          xcodebuild -project GymLog.xcodeproj -scheme GymLog \
+            -destination "platform=iOS Simulator,id=${{ steps.sim.outputs.udid }}" \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            -test-timeouts-enabled YES -default-test-execution-time-allowance 180 -maximum-test-execution-time-allowance 300 \
+            ${{ inputs.gallery && '-only-testing:GymLogTests/AnimationGalleryTests' || '' }} \
+            ${{ inputs.screens && '-only-testing:GymLogTests/ScreenshotTests' || '-skip-testing:GymLogTests/ScreenshotTests' }} \
+            test 2>&1 | tee test.log | grep -E "Test Case .*(passed|failed)|error:|Executed [0-9]+ test|\*\* TEST|PROBE|SCREEN " \
+            || { echo "---- end of the log ----"; tail -60 test.log; kill $SAMPLER 2>/dev/null; \
+                 for f in $(ls -t samples/*.txt 2>/dev/null | head -3); do echo "==== SAMPLE $f"; \
+                   awk '/^Call graph:/{p=1} /^Total number in stack/{p=0} p' "$f" | head -120; done; exit 1; }
+          kill $SAMPLER 2>/dev/null || true
+
+      - name: Test details
+        if: always()
+        run: |
+          grep -E "ANATOMY|^(Back|Bench|Pull|Push|Squat|.*: (near|far|hand|foot|body) )" test.log | head -120 || true
+          grep -A60 "Unnatural movement" test.log | head -80 || true
+          # A test that crashes never prints "passed" or "failed"; show why.
+          grep -B4 -A40 -E "Fatal error|unexpected exit|Restarting after|crashed|EXC_" test.log | head -120 || true
+          # Exercise animation contact sheets (base64 JPEG), for reviewing the animations by eye.
+          grep "^GALLERY" test.log || true

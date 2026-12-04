@@ -104,6 +104,8 @@ struct LiveWorkoutInfo: Codable, Hashable {
     var restEnd: Date?
     var done: Int
     var total: Int
+    /// The rest leads into a new exercise (the previous one was just finished). Optional so older data still loads.
+    var nextUp: Bool? = nil
 }
 
 struct WorkoutActivityAttributes: ActivityAttributes {

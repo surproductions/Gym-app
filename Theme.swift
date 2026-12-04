@@ -105,10 +105,20 @@ struct ThemedBackground: ViewModifier {
             content
                 .scrollContentBackground(.hidden)
                 .background(LinearGradient(colors: bg, startPoint: .top, endPoint: .bottom).ignoresSafeArea())
-        } else if let fallback {
-            content.background(fallback)
         } else {
+            // Vibrant default: a soft wash of the accent color at the top fading into the canvas.
+            let accent = theme.accent == .primary ? Color.gray : theme.accent
             content
+                .scrollContentBackground(.hidden)
+                .background {
+                    ZStack(alignment: .top) {
+                        Design.canvas
+                        LinearGradient(colors: [accent.opacity(theme.id == "mono" ? 0.08 : 0.22), accent.opacity(0)],
+                                       startPoint: .top, endPoint: .bottom)
+                            .frame(height: 360)
+                    }
+                    .ignoresSafeArea()
+                }
         }
     }
 }
@@ -139,6 +149,7 @@ struct ThemeSection: View {
                     }
                 }
             }
+            AppIconRow()
         } header: {
             Text("Look")
         }
@@ -149,14 +160,13 @@ struct ThemePickerView: View {
     @AppStorage(ThemeSettings.key) private var themeID = Theme.classic.id
     @AppStorage(ThemeSettings.matchIconKey) private var matchIcon = true
 
-    private let icons: [String?] = [nil] + Theme.all.compactMap(\.icon).reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }
-
     var body: some View {
         List {
             Section {
                 Toggle("Change the app icon to match", isOn: $matchIcon)
+                AppIconRow()
             } footer: {
-                Text("iPhone shows a quick message each time the icon changes.")
+                Text("iPhone shows a quick message each time the icon changes. Pick any icon on its own under App icon.")
             }
             ForEach(ThemeCategory.allCases) { cat in
                 Section(cat.rawValue) {
@@ -182,24 +192,6 @@ struct ThemePickerView: View {
                             }
                         }
                     }
-                }
-            }
-            Section("App icon only") {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 12) {
-                        ForEach(icons, id: \.self) { icon in
-                            Button {
-                                ThemeSettings.setIcon(icon)
-                            } label: {
-                                Image("Preview-" + (icon.map { String($0.dropFirst("AppIcon-".count)) } ?? "Default"))
-                                    .resizable()
-                                    .frame(width: 60, height: 60)
-                                    .clipShape(RoundedRectangle(cornerRadius: 14))
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    }
-                    .padding(.vertical, 4)
                 }
             }
         }

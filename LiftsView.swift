@@ -18,6 +18,7 @@ struct LiftsView: View {
     @Query(sort: \FoodEntry.date) private var foods: [FoodEntry]
     @Query(sort: \WaterEntry.date) private var water: [WaterEntry]
     @AppStorage("activePersonID") private var activePersonID = ""
+    @AppStorage(SectionPrefs.key) private var sectionPrefs = ""
 
     private var person: Person? {
         people.first { $0.id.uuidString == activePersonID } ?? people.first
@@ -41,6 +42,16 @@ struct LiftsView: View {
         Program.allExercises.filter { !programIDs.contains($0.id) && !points(for: $0).isEmpty }
     }
 
+    // This person's data, worked out outside `body` so the compiler can type-check `body` quickly
+    // (many inline filter closures in one expression made it time out before).
+    private var personID: UUID? { person?.id }
+    private var mySets: [SetEntry] { sets.filter { $0.personID == personID } }
+    private var mySessions: [Session] { sessions.filter { $0.personID == personID } }
+    private var myWeights: [WeightEntry] { entries.filter { $0.personID == personID } }
+    private var myBodyWeights: [BodyWeight] { bodyWeights.filter { $0.personID == personID } }
+    private var myFoods: [FoodEntry] { foods.filter { $0.personID == personID } }
+    private var myWater: [WaterEntry] { water.filter { $0.personID == personID } }
+
     var body: some View {
         NavigationStack {
             List {
@@ -48,46 +59,65 @@ struct LiftsView: View {
                     Section { PersonPicker() }
                 }
                 if let p = person {
-                    BodyWeightProgress(person: p, entries: bodyWeights.filter { $0.personID == p.id })
-                    CheckInSection(person: p, sets: sets.filter { $0.personID == p.id },
-                                   sessions: sessions.filter { $0.personID == p.id },
-                                   weights: entries.filter { $0.personID == p.id },
-                                   bodyWeights: bodyWeights.filter { $0.personID == p.id },
-                                   foods: foods.filter { $0.personID == p.id },
-                                   water: water.filter { $0.personID == p.id })
-                    VolumeSection(sets: sets.filter { $0.personID == p.id },
-                                  sessions: sessions.filter { $0.personID == p.id })
-                    PRSection(sets: sets.filter { $0.personID == p.id })
+                    personSections(p)
                 }
-                ForEach(Program.days) { day in
-                    Section(day.title) {
-                        ForEach(day.exercises) { ex in
-                            let pts = points(for: ex)
-                            NavigationLink {
-                                LiftDetailView(exercise: ex, color: day.color, points: pts)
-                            } label: {
-                                LiftRow(exercise: ex, color: day.color, points: pts)
+                // Every exercise, by day, with its chart.
+                if on(.progressLifts) {
+                    ForEach(Program.days) { day in
+                        Section(day.title) {
+                            ForEach(day.exercises) { ex in
+                                let pts = points(for: ex)
+                                NavigationLink {
+                                    LiftDetailView(exercise: ex, color: day.color, points: pts)
+                                } label: {
+                                    LiftRow(exercise: ex, color: day.color, points: pts)
+                                }
                             }
                         }
                     }
-                }
-                if !otherExercises.isEmpty {
-                    Section("Swaps & past exercises") {
-                        ForEach(otherExercises) { ex in
-                            let pts = points(for: ex)
-                            NavigationLink {
-                                LiftDetailView(exercise: ex, color: .gray, points: pts)
-                            } label: {
-                                LiftRow(exercise: ex, color: .gray, points: pts)
+                    if !otherExercises.isEmpty {
+                        Section("Swaps & past exercises") {
+                            ForEach(otherExercises) { ex in
+                                let pts = points(for: ex)
+                                NavigationLink {
+                                    LiftDetailView(exercise: ex, color: .gray, points: pts)
+                                } label: {
+                                    LiftRow(exercise: ex, color: .gray, points: pts)
+                                }
                             }
                         }
                     }
                 }
             }
+            .cleanSections()
             .navigationTitle("Progress")
+            .profileToolbar()
             .themedBackground()
         }
     }
+
+    @ViewBuilder
+    private func personSections(_ p: Person) -> some View {
+        let sets = mySets, sessions = mySessions, bodies = myBodyWeights
+        if on(.progressTrends) {
+            TrendsSection(person: p, sets: sets, sessions: sessions, bodyWeights: bodies)
+        }
+        if on(.progressBodyWeight) {
+            BodyWeightProgress(person: p, entries: bodies)
+        }
+        if on(.progressCheckIn) {
+            CheckInSection(person: p, sets: sets, sessions: sessions, weights: myWeights,
+                           bodyWeights: bodies, foods: myFoods, water: myWater)
+        }
+        if on(.progressVolume) {
+            VolumeSection(sets: sets, sessions: sessions)
+        }
+        if on(.progressRecords) {
+            PRSection(sets: sets)
+        }
+    }
+
+    private func on(_ s: AppSection) -> Bool { SectionPrefs.isOn(s, in: sectionPrefs) }
 }
 
 // MARK: - Body weight toward the goal
@@ -136,15 +166,21 @@ struct BodyWeightProgress: View {
     var body: some View {
         Section {
             if points.isEmpty {
-                Text("Log your body weight on the People tab to see your progress toward \(formatWeight(person.goalWeight ?? 160)) lb here.")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                HStack(spacing: 12) {
+                    IconBadge(systemName: "scalemass.fill", tint: .pink, size: 40)
+                    Text("Log your body weight to see your progress toward \(formatWeight(person.goalWeight ?? 160)) \(Units.unit) here.")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
+                .padding(.vertical, 4)
             } else {
                 summary
                 chart
                     .frame(height: 200)
                     .padding(.vertical, 4)
             }
+            LogWeightButton(person: person)
+                .listRowSeparator(.hidden)
         } header: {
             Text("Body weight")
         } footer: {
@@ -161,14 +197,14 @@ struct BodyWeightProgress: View {
     private var summary: some View {
         HStack(alignment: .firstTextBaseline) {
             VStack(alignment: .leading, spacing: 2) {
-                Text("NOW").font(.caption).foregroundStyle(.secondary)
-                Text("\(formatWeight(points.last?.weight)) lb").font(.title2.bold().monospacedDigit())
+                Text("Now").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                Text("\(formatWeight(points.last?.weight)) \(Units.unit)").font(.title2.bold().monospacedDigit())
             }
             Spacer()
             if let t = trend {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("PER WEEK").font(.caption).foregroundStyle(.secondary)
-                    Text("\(t.slope >= 0 ? "+" : "−")\(String(format: "%.1f", abs(t.slope * 7))) lb")
+                    Text("Per week").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                    Text("\(t.slope >= 0 ? "+" : "−")\(String(format: "%.1f", Units.show(abs(t.slope * 7)))) \(Units.unit)")
                         .font(.title3.bold().monospacedDigit())
                         .foregroundStyle(((person.goalWeight ?? 0) >= (points.last?.weight ?? 0)) == (t.slope > 0)
                                          ? Color.green : Color.secondary)
@@ -176,7 +212,7 @@ struct BodyWeightProgress: View {
                 Spacer()
             }
             VStack(alignment: .trailing, spacing: 2) {
-                Text("GOAL \(formatWeight(person.goalWeight ?? 160)) LB").font(.caption).foregroundStyle(.secondary)
+                Text("Goal \(formatWeight(person.goalWeight ?? 160)) \(Units.unit)").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
                 if let d = projectedDate {
                     Text(d.formatted(.dateTime.month(.abbreviated).day().year()))
                         .font(.title3.bold())
@@ -191,23 +227,23 @@ struct BodyWeightProgress: View {
     private var chart: some View {
         Chart {
             ForEach(points) { p in
-                LineMark(x: .value("Date", p.date), y: .value("Weight", p.weight), series: .value("Series", "Logged"))
+                LineMark(x: .value("Date", p.date), y: .value("Weight", Units.show(p.weight)), series: .value("Series", "Logged"))
                     .interpolationMethod(.monotone)
                     .foregroundStyle(.blue)
-                PointMark(x: .value("Date", p.date), y: .value("Weight", p.weight))
+                PointMark(x: .value("Date", p.date), y: .value("Weight", Units.show(p.weight)))
                     .foregroundStyle(.blue)
                     .symbolSize(p.id == points.last?.id ? 80 : 20)
             }
             if let d = projectedDate, let t = trend, let last = points.last {
-                LineMark(x: .value("Date", last.date), y: .value("Weight", t.intercept), series: .value("Series", "Projection"))
+                LineMark(x: .value("Date", last.date), y: .value("Weight", Units.show(t.intercept)), series: .value("Series", "Projection"))
                     .foregroundStyle(.green)
                     .lineStyle(StrokeStyle(lineWidth: 2, dash: [5, 4]))
-                LineMark(x: .value("Date", d), y: .value("Weight", person.goalWeight ?? 160), series: .value("Series", "Projection"))
+                LineMark(x: .value("Date", d), y: .value("Weight", Units.show(person.goalWeight ?? 160)), series: .value("Series", "Projection"))
                     .foregroundStyle(.green)
                     .lineStyle(StrokeStyle(lineWidth: 2, dash: [5, 4]))
             }
             if let goal = person.goalWeight {
-                RuleMark(y: .value("Goal", goal))
+                RuleMark(y: .value("Goal", Units.show(goal)))
                     .foregroundStyle(.green.opacity(0.5))
                     .annotation(position: .top, alignment: .leading) {
                         Text("Goal").font(.caption2).foregroundStyle(.green)
@@ -215,11 +251,11 @@ struct BodyWeightProgress: View {
             }
         }
         .chartYScale(domain: bodyDomain)
-        .chartYAxisLabel("lb")
+        .chartYAxisLabel(Units.unit)
     }
 
     private var bodyDomain: ClosedRange<Double> {
-        let ws = points.map(\.weight) + [person.goalWeight].compactMap { $0 }
+        let ws = (points.map(\.weight) + [person.goalWeight].compactMap { $0 }).map(Units.show)
         let lo = (ws.min() ?? 0) - 3, hi = (ws.max() ?? 0) + 3
         return max(0, lo)...hi
     }
@@ -254,8 +290,8 @@ struct PRSection: View {
         if !records.isEmpty {
             Section {
                 ForEach(records.prefix(8)) { r in
-                    HStack {
-                        Text("🏆")
+                    HStack(spacing: 12) {
+                        IconBadge(systemName: "trophy.fill", tint: .yellow, size: 36)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(r.exercise.name).font(.subheadline.weight(.semibold)).lineLimit(1)
                             Text(r.best.date.formatted(.dateTime.month(.abbreviated).day()))
@@ -270,7 +306,7 @@ struct PRSection: View {
                             if r.exercise.isAssisted {
                                 Text("assisted").font(.caption).foregroundStyle(.secondary)
                             } else if !r.exercise.isTimed && r.best.weight > 0 && r.best.reps > 1 {
-                                Text("≈ \(formatWeight(estimatedMax(weight: r.best.weight, reps: r.best.reps).rounded())) lb max")
+                                Text("≈ \(formatWeight(estimatedMax(weight: r.best.weight, reps: r.best.reps).rounded())) \(Units.unit) max")
                                     .font(.caption).foregroundStyle(.secondary)
                             }
                         }
@@ -292,11 +328,12 @@ struct LiftRow: View {
 
     var body: some View {
         HStack(spacing: 12) {
+            IconBadge(systemName: exercise.isTimed ? "stopwatch.fill" : "dumbbell.fill", tint: color, size: 36)
             VStack(alignment: .leading, spacing: 2) {
                 Text(exercise.name).font(.subheadline.weight(.semibold)).lineLimit(1)
                 if let last = points.last {
                     HStack(spacing: 6) {
-                        Text("\(formatWeight(last.weight)) lb")
+                        Text("\(formatWeight(last.weight)) \(Units.unit)")
                             .font(.caption.monospacedDigit())
                             .foregroundStyle(.secondary)
                         if let first = points.first, last.weight != first.weight {
@@ -313,7 +350,7 @@ struct LiftRow: View {
             Spacer(minLength: 8)
             if points.count >= 2 {
                 Chart(points) { p in
-                    LineMark(x: .value("Date", p.date), y: .value("Weight", p.weight))
+                    LineMark(x: .value("Date", p.date), y: .value("Weight", Units.show(p.weight)))
                         .interpolationMethod(.monotone)
                         .foregroundStyle(color)
                 }
@@ -341,20 +378,21 @@ struct LiftDetailView: View {
                 }
             } else {
                 Section {
+                    let floorY = yDomain(points, pad: 0.25).lowerBound
                     Chart(points) { p in
-                        AreaMark(x: .value("Date", p.date), y: .value("Weight", p.weight))
+                        AreaMark(x: .value("Date", p.date), yStart: .value("Weight", floorY), yEnd: .value("Weight", Units.show(p.weight)))
                             .interpolationMethod(.monotone)
                             .foregroundStyle(color.opacity(0.15))
-                        LineMark(x: .value("Date", p.date), y: .value("Weight", p.weight))
+                        LineMark(x: .value("Date", p.date), y: .value("Weight", Units.show(p.weight)))
                             .interpolationMethod(.monotone)
                             .foregroundStyle(color)
                             .lineStyle(StrokeStyle(lineWidth: 3))
-                        PointMark(x: .value("Date", p.date), y: .value("Weight", p.weight))
+                        PointMark(x: .value("Date", p.date), y: .value("Weight", Units.show(p.weight)))
                             .foregroundStyle(color)
                             .symbolSize(p.id == points.last?.id ? 90 : 30)
                     }
                     .chartYScale(domain: yDomain(points, pad: 0.25))
-                    .chartYAxisLabel("lb")
+                    .chartYAxisLabel(Units.unit)
                     .frame(height: 240)
                     .padding(.vertical, 8)
                 }
@@ -375,7 +413,7 @@ struct LiftDetailView: View {
                                     .font(.caption.bold())
                                     .foregroundStyle(isImprovement(d, for: exercise) ? Color.green : Color.red)
                             }
-                            Text("\(formatWeight(p.weight)) lb")
+                            Text("\(formatWeight(p.weight)) \(Units.unit)")
                                 .monospacedDigit()
                                 .bold()
                         }
@@ -395,10 +433,10 @@ struct LiftDetailView: View {
         let best = (exercise.isAssisted ? points.map(\.weight).min() : points.map(\.weight).max()) ?? 0
         let change = now - start
         return LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
-            stat("Started", "\(formatWeight(start)) lb")
-            stat("Now", "\(formatWeight(now)) lb")
-            stat("Best", "\(formatWeight(best)) lb")
-            stat("Change", change == 0 ? "0 lb" : "\(change > 0 ? "+" : "−")\(formatWeight(abs(change))) lb",
+            stat("Started", "\(formatWeight(start)) \(Units.unit)")
+            stat("Now", "\(formatWeight(now)) \(Units.unit)")
+            stat("Best", "\(formatWeight(best)) \(Units.unit)")
+            stat("Change", change == 0 ? "0 \(Units.unit)" : "\(change > 0 ? "+" : "−")\(formatWeight(abs(change))) \(Units.unit)",
                  tint: change == 0 ? .primary : (isImprovement(change, for: exercise) ? .green : .red))
         }
         .padding(.vertical, 4)
@@ -415,7 +453,7 @@ struct LiftDetailView: View {
 
 /// Y range with some breathing room so a flat line isn't stuck to an edge.
 func yDomain(_ points: [LiftPoint], pad: Double) -> ClosedRange<Double> {
-    let ws = points.map(\.weight)
+    let ws = points.map { Units.show($0.weight) }
     let lo = ws.min() ?? 0, hi = ws.max() ?? 0
     let span = max(hi - lo, max(10, hi * 0.1))
     return max(0, lo - span * pad)...(hi + span * pad)

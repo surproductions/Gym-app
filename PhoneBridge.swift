@@ -61,7 +61,8 @@ final class PhoneBridge: NSObject, WCSessionDelegate {
                                  weight: weights.last { $0.exerciseID == ex.id }?.weight,
                                  setsDone: today.count, targetSets: ex.sets, rest: ex.rest,
                                  timed: ex.isTimed, assisted: ex.isAssisted, lastReps: last?.reps, repTop: ex.repTop,
-                                 done: live?.completedIDs.contains(slot.id) ?? false)
+                                 done: live?.completedIDs.contains(slot.id) ?? false,
+                                 muscles: ex.muscleGroups.map(\.rawValue))
         }
         return WatchContext(personName: person.name, dayTitle: day.title, colorIndex: Program.index(of: day.id),
                             inProgress: live != nil, exercises: exercises,

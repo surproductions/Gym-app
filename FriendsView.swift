@@ -115,18 +115,20 @@ struct FriendsSection: View {
                     Label("Share the app install link", systemImage: "link")
                 }
             } else {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("See your friends' workouts, PRs, weight and food, and let them see yours. You pick what to share.")
-                        .font(.subheadline).foregroundStyle(.secondary)
+                VStack(alignment: .leading, spacing: 14) {
+                    HStack(spacing: 12) {
+                        IconBadge(systemName: "person.2.fill", tint: .blue, size: 40)
+                        Text("See your friends' workouts, PRs, weight and food, and let them see yours. You pick what to share.")
+                            .font(.subheadline).foregroundStyle(.secondary)
+                    }
                     Button {
                         showJoin = true
                     } label: {
-                        Label("Start sharing with friends", systemImage: "person.2.wave.2")
-                            .frame(maxWidth: .infinity)
+                        CenteredLabel("Start sharing with friends", systemImage: "person.2.wave.2.fill")
                     }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(PrimaryButtonStyle(height: 46))
                 }
-                .padding(.vertical, 4)
+                .padding(.vertical, 8)
             }
 
             if store.loading { ProgressView() }
@@ -256,6 +258,7 @@ struct GoalRow: View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
                 Label(label, systemImage: done ? "checkmark.circle.fill" : icon)
+                    .labelStyle(.titleAndIcon)
                     .foregroundStyle(done ? Color.green : color)
                     .font(.subheadline.bold())
                 Spacer()
@@ -276,6 +279,7 @@ struct NudgeButton: View {
         Button(action: action) {
             Label(sent ? "Sent" : "Nudge", systemImage: sent ? "checkmark" : "bell.fill")
                 .font(.caption.bold())
+                .labelStyle(.titleAndIcon)
         }
         .buttonStyle(.bordered)
         .controlSize(.small)
@@ -510,7 +514,7 @@ struct FriendDetailView: View {
                         HStack {
                             Text(p.exercise).font(.subheadline)
                             Spacer()
-                            Text(p.timed ? "\(p.reps)s" : "\(formatWeight(p.weight)) lb\(p.assisted ? " assist" : "") × \(p.reps)")
+                            Text(p.timed ? "\(p.reps)s" : "\(formatWeight(p.weight)) \(Units.unit)\(p.assisted ? " assist" : "") × \(p.reps)")
                                 .font(.subheadline.monospacedDigit().bold())
                         }
                     }
@@ -524,8 +528,8 @@ struct FriendDetailView: View {
                     }
                     let l = lifts[min(liftIndex, lifts.count - 1)]
                     Chart(l.points, id: \.date) {
-                        LineMark(x: .value("Date", $0.date), y: .value("lb", $0.value))
-                        PointMark(x: .value("Date", $0.date), y: .value("lb", $0.value)).symbolSize(20)
+                        LineMark(x: .value("Date", $0.date), y: .value("lb", Units.show($0.value)))
+                        PointMark(x: .value("Date", $0.date), y: .value("lb", Units.show($0.value))).symbolSize(20)
                     }
                     .chartYScale(domain: .automatic(includesZero: false))
                     .frame(height: 160)
@@ -535,10 +539,10 @@ struct FriendDetailView: View {
             if let bw = s?.body, !bw.isEmpty {
                 Section("Body weight") {
                     HStack {
-                        stat("\(formatWeight(bw.last!.value)) lb", "now")
+                        stat("\(formatWeight(bw.last!.value)) \(Units.unit)", "now")
                         if let g = s?.goalWeight {
                             Divider()
-                            stat("\(formatWeight(g)) lb", "goal")
+                            stat("\(formatWeight(g)) \(Units.unit)", "goal")
                         }
                         if bw.count > 1 {
                             Divider()
@@ -549,10 +553,10 @@ struct FriendDetailView: View {
                     if bw.count > 1 {
                         Chart {
                             ForEach(bw, id: \.date) {
-                                LineMark(x: .value("Date", $0.date), y: .value("lb", $0.value))
+                                LineMark(x: .value("Date", $0.date), y: .value("lb", Units.show($0.value)))
                             }
                             if let g = s?.goalWeight {
-                                RuleMark(y: .value("Goal", g)).lineStyle(StrokeStyle(dash: [4, 4])).foregroundStyle(.green)
+                                RuleMark(y: .value("Goal", Units.show(g))).lineStyle(StrokeStyle(dash: [4, 4])).foregroundStyle(.green)
                             }
                         }
                         .chartYScale(domain: .automatic(includesZero: false))

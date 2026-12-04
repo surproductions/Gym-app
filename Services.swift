@@ -12,8 +12,10 @@ enum Planner {
         if TrainingSettings.splitMode == .weekdays {
             return MissedDays.weekdayDay(for: .now, trainingDays: Goals.trainingDays)
         }
-        guard let last = finished.last else { return Program.days[0] }
-        let i = Program.index(of: last.dayID)
+        // After switching plans the last day isn't in the program any more: start the new plan at day 1.
+        guard let last = finished.last, let i = Program.days.firstIndex(where: { $0.id == last.dayID }) else {
+            return Program.days[0]
+        }
         return Program.days[(i + 1) % Program.days.count]
     }
 
@@ -155,12 +157,14 @@ enum Reminders {
 enum RestNotifier {
     static let id = "rest-timer"
 
-    static func schedule(at end: Date, exerciseName: String) {
+    /// `body` says what's next: "Next set: Bench press", or "Next exercise: Overhead press · 3 × 8 at 95 lb"
+    /// when the rest follows an exercise that was just finished.
+    static func schedule(at end: Date, body: String) {
         let center = UNUserNotificationCenter.current()
         center.removePendingNotificationRequests(withIdentifiers: [id])
         let content = UNMutableNotificationContent()
         content.title = "Rest's up ⏱"
-        content.body = "Next set: \(exerciseName)"
+        content.body = body
         content.sound = .default
         let interval = max(1, end.timeIntervalSinceNow)
         center.add(UNNotificationRequest(identifier: id, content: content,

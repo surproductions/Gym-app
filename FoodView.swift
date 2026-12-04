@@ -1,3 +1,4 @@
+import Charts
 import SwiftUI
 import SwiftData
 import PhotosUI
@@ -20,6 +21,9 @@ struct FoodView: View {
     @AppStorage(HealthSettings.onKey) private var healthOn = false
     @AppStorage(HealthSettings.eatBackKey) private var eatBack = false
     @AppStorage("savedMealsNonce") private var savedMealsNonce = 0
+    @AppStorage(SectionPrefs.key) private var sectionPrefs = ""
+
+    private func on(_ s: AppSection) -> Bool { SectionPrefs.isOn(s, in: sectionPrefs) }
 
     private var person: Person? {
         people.first { $0.id.uuidString == activePersonID } ?? people.first
@@ -43,10 +47,10 @@ struct FoodView: View {
     }
 
     var calorieTarget: Double {
-        let base = person?.calorieTarget ?? FoodTargets.suggestedCalories(bodyWeight: latestBodyWeight, goal: person?.goalWeight)
+        let base = person?.calorieTarget ?? FoodTargets.suggestedCalories(person: person, bodyWeight: latestBodyWeight, goal: person?.goalWeight)
         return base + (healthOn && eatBack ? health.activeKcalToday.rounded() : 0)
     }
-    var proteinTarget: Double { person?.proteinTarget ?? FoodTargets.suggestedProtein(goal: person?.goalWeight, bodyWeight: latestBodyWeight) }
+    var proteinTarget: Double { person?.proteinTarget ?? FoodTargets.suggestedProtein(person: person, goal: person?.goalWeight, bodyWeight: latestBodyWeight) }
 
     var body: some View {
         NavigationStack {
@@ -56,17 +60,30 @@ struct FoodView: View {
                 }
 
                 if let p = person {
-                    Section("Today's goals") {
-                        GoalsCard(person: p, water: allWater.filter { $0.personID == p.id }, foods: mine,
-                                  sessions: sessions.filter { $0.personID == p.id }, bodyWeight: latestBodyWeight,
-                                  calorieTarget: calorieTarget, proteinTarget: proteinTarget)
+                    let myWater = allWater.filter { $0.personID == p.id }
+                    let mySessions = sessions.filter { $0.personID == p.id }
+                    if on(.foodGoals) {
+                        Section {
+                            GoalsCard(person: p, water: myWater, foods: mine, sessions: mySessions, bodyWeight: latestBodyWeight,
+                                      calorieTarget: calorieTarget, proteinTarget: proteinTarget)
+                        }
                     }
-                    Section { WaterCard(person: p, water: allWater.filter { $0.personID == p.id }, bodyWeight: latestBodyWeight) }
+                    if on(.foodWater) {
+                        Section { WaterCard(person: p, water: myWater, bodyWeight: latestBodyWeight) }
+                    }
                 }
 
-                Section { todayCard }
+                if on(.foodCalories) {
+                    Section { todayCard }
+                }
 
-                ActivitySection(bodyWeight: latestBodyWeight)
+                if let p = person, on(.foodBalance) {
+                    Section { CalorieBalanceLoader(person: p, plain: true).id(p.id) }
+                }
+
+                if on(.foodActivity) {
+                    ActivitySection(bodyWeight: latestBodyWeight)
+                }
 
                 if let p = person, isGaining {
                     let kcalLeft = calorieTarget - today.reduce(0) { $0 + $1.calories }
@@ -77,28 +94,32 @@ struct FoodView: View {
                 }
 
                 Section {
+                    // The title stays exactly centered (the camera icon is balanced on the other side).
                     Button {
                         showLog = true
                     } label: {
-                        Label("Log a meal", systemImage: "camera.fill")
-                            .font(.headline)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 6)
+                        CenteredLabel("Log a meal", systemImage: "camera.fill")
                     }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(PrimaryButtonStyle())
                     .listRowBackground(Color.clear)
                     .listRowInsets(EdgeInsets())
                 }
 
-                if let p = person {
+                if let p = person, on(.foodQuickAdd) {
                     QuickAddSection(person: p).id(p.id)
                 }
 
                 Section("Today") {
                     if today.isEmpty {
-                        Text("Nothing logged yet today. Snap a photo of your next meal to get an estimate.")
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
+                        HStack(spacing: 14) {
+                            IconBadge(systemName: "fork.knife", tint: .orange, size: 44)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Nothing logged yet").font(.subheadline.weight(.semibold))
+                                Text("Snap a photo of your next meal to get an estimate.")
+                                    .font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
+                        .padding(.vertical, 6)
                     }
                     ForEach(today) { e in
                         MealRow(entry: e)
@@ -115,22 +136,11 @@ struct FoodView: View {
                     .onDelete { idx in idx.map { today[$0] }.forEach { context.delete($0) } }
                 }
 
-                if !pastDays.isEmpty {
-                    Section("Last 7 days") {
-                        ForEach(pastDays, id: \.day) { d in
-                            HStack {
-                                Text(d.day.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day()))
-                                Spacer()
-                                Text("\(Int(d.kcal)) kcal · \(Int(d.protein)) g protein")
-                                    .font(.subheadline.monospacedDigit())
-                                    .foregroundStyle(.secondary)
-                                Image(systemName: d.kcal >= calorieTarget * 0.95 ? "checkmark.circle.fill" : "circle")
-                                    .foregroundStyle(d.kcal >= calorieTarget * 0.95 ? Color.green : Color.secondary)
-                            }
-                        }
-                    }
+                if !pastDays.isEmpty, on(.foodWeekChart) {
+                    Section("Last 7 days") { weekChart }
                 }
             }
+            .cleanSections()
             .navigationTitle("Food & Water")
             .themedBackground()
             .toolbar {
@@ -138,6 +148,7 @@ struct FoodView: View {
                     Button { showSettings = true } label: { Image(systemName: "gearshape") }
                         .accessibilityLabel("Food settings")
                 }
+                ToolbarItem(placement: .topBarTrailing) { ProfileButton() }
             }
             .sheet(isPresented: $showLog) {
                 if let p = person { MealLogSheet(person: p) }
@@ -145,52 +156,119 @@ struct FoodView: View {
             .sheet(isPresented: $showSettings) {
                 if let p = person {
                     FoodSettingsSheet(person: p, suggestedWaterOz: Goals.waterGoal(person: nil, bodyWeight: latestBodyWeight),
-                                      suggestedCalories: FoodTargets.suggestedCalories(bodyWeight: latestBodyWeight, goal: p.goalWeight),
-                                      suggestedProtein: FoodTargets.suggestedProtein(goal: p.goalWeight, bodyWeight: latestBodyWeight))
+                                      suggestedCalories: FoodTargets.suggestedCalories(person: p, bodyWeight: latestBodyWeight, goal: p.goalWeight),
+                                      suggestedProtein: FoodTargets.suggestedProtein(person: p, goal: p.goalWeight, bodyWeight: latestBodyWeight))
                 }
             }
         }
     }
 
+    /// Today at a glance: a calorie ring with what's left, and protein, carbs and fat beside it.
     private var todayCard: some View {
         let kcal = today.reduce(0) { $0 + $1.calories }
         let protein = today.reduce(0) { $0 + $1.protein }
         let carbs = today.reduce(0) { $0 + $1.carbs }
         let fat = today.reduce(0) { $0 + $1.fat }
-        return VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .firstTextBaseline) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("CALORIES").font(.caption).foregroundStyle(.secondary)
-                    Text("\(Int(kcal))").font(.system(size: 36, weight: .bold, design: .rounded).monospacedDigit())
-                    + Text(" / \(Int(calorieTarget))").font(.headline).foregroundColor(.secondary)
+        let left = calorieTarget - kcal
+        return VStack(alignment: .leading, spacing: 16) {
+            CardHeader(title: "Calories", systemImage: "flame.fill", tint: .orange,
+                       trailing: "\(Int(kcal)) / \(Int(calorieTarget)) kcal")
+            HStack(spacing: 20) {
+                ZStack {
+                    ScoreRing(progress: kcal / max(1, calorieTarget), tint: left > 0 ? .orange : .green, lineWidth: 12)
+                    VStack(spacing: 0) {
+                        Text("\(Int(abs(left)))")
+                            .font(.system(size: 28, weight: .bold, design: .rounded).monospacedDigit())
+                            .contentTransition(.numericText(value: left))
+                            .animation(.snappy, value: left)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.6)
+                        Text(left > 0 ? "kcal left" : "kcal over")
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                    }
+                    .padding(.horizontal, 14)
                 }
-                Spacer()
-                let left = calorieTarget - kcal
-                Text(left > 0 ? "\(Int(left)) to go" : "Target hit ✓")
-                    .font(.headline)
-                    .foregroundStyle(left > 0 ? Color.secondary : Color.green)
-            }
-            ProgressView(value: min(kcal, calorieTarget), total: max(1, calorieTarget)).tint(.orange)
+                .frame(width: 124, height: 124)
+                .staggeredAppear(0)
 
-            HStack(spacing: 16) {
-                macro("Protein", protein, target: proteinTarget, color: .red)
-                macro("Carbs", carbs, target: nil, color: .blue)
-                macro("Fat", fat, target: nil, color: .yellow)
+                VStack(alignment: .leading, spacing: 14) {
+                    macroLine("Protein", "\(Int(protein)) / \(Int(proteinTarget)) g",
+                              progress: protein / max(1, proteinTarget), color: .red, index: 1)
+                    // Carbs and fat: the bar shows their share of today's calories.
+                    macroLine("Carbs", "\(Int(carbs)) g", progress: kcal > 0 ? carbs * 4 / kcal : 0, color: .blue, index: 2)
+                    macroLine("Fat", "\(Int(fat)) g", progress: kcal > 0 ? fat * 9 / kcal : 0, color: .yellow, index: 3)
+                }
+            }
+            // When burned calories are added, say so, so the goal never looks different from the one you set.
+            if healthOn && eatBack && health.activeKcalToday.rounded() > 0 {
+                let base = calorieTarget - health.activeKcalToday.rounded()
+                Label {
+                    Text("Goal \(Int(base)) + \(Int(health.activeKcalToday.rounded())) burned today")
+                        + Text(" · turn off in Activity below").foregroundColor(.secondary)
+                } icon: {
+                    Image(systemName: "flame.fill").foregroundStyle(.orange)
+                }
+                .font(.caption)
             }
         }
-        .padding(.vertical, 4)
+        .padding(.vertical, 8)
+        .accessibilityElement(children: .combine)
     }
 
-    private func macro(_ label: String, _ value: Double, target: Double?, color: Color) -> some View {
-        VStack(alignment: .leading, spacing: 4) {
-            Text(label.uppercased()).font(.caption2).foregroundStyle(.secondary)
-            Text(target.map { "\(Int(value)) / \(Int($0)) g" } ?? "\(Int(value)) g")
-                .font(.subheadline.bold().monospacedDigit())
-            if let target {
-                ProgressView(value: min(value, target), total: max(1, target)).tint(color)
+    private func macroLine(_ label: String, _ value: String, progress: Double, color: Color, index: Int) -> some View {
+        VStack(alignment: .leading, spacing: 5) {
+            HStack {
+                Circle().fill(color).frame(width: 7, height: 7)
+                Text(label).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                Spacer(minLength: 4)
+                Text(value)
+                    .font(.caption.weight(.bold).monospacedDigit())
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
             }
+            ProgressCapsule(value: progress, tint: color, height: 6)
         }
-        .frame(maxWidth: .infinity, alignment: .leading)
+        .staggeredAppear(index)
+    }
+
+    /// Calories for the last 7 days against the target line.
+    private var weekChart: some View {
+        let days = pastDays
+        let onTarget = days.filter { $0.kcal >= calorieTarget * 0.95 }.count
+        let count = Double(max(1, days.count))
+        let avgKcal = Int(days.reduce(0.0) { $0 + $1.kcal } / count)
+        let avgProtein = Int(days.reduce(0.0) { $0 + $1.protein } / count)
+        return VStack(alignment: .leading, spacing: 12) {
+            CardHeader(title: "Calories", systemImage: "chart.bar.fill", tint: .green,
+                       trailing: "\(onTarget) of \(days.count) days on target")
+            Chart {
+                ForEach(days, id: \.day) { d in
+                    BarMark(x: .value("Day", d.day, unit: .day), y: .value("kcal", d.kcal), width: .ratio(0.55))
+                        .foregroundStyle(d.kcal >= calorieTarget * 0.95 ? Color.green : Color.orange)
+                        .cornerRadius(6)
+                }
+                RuleMark(y: .value("Target", calorieTarget))
+                    .lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 4]))
+                    .foregroundStyle(Color.secondary)
+            }
+            .chartXAxis {
+                AxisMarks(values: .stride(by: .day)) { _ in
+                    AxisValueLabel(format: .dateTime.weekday(.narrow))
+                }
+            }
+            .chartYAxis {
+                AxisMarks(position: .leading, values: .automatic(desiredCount: 3)) { _ in
+                    AxisGridLine().foregroundStyle(Color.secondary.opacity(0.2))
+                    AxisValueLabel()
+                }
+            }
+            .frame(height: 150)
+            Text("Average \(avgKcal) kcal · \(avgProtein) g protein a day")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+        .padding(.vertical, 8)
     }
 
     private var pastDays: [(day: Date, kcal: Double, protein: Double)] {
@@ -207,7 +285,9 @@ struct FoodView: View {
 enum FoodTargets {
     /// Rough surplus for slow lean gain: about 17 kcal per lb of body weight (≈ 2,300 at 137 lb), at least 2,500.
     /// Gaining: about 17 kcal per lb (at least 2,500). Losing: about 12 kcal per lb (at least 1,600). Maintaining: 15.
-    static func suggestedCalories(bodyWeight: Double?, goal: Double?) -> Double {
+    /// When setup gave height and age, the calculated target (TargetMath) is used instead.
+    static func suggestedCalories(person: Person? = nil, bodyWeight: Double?, goal: Double?) -> Double {
+        if let c = person?.calculatedCalories(bodyWeight: bodyWeight) { return c }
         let bw = bodyWeight ?? 140
         let perLb: Double
         if let goal, goal < bw - 1 { perLb = 12 } else if let goal, goal > bw + 1 { perLb = 17 } else { perLb = 15 }
@@ -215,8 +295,9 @@ enum FoodTargets {
         return perLb == 17 ? max(2500, raw) : max(1600, raw)
     }
 
-    static func suggestedProtein(goal: Double?, bodyWeight: Double?) -> Double {
-        ((goal ?? bodyWeight ?? 150) * 0.8 / 5).rounded() * 5
+    static func suggestedProtein(person: Person? = nil, goal: Double?, bodyWeight: Double?) -> Double {
+        if let person, person.height != nil, let bw = bodyWeight { return TargetMath.protein(weightLb: bw, goalLb: goal) }
+        return ((goal ?? bodyWeight ?? 150) * 0.8 / 5).rounded() * 5
     }
 }
 
@@ -331,7 +412,7 @@ struct MealLogSheet: View {
                         }
                         .disabled(estimating || (image == nil && details.trimmingCharacters(in: .whitespaces).isEmpty))
                         if !hasKey {
-                            Text("Add your Claude API key with the gear on the Food tab to use photo estimates.")
+                            Text("Add your Claude API key in Profile → Settings to use photo estimates.")
                                 .font(.caption).foregroundStyle(.secondary)
                         }
                         if let error {
@@ -545,30 +626,13 @@ struct FoodSettingsSheet: View {
                 HealthSettingsSection()
 
                 Section {
-                    if hasKey {
-                        Label("API key saved on this phone", systemImage: "checkmark.seal.fill").foregroundStyle(.green)
-                        Button("Remove key", role: .destructive) {
-                            Keychain.set(nil, for: Keychain.claudeAccount)
-                            hasKey = false
-                        }
-                    } else {
-                        SecureField("Paste your Claude API key", text: $apiKey)
-                            .textInputAutocapitalization(.never)
-                            .autocorrectionDisabled()
-                        Button("Save key") {
-                            Keychain.set(apiKey.trimmingCharacters(in: .whitespacesAndNewlines), for: Keychain.claudeAccount)
-                            apiKey = ""
-                            hasKey = true
-                        }
-                        .disabled(apiKey.trimmingCharacters(in: .whitespaces).isEmpty)
+                    NavigationLink {
+                        AppSettingsView()
+                    } label: {
+                        LabeledContent("Claude key", value: hasKey ? "Saved" : "Not set")
                     }
-                    Picker("Model", selection: $model) {
-                        ForEach(NutritionSettings.models, id: \.id) { Text($0.label).tag($0.id) }
-                    }
-                } header: {
-                    Text("Claude")
                 } footer: {
-                    Text("Create a key at console.anthropic.com → API Keys. It's stored in this phone's Keychain and only sent to Anthropic. Each estimate costs about a cent or less.")
+                    Text("Meal photo estimates use Claude. The key and model are in Profile → Settings, shared by everything that uses Claude.")
                 }
 
                 Section {
@@ -590,7 +654,7 @@ struct FoodSettingsSheet: View {
                 } header: {
                     Text("\(person.name)'s daily targets")
                 } footer: {
-                    Text("Leave blank to use the suggested target for your goal (\(Int(suggestedCalories)) kcal and \(Int(suggestedProtein)) g protein, based on your body weight and goal). If the scale isn’t moving the right way after 2 weeks, adjust by about 250 kcal.")
+                    Text("Leave blank to use the suggested target for your goal (\(Int(suggestedCalories)) kcal and \(Int(suggestedProtein)) g protein, based on your body weight, goal, and the height, age and training days from setup). If the scale isn’t moving the right way after 2 weeks, adjust by about 250 kcal.")
                 }
             }
             .scrollDismissesKeyboard(.immediately)

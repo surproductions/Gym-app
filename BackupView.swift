@@ -11,10 +11,38 @@ struct ExportDocument: FileDocument {
     func fileWrapper(configuration: WriteConfiguration) throws -> FileWrapper { FileWrapper(regularFileWithContents: data) }
 }
 
-/// "Backup & restore" section on the People tab.
+/// The backup file pickers. They're attached to the whole Settings screen, not to the Backup section: inside a
+/// list, a picker can end up on a row that's gone by the time a file is picked, and then nothing happens.
+@Observable
+final class BackupPickers {
+    var exporting = false
+    var exportDoc = ExportDocument(data: Data())
+    var exportType: UTType = .json
+    var exportName = "GymLog-Backup"
+    @ObservationIgnored var onExport: ((Result<URL, Error>) -> Void)?
+}
+
+extension View {
+    /// Attach outside any List or Form section.
+    func backupPickers(_ pickers: BackupPickers) -> some View { modifier(BackupPickersModifier(pickers: pickers)) }
+}
+
+private struct BackupPickersModifier: ViewModifier {
+    @Bindable var pickers: BackupPickers
+
+    func body(content: Content) -> some View {
+        content
+            .fileExporter(isPresented: $pickers.exporting, document: pickers.exportDoc, contentType: pickers.exportType,
+                          defaultFilename: pickers.exportName) { result in
+                pickers.onExport?(result)
+            }
+    }
+}
+
+/// "Backup & restore" section in Settings.
 ///
 /// SwiftUI only reliably presents ONE .fileImporter and ONE .fileExporter per screen, so both pickers
-/// share a single importer (switched by `importMode`) and both exports share a single exporter.
+/// share a single importer and both exports share a single exporter, held by BackupPickers.
 struct BackupSection: View {
     private enum ImportMode { case folder, restore }
     private enum ExportKind { case backup, spreadsheet }
@@ -25,13 +53,13 @@ struct BackupSection: View {
     @Query private var bodies: [BodyWeight]
 
     @State private var importMode: ImportMode = .folder
-    @State private var showImporter = false
-    @State private var exportKind: ExportKind = .backup
-    @State private var showExporter = false
-    @State private var exportDoc = ExportDocument(data: Data())
+    /// The screen's file pickers (see BackupPickers).
+    let pickers: BackupPickers
     @State private var pending: BackupFile?
     @State private var message: String?
     @State private var refresh = 0   // bumps the status text after a backup
+    @State private var searching = false
+    @State private var restoredCount = 0
 
     private var hasHistory: Bool { !sessions.isEmpty || !entries.isEmpty || !bodies.isEmpty }
 
@@ -43,12 +71,52 @@ struct BackupSection: View {
 
     var body: some View {
         Section {
+            // Shown in the list, not as a pop-up: a pop-up right after the file picker closes gets dropped by iOS.
+            if let p = pending {
+                VStack(alignment: .leading, spacing: 10) {
+                    Label("Backup found", systemImage: "externaldrive.fill.badge.checkmark")
+                        .font(.headline).foregroundStyle(.green)
+                    Text("From \(p.exportedAt.formatted(date: .abbreviated, time: .shortened)): \(p.summary). Anything already in the app is kept; nothing gets duplicated.")
+                        .font(.subheadline).foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                    // Same size, text only (the screen's label style would add an empty icon space to a Label).
+                    HStack(spacing: 10) {
+                        Button { withAnimation { pending = nil } } label: { Text("Cancel") }
+                            .buttonStyle(SecondaryButtonStyle(height: 44))
+                        Button { restore(p) } label: { Text("Restore") }
+                            .buttonStyle(PrimaryButtonStyle(tint: .green, height: 44))
+                    }
+                }
+                .padding(.vertical, 4)
+            }
+
+            if let note = message {
+                HStack(alignment: .top, spacing: 10) {
+                    Image(systemName: "info.circle.fill").foregroundStyle(.blue)
+                    Text(note).font(.subheadline).fixedSize(horizontal: false, vertical: true)
+                    Spacer(minLength: 0)
+                    Button { withAnimation { message = nil } } label: {
+                        Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
+                    }
+                    .buttonStyle(.borderless)
+                    .accessibilityLabel("Dismiss")
+                }
+            }
+
             if !hasHistory {
                 Button {
                     openImporter(.restore)
                 } label: {
                     Label("Reinstalled? Restore your backup", systemImage: "arrow.counterclockwise.icloud")
                         .bold()
+                }
+            }
+
+            if searching {
+                HStack(spacing: 10) {
+                    ProgressView()
+                    Text("Looking for your backup… (downloading from iCloud if needed)")
+                        .font(.subheadline).foregroundStyle(.secondary)
                 }
             }
 
@@ -76,42 +144,25 @@ struct BackupSection: View {
         } header: {
             Text("Backup & restore")
         } footer: {
-            Text("Pick a folder in iCloud Drive for auto-backup. It saves every time you log something and stays safe even if the app gets deleted. After reinstalling, pick the same folder and the app offers to bring everything back.")
+            Text("Auto-backup keeps one backup file in iCloud Drive up to date every time you log something, so it stays safe even if the app gets deleted. After reinstalling, choose Back up to my existing backup file and pick it: everything comes back and it keeps backing up there. You can also open a backup from the Files app with Share → Gym Log. Backups include your friends key, so restoring on a new phone keeps your friends; keep backup files private.")
         }
-        .fileImporter(isPresented: $showImporter,
-                      allowedContentTypes: importMode == .folder ? [.folder] : [.json, .commaSeparatedText, .plainText]) { result in
-            switch importMode {
-            case .folder: handleFolder(result)
-            case .restore: handleRestoreFile(result)
-            }
+        .sensoryFeedback(.success, trigger: restoredCount)
+        .animation(.default, value: pending == nil)
+        .animation(.default, value: message)
+    }
+
+    private func restore(_ file: BackupFile) {
+        do {
+            message = try Backup.restore(file, into: context)
+            try? context.save()
+            restoredCount += 1
+            // Now that this phone has everything, auto-backup can save to the folder again.
+            AutoBackup.run(context: context)
+            refresh += 1
+        } catch {
+            message = "Restore failed: \(error.localizedDescription)"
         }
-        .fileExporter(isPresented: $showExporter, document: exportDoc,
-                      contentType: exportKind == .backup ? .json : .commaSeparatedText,
-                      defaultFilename: exportKind == .backup ? "GymLog-Backup-\(Self.stamp)" : "GymLog-\(Self.stamp)") { result in
-            if case .success = result {
-                message = exportKind == .backup ? "Backup file saved." : "Spreadsheet saved."
-            }
-        }
-        .confirmationDialog("Restore this backup?", isPresented: Binding(get: { pending != nil },
-                                                                       set: { if !$0 { pending = nil } }),
-                            titleVisibility: .visible) {
-            Button("Restore") {
-                if let file = pending {
-                    do { message = try Backup.restore(file, into: context) }
-                    catch { message = "Restore failed: \(error.localizedDescription)" }
-                }
-                pending = nil
-            }
-        } message: {
-            if let p = pending {
-                Text("From \(p.exportedAt.formatted(date: .abbreviated, time: .shortened)): \(p.summary). Anything already in the app is kept; nothing gets duplicated.")
-            }
-        }
-        .alert("Gym Log", isPresented: Binding(get: { message != nil }, set: { if !$0 { message = nil } })) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text(message ?? "")
-        }
+        withAnimation { pending = nil }
     }
 
     @ViewBuilder
@@ -139,9 +190,9 @@ struct BackupSection: View {
                 Label("Back up now", systemImage: "icloud.and.arrow.up")
             }
             Button {
-                openImporter(.folder)
+                useExistingFile()
             } label: {
-                Label("Change backup folder", systemImage: "folder")
+                Label("Use a different backup file", systemImage: "doc.badge.arrow.up")
             }
             Button(role: .destructive) {
                 AutoBackup.clearFolder()
@@ -151,30 +202,112 @@ struct BackupSection: View {
             }
         } else {
             Button {
-                openImporter(.folder)
+                useExistingFile()
             } label: {
-                Label("Set up auto-backup", systemImage: "icloud.and.arrow.up")
+                Label("Back up to my existing backup file", systemImage: "doc.badge.arrow.up")
                     .bold()
             }
+            Button {
+                createFile()
+            } label: {
+                Label("Create a new backup file", systemImage: "icloud.and.arrow.up")
+            }
+            Button {
+                openImporter(.folder)
+            } label: {
+                Label("Use a folder instead", systemImage: "folder")
+            }
+        }
+    }
+
+    /// Auto-backup into a GymLog-Backup.json picked in Files. What's in it is offered for restore first, and it's
+    /// never replaced by a phone with less in it.
+    private func useExistingFile() {
+        message = nil
+        pending = nil
+        DocumentPicker.shared.pickBackupFileInPlace { url in
+            guard let url else { return }
+            do {
+                try AutoBackup.setFile(url)
+            } catch {
+                message = "Couldn't use that file: \(error.localizedDescription)"
+                return
+            }
+            refresh += 1
+            searching = true
+            Task {
+                defer { searching = false }
+                do {
+                    let data = try await Backup.loadPicked(url)
+                    pending = try Backup.read(data)
+                    message = "Auto-backup now saves to \(url.lastPathComponent). Restore it below if this phone is missing anything, or tap Cancel."
+                } catch {
+                    message = "Auto-backup will save to \(url.lastPathComponent), but it couldn't be read: \(error.localizedDescription) It won't be replaced until it can be."
+                }
+            }
+        }
+    }
+
+    /// A brand-new backup file saved where you choose in Files; auto-backup keeps it up to date.
+    private func createFile() {
+        message = nil
+        pending = nil
+        do {
+            let tmp = FileManager.default.temporaryDirectory.appendingPathComponent(Backup.fileName)
+            try? FileManager.default.removeItem(at: tmp)
+            try Backup.data(context: context).write(to: tmp)
+            DocumentPicker.shared.save(tmp) { dest in
+                guard let dest else { return }
+                do {
+                    try AutoBackup.setFile(dest)
+                    AutoBackup.markVerified()   // it's this phone's own data
+                    AutoBackup.run(context: context)
+                    refresh += 1
+                    message = AutoBackup.lastError ?? "Auto-backup is on. It keeps \(dest.lastPathComponent) in \"\(dest.deletingLastPathComponent().lastPathComponent)\" up to date."
+                } catch {
+                    message = "Saved the file, but couldn't set up auto-backup: \(error.localizedDescription)"
+                }
+            }
+        } catch {
+            message = "Couldn't make the backup file: \(error.localizedDescription)"
         }
     }
 
     // MARK: Actions
 
     private func openImporter(_ mode: ImportMode) {
+        message = nil
+        pending = nil
         importMode = mode
-        // Let SwiftUI apply the new content type before the picker opens.
-        DispatchQueue.main.async { showImporter = true }
+        switch mode {
+        case .restore:
+            DocumentPicker.shared.pickBackupFile { url in
+                guard let url else { return }
+                message = "Reading \(url.lastPathComponent)…"
+                handleRestoreFile(.success(url))
+            }
+        case .folder:
+            DocumentPicker.shared.pickFolder { url in
+                guard let url else { return }
+                handleFolder(.success(url))
+            }
+        }
     }
 
     private func export(_ kind: ExportKind) {
         do {
             switch kind {
-            case .backup: exportDoc = ExportDocument(data: try Backup.data(context: context))
-            case .spreadsheet: exportDoc = ExportDocument(data: Data(try Backup.csv(context: context).utf8))
+            case .backup: pickers.exportDoc = ExportDocument(data: try Backup.data(context: context))
+            case .spreadsheet: pickers.exportDoc = ExportDocument(data: Data(try Backup.csv(context: context).utf8))
             }
-            exportKind = kind
-            DispatchQueue.main.async { showExporter = true }
+            pickers.exportType = kind == .backup ? .json : .commaSeparatedText
+            pickers.exportName = kind == .backup ? "GymLog-Backup-\(Self.stamp)" : "GymLog-\(Self.stamp)"
+            pickers.onExport = { result in
+                if case .success = result {
+                    message = kind == .backup ? "Backup file saved." : "Spreadsheet saved."
+                }
+            }
+            pickers.exporting = true
         } catch {
             message = "Couldn't make the file: \(error.localizedDescription)"
         }
@@ -185,21 +318,37 @@ struct BackupSection: View {
         case .failure(let error):
             message = "Couldn't use that folder: \(error.localizedDescription)"
         case .success(let url):
-            do {
-                try AutoBackup.setFolder(url)
+            let folder = url.lastPathComponent
+            searching = true
+            message = nil
+            Task {
+                // Read straight from the folder just picked, before anything is saved there. A backup already in
+                // it is offered for restore first (it merges, nothing is duplicated) and is never replaced.
+                let found = await AutoBackup.readBackup(inFolder: url)
+                searching = false
+                do {
+                    try AutoBackup.setFolder(url)
+                } catch {
+                    message = "Couldn't use that folder: \(error.localizedDescription)"
+                    return
+                }
                 refresh += 1
-                // Fresh install + a backup already in that folder → offer to bring it back.
-                if !hasHistory, let data = AutoBackup.existingBackupData(), let file = try? Backup.read(data) {
-                    pending = file
-                } else {
+                switch found {
+                case .found(let data, let name):
+                    if let file = try? Backup.read(data) {
+                        pending = file
+                        message = "Found \(name) in \"\(folder)\". Restore it below; auto-backup saves there afterwards."
+                    } else {
+                        message = "\(name) in \"\(folder)\" isn't a backup Gym Log can read, so it won't be replaced. Pick another folder or rename it."
+                    }
+                case .missing(let seen):
                     AutoBackup.run(context: context)
                     refresh += 1
                     message = AutoBackup.lastError
-                        ?? (hasHistory ? "Auto-backup is on. Your data was just backed up to \"\(url.lastPathComponent)\"."
-                                       : "Auto-backup is on. It saves once you log your first workout.")
+                        ?? "Auto-backup is on. There was no Gym Log backup in \"\(folder)\"\(seen.isEmpty ? "" : " (it has \(seen.count) other file\(seen.count == 1 ? "" : "s"))"), so it saves there from now on."
+                case .failed(let why):
+                    message = why + " Auto-backup won't save over it until it can be read."
                 }
-            } catch {
-                message = "Couldn't use that folder: \(error.localizedDescription)"
             }
         }
     }
@@ -209,18 +358,192 @@ struct BackupSection: View {
         case .failure(let error):
             message = "Couldn't open that file: \(error.localizedDescription)"
         case .success(let url):
-            let ok = url.startAccessingSecurityScopedResource()
-            defer { if ok { url.stopAccessingSecurityScopedResource() } }
-            do {
-                let data = try Data(contentsOf: url)
-                if url.pathExtension.lowercased() == "json" || data.first == UInt8(ascii: "{") {
-                    pending = try Backup.read(data)
-                } else {
-                    pending = try Backup.readCSV(String(decoding: data, as: UTF8.self), context: context)
+            searching = true
+            Task {
+                defer { searching = false }
+                do {
+                    // Waits for iCloud to download the file if the phone only has a placeholder.
+                    let data = try await Backup.loadPicked(url)
+                    if url.pathExtension.lowercased() == "json" || data.first == UInt8(ascii: "{") {
+                        pending = try Backup.read(data)
+                    } else {
+                        pending = try Backup.readCSV(String(decoding: data, as: UTF8.self), context: context)
+                    }
+                    message = nil
+                } catch {
+                    message = error.localizedDescription
                 }
-            } catch {
-                message = error.localizedDescription
             }
         }
+    }
+}
+
+// MARK: - Opening a backup from the Files app
+
+struct IncomingBackup: Identifiable {
+    let id = UUID()
+    let url: URL
+}
+
+/// Shown when a backup is opened in Gym Log from the Files app (Share → Gym Log): what's in it, and Restore.
+struct BackupImportSheet: View {
+    let url: URL
+    var onRestored: () -> Void = {}
+    @Environment(\.modelContext) private var context
+    @Environment(\.dismiss) private var dismiss
+    @State private var file: BackupFile?
+    @State private var error: String?
+    @State private var done: String?
+
+    var body: some View {
+        NavigationStack {
+            ScrollView {
+                VStack(spacing: 18) {
+                    Image(systemName: done != nil ? "checkmark.icloud.fill" : "arrow.counterclockwise.icloud.fill")
+                        .font(.system(size: 30, weight: .semibold))
+                        .foregroundStyle(.white)
+                        .frame(width: 68, height: 68)
+                        .background((done != nil ? Color.green : Color.blue).gradient,
+                                    in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                        .contentTransition(.symbolEffect(.replace))
+                    if let done {
+                        Text("Everything's back").font(.title2.bold())
+                        Text(done).font(.body).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                    } else if let file {
+                        Text("Restore this backup?").font(.title2.bold())
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("From \(file.exportedAt.formatted(date: .abbreviated, time: .shortened))")
+                                .font(.headline)
+                            Text(file.summary.prefix(1).uppercased() + file.summary.dropFirst())
+                                .font(.subheadline).foregroundStyle(.secondary)
+                            Text("Anything already in the app is kept; nothing gets duplicated.")
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .card()
+                    } else if let error {
+                        Text("Couldn't read that file").font(.title2.bold())
+                        Text(error).font(.body).foregroundStyle(.secondary).multilineTextAlignment(.center)
+                    } else {
+                        ProgressView("Reading \(url.lastPathComponent)…")
+                    }
+                }
+                .padding(24)
+                .frame(maxWidth: .infinity)
+            }
+            .safeAreaInset(edge: .bottom) {
+                VStack(spacing: 10) {
+                    if done != nil || error != nil {
+                        Button { dismiss() } label: { Text(done != nil ? "Open Gym Log" : "Close") }
+                            .buttonStyle(PrimaryButtonStyle())
+                    } else if let file {
+                        Button { restore(file) } label: { Text("Restore") }
+                            .buttonStyle(PrimaryButtonStyle(tint: .green))
+                        Button("Cancel") { dismiss() }
+                            .font(.subheadline.weight(.semibold))
+                            .frame(height: 36)
+                    }
+                }
+                .padding(.horizontal, 24)
+                .padding(.bottom, 8)
+            }
+            .background(Design.canvas.ignoresSafeArea())
+            .navigationTitle("Gym Log backup")
+            .navigationBarTitleDisplayMode(.inline)
+            .task { await load() }
+            .sensoryFeedback(.success, trigger: done != nil)
+        }
+        .presentationDetents([.medium, .large])
+    }
+
+    private func load() async {
+        do {
+            let data = try await Backup.loadPicked(url)
+            if url.pathExtension.lowercased() == "json" || data.first == UInt8(ascii: "{") {
+                file = try Backup.read(data)
+            } else {
+                file = try Backup.readCSV(String(decoding: data, as: UTF8.self), context: context)
+            }
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+
+    private func restore(_ f: BackupFile) {
+        do {
+            let message = try Backup.restore(f, into: context)
+            try? context.save()
+            AutoBackup.run(context: context)
+            withAnimation { done = message }
+            onRestored()
+        } catch {
+            self.error = "Restore failed: \(error.localizedDescription)"
+        }
+    }
+}
+
+// MARK: - The iOS document picker, presented directly
+
+/// Opens the iOS document picker from whatever screen is showing. Used for restoring instead of SwiftUI's
+/// file importer, which on some screens never handed back the picked file. Files come back as a downloaded copy
+/// (like Share → Gym Log), so there's no iCloud placeholder or file-permission step to go wrong.
+@MainActor
+final class DocumentPicker: NSObject, UIDocumentPickerDelegate {
+    static let shared = DocumentPicker()
+    private var completion: ((URL?) -> Void)?
+
+    /// A backup file or spreadsheet, copied into the app.
+    static let backupFileTypes: [UTType] = [.json, .commaSeparatedText, .plainText, .data]
+
+    func pickBackupFile(_ done: @escaping (URL?) -> Void) {
+        present(UIDocumentPickerViewController(forOpeningContentTypes: Self.backupFileTypes, asCopy: true), done)
+    }
+
+    /// The backup file itself, not a copy, so auto-backup can keep writing to it.
+    func pickBackupFileInPlace(_ done: @escaping (URL?) -> Void) {
+        present(UIDocumentPickerViewController(forOpeningContentTypes: [.json], asCopy: false), done)
+    }
+
+    /// Saves a new file where you choose in Files (tap Move/Save); hands back where it ended up.
+    func save(_ file: URL, _ done: @escaping (URL?) -> Void) {
+        present(UIDocumentPickerViewController(forExporting: [file], asCopy: false), done)
+    }
+
+    /// A folder (for auto-backup); go into it and tap Open.
+    func pickFolder(_ done: @escaping (URL?) -> Void) {
+        present(UIDocumentPickerViewController(forOpeningContentTypes: [.folder], asCopy: false), done)
+    }
+
+    private func present(_ picker: UIDocumentPickerViewController, _ done: @escaping (URL?) -> Void) {
+        guard let top = Self.topController() else { done(nil); return }
+        completion = done
+        picker.delegate = self
+        picker.allowsMultipleSelection = false
+        top.present(picker, animated: true)
+    }
+
+    func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+        finish(urls.first)
+    }
+
+    func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) {
+        finish(nil)
+    }
+
+    private func finish(_ url: URL?) {
+        let done = completion
+        completion = nil
+        // Let the picker finish closing before the screen changes.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { done?(url) }
+    }
+
+    /// The screen on top: the app's root, or the sheet showing over it.
+    static func topController() -> UIViewController? {
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        let windows = scenes.flatMap(\.windows)
+        let window = windows.first { $0.isKeyWindow } ?? windows.first { !$0.isHidden }
+        var top = window?.rootViewController
+        while let next = top?.presentedViewController, !next.isBeingDismissed { top = next }
+        return top
     }
 }

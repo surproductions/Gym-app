@@ -12,6 +12,13 @@ struct SettingsView: View {
     @State private var newName = ""
     @State private var todayWeight = ""
     @State private var personToDelete: Person?
+    @Environment(\.dismiss) private var dismiss
+    /// Opened from the profile picture: shows a Done button.
+    var inSheet = false
+
+    init(inSheet: Bool = false) {
+        self.inSheet = inSheet
+    }
 
     private var person: Person? {
         people.first { $0.id.uuidString == activePersonID } ?? people.first
@@ -20,6 +27,10 @@ struct SettingsView: View {
     var body: some View {
         NavigationStack {
             Form {
+                if let p = person {
+                    Section { ProfileHero(person: p, sessions: sessions, bodyWeights: bodyWeights) }
+                }
+
                 Section {
                     ForEach(people) { p in
                         PersonRow(person: p, isActive: p.id.uuidString == activePersonID) {
@@ -42,40 +53,32 @@ struct SettingsView: View {
                     Text("Tap a name to switch who you're logging for. Each person keeps their own weights and calendar.")
                 }
 
-                if let p = person {
-                    FriendsSection(person: p).id(p.id)
-
-                    BodyWeightSection(person: p, entries: bodyWeights.filter { $0.personID == p.id })
-                }
-
                 Section {
-                    WeekdayPicker(raw: $trainingDaysRaw)
-                } header: {
-                    Text("Training days")
-                } footer: {
-                    Text("A training day with no workout logged shows as missed on the calendar.")
-                }
-
-                Section {
-                    NavigationLink {
-                        ProgramEditorView()
-                    } label: {
-                        Label("Edit program", systemImage: "list.bullet.rectangle")
+                    NavigationLink { AppSettingsView() } label: {
+                        ProfileMenuRow(title: "Settings", subtitle: "Claude key, Apple Health, reminders, look, backups",
+                                       systemImage: "gearshape.fill", tint: .gray)
                     }
-                } footer: {
-                    Text("Change days, exercises, sets, reps and rest times.")
+                    NavigationLink { TrainingSettingsView() } label: {
+                        ProfileMenuRow(title: "Training", subtitle: "Training days and your program",
+                                       systemImage: "dumbbell.fill", tint: .orange)
+                    }
+                    if let p = person {
+                        NavigationLink { FriendsPage(person: p) } label: {
+                            ProfileMenuRow(title: "Friends", subtitle: "Share progress and cheer each other on",
+                                           systemImage: "person.2.fill", tint: .blue)
+                        }
+                    }
                 }
-
-                ReminderSection()
-
-                CalendarSyncSection()
-
-                ThemeSection()
-
-                BackupSection()
             }
+            .labelStyle(BadgeLabelStyle())
+            .cleanSections()
             .scrollDismissesKeyboard(.immediately)
-            .navigationTitle("People")
+            .navigationTitle("Profile")
+            .toolbar {
+                if inSheet {
+                    ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+                }
+            }
             .themedBackground()
             .confirmationDialog(
                 "Delete \(personToDelete?.name ?? "")?",
@@ -102,6 +105,61 @@ struct SettingsView: View {
         bodyWeights.filter { $0.personID == p.id }.forEach { context.delete($0) }
         context.delete(p)
         personToDelete = nil
+    }
+}
+
+/// Top of the People tab: who you're logging for, with this week at a glance.
+struct ProfileHero: View {
+    let person: Person
+    let sessions: [Session]
+    let bodyWeights: [BodyWeight]
+    @AppStorage(ThemeSettings.key) private var themeID = Theme.classic.id
+
+    private var initials: String {
+        let parts = person.name.split(separator: " ").prefix(2)
+        let s = parts.compactMap { $0.first }.map(String.init).joined()
+        return s.isEmpty ? "?" : s.uppercased()
+    }
+
+    var body: some View {
+        let accent = Theme.named(themeID).accent == .primary ? Color.blue : Theme.named(themeID).accent
+        let cal = Calendar.current
+        let mine = sessions.filter { $0.personID == person.id && $0.endedAt != nil }
+        let week = mine.filter { cal.isDate($0.startedAt, equalTo: .now, toGranularity: .weekOfYear) }.count
+        let total = mine.count
+        let weight = bodyWeights.last { $0.personID == person.id }?.weight
+        VStack(spacing: 16) {
+            HStack(spacing: 14) {
+                Text(initials)
+                    .font(.system(size: 22, weight: .bold, design: .rounded))
+                    .foregroundStyle(.white)
+                    .frame(width: 58, height: 58)
+                    .background(LinearGradient(colors: [accent, accent.opacity(0.65)], startPoint: .topLeading, endPoint: .bottomTrailing),
+                                in: Circle())
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(person.name.isEmpty ? "You" : person.name).font(.title3.bold()).lineLimit(1)
+                    Text("Logging for this person").font(.caption).foregroundStyle(.secondary)
+                }
+                Spacer()
+            }
+            HStack(spacing: 10) {
+                heroStat("\(week)", "This week", "flame.fill", .orange)
+                heroStat("\(total)", "Workouts", "figure.strengthtraining.traditional", .green)
+                heroStat(weight.map { "\(formatWeight($0))" } ?? "–", Units.unit, "scalemass.fill", .pink)
+            }
+        }
+        .padding(.vertical, 8)
+    }
+
+    private func heroStat(_ value: String, _ label: String, _ symbol: String, _ tint: Color) -> some View {
+        VStack(spacing: 6) {
+            IconBadge(systemName: symbol, tint: tint, size: 28)
+            Text(value).font(.headline.monospacedDigit()).lineLimit(1).minimumScaleFactor(0.7)
+            Text(label).font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 12)
+        .background(Design.tileFill, in: RoundedRectangle(cornerRadius: Design.tileCorner, style: .continuous))
     }
 }
 
@@ -138,7 +196,7 @@ struct BodyWeightSection: View {
                 Text("Latest")
                 Spacer()
                 if let last = entries.last {
-                    Text("\(formatWeight(last.weight)) lb · \(last.date.formatted(.dateTime.month(.abbreviated).day()))")
+                    Text("\(formatWeight(last.weight)) \(Units.unit) · \(last.date.formatted(.dateTime.month(.abbreviated).day()))")
                         .foregroundStyle(.secondary)
                 } else {
                     Text("Not logged").foregroundStyle(.secondary)
@@ -147,7 +205,7 @@ struct BodyWeightSection: View {
             HStack {
                 Text("Goal")
                 Spacer()
-                TextField("lb", text: $goalInput)
+                TextField(Units.unit, text: $goalInput)
                     .keyboardType(.decimalPad)
                     .multilineTextAlignment(.trailing)
                     .frame(width: 80)
@@ -161,15 +219,15 @@ struct BodyWeightSection: View {
             if let goal = person.goalWeight, let last = entries.last {
                 let diff = goal - last.weight
                 Text(abs(diff) < 0.5 ? "Goal reached 🎉"
-                     : diff > 0 ? "\(formatWeight(diff)) lb to gain" : "\(formatWeight(-diff)) lb to lose")
+                     : diff > 0 ? "\(formatWeight(diff)) \(Units.unit) to gain" : "\(formatWeight(-diff)) \(Units.unit) to lose")
                     .foregroundStyle(abs(diff) < 0.5 ? Color.green : Color.secondary)
             }
             HStack {
-                TextField("Today's weight (lb)", text: $input)
+                TextField("Today's weight (\(Units.unit))", text: $input)
                     .keyboardType(.decimalPad)
                     .focused($focused, equals: .today)
                 Button("Log") { log(); focused = nil; hideKeyboard() }
-                    .disabled(Double(input) == nil)
+                    .disabled(Units.parse(input) == nil)
             }
         } header: {
             Text("\(person.name)'s body weight")
@@ -181,11 +239,11 @@ struct BodyWeightSection: View {
     }
 
     private func saveGoal() {
-        person.goalWeight = Double(goalInput)
+        person.goalWeight = Units.parse(goalInput)
     }
 
     private func log() {
-        guard let v = Double(input) else { return }
+        guard let v = Units.parse(input) else { return }
         if let existing = entries.last(where: { Calendar.current.isDateInToday($0.date) }) {
             existing.weight = v
         } else {

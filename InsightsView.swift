@@ -164,7 +164,7 @@ struct CheckInSection: View {
         } header: {
             Text("AI weekly check-in")
         } footer: {
-            Text("Uses the Claude API key from the Food tab's settings. Each check-in costs about a cent.")
+            Text("Uses the Claude API key from Profile → Settings. Each check-in costs about a cent.")
         }
         .sheet(isPresented: $expanded) {
             if let latest = reports.first {
@@ -214,9 +214,9 @@ struct CheckInSection: View {
         // Body weight
         let bw = bodyWeights.sorted { $0.date < $1.date }
         let trend = weightTrend(bw.map { (date: $0.date, weight: $0.weight) })
-        lines.append("PERSON: \(person.name). Goal body weight: \(person.goalWeight.map { formatWeight($0) + " lb" } ?? "not set").")
+        lines.append("PERSON: \(person.name). Goal body weight: \(person.goalWeight.map { formatPounds($0) + " lb" } ?? "not set").")
         if let last = bw.last {
-            lines.append("Current body weight: \(formatWeight(last.weight)) lb (logged \(df.string(from: last.date))).")
+            lines.append("Current body weight: \(formatPounds(last.weight)) lb (logged \(df.string(from: last.date))).")
         }
         if let t = trend { lines.append(String(format: "Weight trend: %+.2f lb per week.", t.slope * 7)) }
 
@@ -235,15 +235,15 @@ struct CheckInSection: View {
         for id in Set(weekSets.map(\.exerciseID)).sorted() {
             guard let ex = Program.exercise(id) else { continue }
             let mine = weekSets.filter { $0.exerciseID == id }
-            let list = mine.sorted { $0.date < $1.date }.map { "\(formatWeight($0.weight))x\($0.reps)" }.joined(separator: ", ")
+            let list = mine.sorted { $0.date < $1.date }.map { "\(formatPounds($0.weight))x\($0.reps)" }.joined(separator: ", ")
             let bestBefore = sets.filter { $0.exerciseID == id && $0.date < start }
                 .max { setScore(weight: $0.weight, reps: $0.reps, exercise: ex) < setScore(weight: $1.weight, reps: $1.reps, exercise: ex) }
             let tag = ex.isAssisted ? " (assisted: lower weight = better)" : ""
-            lines.append("- \(ex.name)\(tag) [target \(ex.scheme)]: \(list); previous best \(bestBefore.map { "\(formatWeight($0.weight))x\($0.reps)" } ?? "none")")
+            lines.append("- \(ex.name)\(tag) [target \(ex.scheme)]: \(list); previous best \(bestBefore.map { "\(formatPounds($0.weight))x\($0.reps)" } ?? "none")")
         }
         if weekSets.isEmpty {
             let w = weights.filter { $0.date >= start }
-            for e in w { if let ex = Program.exercise(e.exerciseID) { lines.append("- \(ex.name): \(formatWeight(e.weight)) lb") } }
+            for e in w { if let ex = Program.exercise(e.exerciseID) { lines.append("- \(ex.name): \(formatPounds(e.weight)) lb") } }
         }
 
         // Program and current working weights, so Claude can prescribe exact numbers
@@ -252,15 +252,15 @@ struct CheckInSection: View {
             lines.append("\(day.title):")
             for ex in day.exercises {
                 let w = weights.filter { $0.exerciseID == ex.id }.max { $0.date < $1.date }?.weight
-                let wText = ex.weighted ? (w.map { formatWeight($0) + " lb" + (ex.isAssisted ? " assist" : "") } ?? "no weight logged") : "bodyweight"
-                lines.append("  - \(ex.name) [\(ex.scheme), step \(formatWeight(ex.step)) lb]: \(wText)")
+                let wText = ex.weighted ? (w.map { formatPounds($0) + " lb" + (ex.isAssisted ? " assist" : "") } ?? "no weight logged") : "bodyweight"
+                lines.append("  - \(ex.name) [\(ex.scheme), step \(formatPounds(ex.step)) lb]: \(wText)")
             }
         }
 
         // Food and water
         let foodDays = Dictionary(grouping: foods.filter { $0.date >= start }) { cal.startOfDay(for: $0.date) }
-        let kcalTarget = person.calorieTarget ?? FoodTargets.suggestedCalories(bodyWeight: bw.last?.weight, goal: person.goalWeight)
-        let proteinTarget = person.proteinTarget ?? FoodTargets.suggestedProtein(goal: person.goalWeight, bodyWeight: bw.last?.weight)
+        let kcalTarget = person.calorieTarget ?? FoodTargets.suggestedCalories(person: person, bodyWeight: bw.last?.weight, goal: person.goalWeight)
+        let proteinTarget = person.proteinTarget ?? FoodTargets.suggestedProtein(person: person, goal: person.goalWeight, bodyWeight: bw.last?.weight)
         lines.append("\nFOOD: logged on \(foodDays.count)/7 days. Targets \(Int(kcalTarget)) kcal, \(Int(proteinTarget)) g protein.")
         for (day, items) in foodDays.sorted(by: { $0.key < $1.key }) {
             lines.append("- \(df.string(from: day)): \(Int(items.reduce(0) { $0 + $1.calories })) kcal, \(Int(items.reduce(0) { $0 + $1.protein })) g protein")

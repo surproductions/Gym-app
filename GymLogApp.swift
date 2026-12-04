@@ -55,87 +55,175 @@ struct ContentView: View {
     @State private var update: AppRelease?
     @AppStorage(TrainingSettings.splitModeKey) private var splitMode = SplitMode.shift.rawValue
     @AppStorage(ThemeSettings.key) private var themeID = Theme.classic.id
+    @State private var tab: AppTab = .home
+    @AppStorage(Units.key) private var useKg = false
+    /// The unit the tabs were last drawn in; they redraw when it changes (after Profile closes).
+    @State private var drawnInKg = UserDefaults.standard.bool(forKey: Units.key)
+    /// First-time setup, drawn over the app (decided before the first frame, so the tabs never flash first).
+    @State private var showOnboarding = Onboarding.shouldShow
+    /// A backup opened from the Files app (Share → Gym Log).
+    @State private var incoming: IncomingBackup?
 
+    // Split into a few steps: as one long chain this was too much for the compiler to type-check in time.
     var body: some View {
-        TabView {
-            WorkoutView()
-                .tabItem { Label("Workout", systemImage: "dumbbell") }
-            LiftsView()
-                .tabItem { Label("Progress", systemImage: "chart.line.uptrend.xyaxis") }
-            FoodView()
-                .tabItem { Label("Food", systemImage: "fork.knife") }
-            CalendarView()
-                .tabItem { Label("Calendar", systemImage: "calendar") }
-            SettingsView()
-                .tabItem { Label("People", systemImage: "person.2") }
-        }
-        .tint(Theme.named(themeID).accent)
-        .fontDesign(Theme.named(themeID).font)
-        .preferredColorScheme(Theme.named(themeID).scheme)
-        .task {
-            if people.isEmpty {
-                let me = Person(name: "Me", goalWeight: 160)
-                context.insert(me)
-                activePersonID = me.id.uuidString
+        let themed = tabs
+            .id(drawnInKg)
+            .accessibilityHidden(showOnboarding)
+            .onReceive(NotificationCenter.default.publisher(for: .profileClosed)) { _ in
+                if drawnInKg != useKg { drawnInKg = useKg }
             }
-            PhoneBridge.shared.activate()
-            ingestWidgetWater()
-            syncWater()
-        }
-        .onChange(of: people.map(\.id)) { _, ids in
-            if !ids.contains(where: { $0.uuidString == activePersonID }), let first = ids.first {
-                activePersonID = first.uuidString
-            }
-        }
-        .onChange(of: sessionSignature) { _, _ in sync() }
-        .onChange(of: activePersonID) { _, _ in sync() }
-        .onChange(of: trainingDaysRaw) { _, _ in sync() }
-        .onChange(of: remindersOn) { _, _ in sync() }
-        .onChange(of: reminderMinutes) { _, _ in sync() }
-        .onChange(of: smartReminders) { _, _ in sync() }
-        .onChange(of: calendarSyncOn) { _, _ in sync() }
-        .onChange(of: calendarMinutes) { _, _ in sync() }
-        .onChange(of: calendarLength) { _, _ in sync() }
-        .onChange(of: calendarNonce) { _, _ in sync() }
-        .onChange(of: splitMode) { _, _ in sync() }
-        .onChange(of: waterSignature) { _, _ in syncWater() }
-        .onChange(of: scenePhase) { _, phase in
-            if phase == .active {
-                ingestWidgetWater()
-                syncWater()
-                Task {
-                    await HealthStore.shared.refresh()
-                    await pushFriends()
-                    await FriendsSync.checkInbox(people: people)
-                    await PushRegistration.upload()
-                    if let r = await AppUpdate.check(), (r.build ?? 0) > dismissedUpdateBuild { update = r }
+            .modifier(MinimizeTabBarOnScroll())
+            .modifier(ResumeAccessory(session: liveSession, show: tab != .workout) { tab = .workout })
+            // No scroll bars anywhere, for a cleaner look.
+            .scrollIndicators(.hidden)
+            .sensoryFeedback(.selection, trigger: tab)
+            .tint(Theme.named(themeID).accent)
+            .fontDesign(Theme.named(themeID).font)
+            .preferredColorScheme(Theme.named(themeID).scheme)
+            // Sheets that are already open (like Settings, where the theme is picked) don't follow
+            // preferredColorScheme going back to "system", so set the look on the windows themselves too.
+            .onAppear { AppAppearance.apply(Theme.named(themeID).scheme) }
+            .onChange(of: themeID) { _, id in AppAppearance.apply(Theme.named(id).scheme) }
+            .overlay {
+                if showOnboarding {
+                    OnboardingView {
+                        withAnimation(.spring(response: 0.55, dampingFraction: 0.9)) { showOnboarding = false }
+                        tab = .home
+                        // The unit may have changed during setup.
+                        drawnInKg = useKg
+                    }
+                    .fontDesign(Theme.named(themeID).font)
+                    .transition(.opacity.combined(with: .scale(scale: 1.04)))
+                    .zIndex(1)
                 }
             }
-            if phase == .background {
+        let opened = themed
+            .onOpenURL { url in
+                guard url.isFileURL else { return }
+                incoming = IncomingBackup(url: url)
+            }
+            .sheet(item: $incoming) { item in
+                BackupImportSheet(url: item.url) {
+                    // Restored during first-time setup: skip the rest of it.
+                    if showOnboarding {
+                        Onboarding.markDone()
+                        withAnimation { showOnboarding = false }
+                    }
+                }
+            }
+        let started = opened
+            .task {
+                #if DEBUG
+                // UI tests start from an empty app.
+                if UserDefaults.standard.bool(forKey: "dbgReset") {
+                    try? context.delete(model: Session.self)
+                    try? context.delete(model: SetEntry.self)
+                    try? context.delete(model: WeightEntry.self)
+                    try? context.delete(model: BodyWeight.self)
+                    try? context.delete(model: FoodEntry.self)
+                    try? context.delete(model: WaterEntry.self)
+                    try? context.delete(model: Person.self)
+                    let me = Person(name: "Me", goalWeight: 160)
+                    context.insert(me)
+                    activePersonID = me.id.uuidString
+                    try? context.save()
+                    UserDefaults.standard.set(false, forKey: "dbgReset")
+                }
+                #endif
+                if people.isEmpty {
+                    let me = Person(name: "Me", goalWeight: 160)
+                    context.insert(me)
+                    activePersonID = me.id.uuidString
+                }
+                PhoneBridge.shared.activate()
+                ingestWidgetWater()
+                syncWater()
+                AIMoves.shared.autoCreate()
+            }
+            .onChange(of: people.map(\.id)) { _, ids in
+                if !ids.contains(where: { $0.uuidString == activePersonID }), let first = ids.first {
+                    activePersonID = first.uuidString
+                }
+            }
+            // New exercises (program edits, swaps) get an AI animation when the option is on.
+            .onChange(of: exerciseNames) { _, _ in AIMoves.shared.autoCreate() }
+        let synced = started
+            .onChange(of: sessionSignature) { _, _ in sync() }
+            .onChange(of: activePersonID) { _, _ in sync() }
+            .onChange(of: trainingDaysRaw) { _, _ in sync() }
+            .onChange(of: remindersOn) { _, _ in sync() }
+            .onChange(of: reminderMinutes) { _, _ in sync() }
+            .onChange(of: smartReminders) { _, _ in sync() }
+        let watched = synced
+            .onChange(of: calendarSyncOn) { _, _ in sync() }
+            .onChange(of: calendarMinutes) { _, _ in sync() }
+            .onChange(of: calendarLength) { _, _ in sync() }
+            .onChange(of: calendarNonce) { _, _ in sync() }
+            .onChange(of: splitMode) { _, _ in sync() }
+            .onChange(of: waterSignature) { _, _ in syncWater() }
+        watched
+            .onChange(of: scenePhase) { _, phase in
+                if phase == .active {
+                    ingestWidgetWater()
+                    syncWater()
+                    Task {
+                        await HealthStore.shared.refresh()
+                        await pushFriends()
+                        await FriendsSync.checkInbox(people: people)
+                        await PushRegistration.upload()
+                        if let r = await AppUpdate.check(), (r.build ?? 0) > dismissedUpdateBuild { update = r }
+                    }
+                }
+                if phase == .background {
+                    AutoBackup.run(context: context)
+                    FriendsBackground.schedule()
+                }
+            }
+            // Auto-backup a couple of seconds after anything changes (rapid edits are combined).
+            .task(id: dataSignature) {
+                try? await Task.sleep(nanoseconds: 2_000_000_000)
+                guard !Task.isCancelled else { return }
                 AutoBackup.run(context: context)
-                FriendsBackground.schedule()
+                PhoneBridge.shared.pushContext()
+                await pushFriends()
             }
-        }
-        // Auto-backup a couple of seconds after anything changes (rapid edits are combined).
-        .task(id: dataSignature) {
-            try? await Task.sleep(nanoseconds: 2_000_000_000)
-            guard !Task.isCancelled else { return }
-            AutoBackup.run(context: context)
-            PhoneBridge.shared.pushContext()
-            await pushFriends()
-        }
-        .task(id: friendsNonce) { await pushFriends() }
-        .alert("Gym Log \(update?.version ?? "") is out", isPresented: Binding(get: { update != nil }, set: { if !$0 { update = nil } })) {
-            Button("Install") {
-                UIApplication.shared.open(AppUpdate.installURL)
-                update = nil
+            .task(id: friendsNonce) { await pushFriends() }
+            .alert("Gym Log \(update?.version ?? "") is out", isPresented: Binding(get: { update != nil }, set: { if !$0 { update = nil } })) {
+                Button("Install") {
+                    UIApplication.shared.open(AppUpdate.installURL)
+                    update = nil
+                }
+                Button("Later", role: .cancel) {
+                    dismissedUpdateBuild = update?.build ?? 0
+                    update = nil
+                }
+            } message: {
+                Text((update?.notes.map { $0 + "\n\n" } ?? "") + "Tap Install, then Install again on the pop-up. Your data stays.")
             }
-            Button("Later", role: .cancel) {
-                dismissedUpdateBuild = update?.build ?? 0
-                update = nil
-            }
-        } message: {
-            Text((update?.notes.map { $0 + "\n\n" } ?? "") + "Tap Install, then Install again on the pop-up. Your data stays.")
+    }
+
+    /// The five tabs. While a workout is going, the other tabs show a Resume bar that jumps back to it.
+    private var tabs: some View {
+        TabView(selection: $tab) {
+            HomeView(tab: $tab)
+                .resumeBar(liveSession) { tab = .workout }
+                .tabItem { Label("Home", systemImage: "house.fill") }
+                .tag(AppTab.home)
+            WorkoutView()
+                .tabItem { Label("Workout", systemImage: "dumbbell") }
+                .tag(AppTab.workout)
+            LiftsView()
+                .resumeBar(liveSession) { tab = .workout }
+                .tabItem { Label("Progress", systemImage: "chart.line.uptrend.xyaxis") }
+                .tag(AppTab.progress)
+            FoodView()
+                .resumeBar(liveSession) { tab = .workout }
+                .tabItem { Label("Food", systemImage: "fork.knife") }
+                .tag(AppTab.food)
+            CalendarView()
+                .resumeBar(liveSession) { tab = .workout }
+                .tabItem { Label("Calendar", systemImage: "calendar") }
+                .tag(AppTab.calendar)
         }
     }
 
@@ -170,6 +258,17 @@ struct ContentView: View {
 
     private var activePerson: Person? { people.first { $0.id.uuidString == activePersonID } ?? people.first }
 
+    /// The active person's workout in progress, if any.
+    private var liveSession: Session? {
+        guard let p = activePerson else { return nil }
+        return sessions.first { $0.personID == p.id && !$0.isFinished }
+    }
+
+    /// Every exercise name the app knows; changes when exercises are added, renamed or swapped in.
+    private var exerciseNames: String {
+        Program.allExercises.map(\.name).joined(separator: "|")
+    }
+
     private func latestBodyWeight(_ p: Person) -> Double? { bodies.filter { $0.personID == p.id }.max { $0.date < $1.date }?.weight }
 
     /// Saves water added with the widget's button.
@@ -199,7 +298,7 @@ struct ContentView: View {
             .map { cal.startOfDay(for: $0.startedAt) }).count
         let mineWater = water.filter { $0.personID == p.id }
         let mineFood = foods.filter { $0.personID == p.id }
-        let protein = p.proteinTarget ?? FoodTargets.suggestedProtein(goal: p.goalWeight, bodyWeight: bw)
+        let protein = p.proteinTarget ?? FoodTargets.suggestedProtein(person: p, goal: p.goalWeight, bodyWeight: bw)
         var waterDays = 0, proteinDays = 0
         for i in 0..<7 {
             guard let d = cal.date(byAdding: .day, value: i, to: week.start), d <= .now else { continue }
@@ -222,6 +321,7 @@ struct ContentView: View {
     }
 
     private func sync() {
+        if DebugSwitch.on("dbgNoSync") { return }
         let days = Set(trainingDaysRaw.split(separator: ",").compactMap { Int($0) })
         let person = activePerson
         let waterToday = person.map { p in Goals.ounces(on: .now, water.filter { $0.personID == p.id }) } ?? 0
@@ -241,6 +341,97 @@ struct ContentView: View {
     }
 }
 
+/// iOS 26: the tab bar shrinks away while you scroll down and comes back when you scroll up.
+struct MinimizeTabBarOnScroll: ViewModifier {
+    func body(content: Content) -> some View {
+        #if compiler(>=6.2)
+        if #available(iOS 26.0, *) {
+            content.tabBarMinimizeBehavior(.onScrollDown)
+        } else {
+            content
+        }
+        #else
+        content
+        #endif
+    }
+}
+
+/// iOS 26.1+: the workout in progress sits in the tab bar's own accessory slot (like a music mini-player), so iOS
+/// lines it up with the tab bar when it's full size and right beside the small tab button when it shrinks.
+struct ResumeAccessory: ViewModifier {
+    let session: Session?
+    let show: Bool
+    let onResume: () -> Void
+
+    func body(content: Content) -> some View {
+        #if compiler(>=6.2)
+        if #available(iOS 26.1, *) {
+            content.tabViewBottomAccessory(isEnabled: show && session != nil) {
+                if let session { ResumeAccessoryContent(session: session, onResume: onResume) }
+            }
+        } else {
+            content
+        }
+        #else
+        content
+        #endif
+    }
+}
+
+#if compiler(>=6.2)
+@available(iOS 26.0, *)
+struct ResumeAccessoryContent: View {
+    let session: Session
+    let onResume: () -> Void
+    @Environment(\.tabViewBottomAccessoryPlacement) private var placement
+
+    var body: some View {
+        let day = Program.day(session.dayID)
+        let total = max(1, session.totalCount)
+        let done = min(session.completedIDs.count, total)
+        let inline = placement == .inline
+        HStack(spacing: 10) {
+            ZStack {
+                Circle().stroke(day.color.opacity(0.25), lineWidth: 3)
+                Circle()
+                    .trim(from: 0, to: Double(done) / Double(total))
+                    .stroke(day.color, style: StrokeStyle(lineWidth: 3, lineCap: .round))
+                    .rotationEffect(.degrees(-90))
+                Image(systemName: "dumbbell.fill")
+                    .font(.system(size: 10, weight: .bold))
+                    .foregroundStyle(day.color)
+            }
+            .frame(width: 28, height: 28)
+            VStack(alignment: .leading, spacing: 0) {
+                Text(day.title).font(.subheadline.weight(.semibold)).lineLimit(1)
+                if !inline {
+                    HStack(spacing: 4) {
+                        Text("\(done) of \(total) done ·")
+                        Text(session.startedAt, style: .timer).monospacedDigit()
+                    }
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                }
+            }
+            Spacer(minLength: 6)
+            Text("Resume")
+                .font(.subheadline.weight(.bold))
+                .foregroundStyle(day.color)
+        }
+        .padding(.horizontal, 14)
+        .contentShape(Rectangle())
+        .onTapGesture(perform: onResume)
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityLabel("Resume \(day.title), \(done) of \(total) exercises done")
+    }
+}
+#endif
+
+/// The tabs along the bottom. People, friends and settings live behind the profile picture at the top.
+enum AppTab: Hashable { case home, workout, progress, food, calendar }
+
 /// Shared "who's lifting" switcher shown at the top of each tab when there's more than one person.
 struct PersonPicker: View {
     @Query(sort: \Person.createdAt) private var people: [Person]
@@ -254,6 +445,24 @@ struct PersonPicker: View {
                 }
             }
             .pickerStyle(.segmented)
+        }
+    }
+}
+
+/// Sets light, dark or the system look on every window of the app at once, open sheets included.
+enum AppAppearance {
+    @MainActor
+    static func apply(_ scheme: ColorScheme?) {
+        let style: UIUserInterfaceStyle = switch scheme {
+        case .light: .light
+        case .dark: .dark
+        default: .unspecified
+        }
+        for scene in UIApplication.shared.connectedScenes {
+            guard let windows = (scene as? UIWindowScene)?.windows else { continue }
+            for w in windows where w.overrideUserInterfaceStyle != style {
+                w.overrideUserInterfaceStyle = style
+            }
         }
     }
 }

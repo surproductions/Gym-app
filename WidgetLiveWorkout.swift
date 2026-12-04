@@ -31,17 +31,24 @@ private func restLabel(_ info: LiveWorkoutInfo, stale: Bool) -> String {
 
 // MARK: - Lock Screen + Dynamic Island
 
+/// Resting into a new exercise (the last one was just finished).
+private func isUpNext(_ info: LiveWorkoutInfo, stale: Bool) -> Bool {
+    guard info.nextUp == true, let end = info.restEnd else { return false }
+    return !stale && end > .now
+}
+
 struct WorkoutLockScreenView: View {
     let info: LiveWorkoutInfo
     let stale: Bool
 
     var body: some View {
         let color = DayPalette.color(info.colorIndex)
-        HStack(alignment: .center, spacing: 14) {
+        HStack(alignment: .center, spacing: 12) {
             VStack(alignment: .leading, spacing: 4) {
-                Text(info.dayTitle.uppercased())
+                Text(info.dayTitle.uppercased() + (isUpNext(info, stale: stale) ? " · UP NEXT" : ""))
                     .font(.caption2.weight(.heavy))
                     .foregroundStyle(color)
+                    .lineLimit(1)
                 Text(info.exercise)
                     .font(.headline)
                     .foregroundStyle(.white)
@@ -53,14 +60,18 @@ struct WorkoutLockScreenView: View {
                 ProgressView(value: Double(info.done), total: Double(max(1, info.total)))
                     .tint(color)
             }
-            Spacer(minLength: 8)
+            Spacer(minLength: 6)
             VStack(alignment: .trailing, spacing: 2) {
                 Text(restLabel(info, stale: stale))
                     .font(.caption2.weight(.heavy))
                     .foregroundStyle(.white.opacity(0.6))
+                    .lineLimit(1)
+                // Wide enough for "1:07:34", and it shrinks instead of wrapping onto a second line.
                 RestCountdown(info: info, stale: stale)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
                     .multilineTextAlignment(.trailing)
-                    .frame(maxWidth: 110, alignment: .trailing)
+                    .frame(width: 136, alignment: .trailing)
             }
         }
         .padding(16)
@@ -85,12 +96,15 @@ struct WorkoutLiveActivity: Widget {
                 }
                 DynamicIslandExpandedRegion(.trailing) {
                     RestCountdown(info: info, stale: context.isStale, font: .title3.bold())
-                        .frame(maxWidth: 80, alignment: .trailing)
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.6)
+                        .frame(maxWidth: 90, alignment: .trailing)
                         .multilineTextAlignment(.trailing)
                 }
                 DynamicIslandExpandedRegion(.bottom) {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text(info.exercise).font(.headline).lineLimit(1)
+                        Text((isUpNext(info, stale: context.isStale) ? "Up next: " : "") + info.exercise)
+                            .font(.headline).lineLimit(1)
                         Text(info.setText).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -100,7 +114,9 @@ struct WorkoutLiveActivity: Widget {
                     .foregroundStyle(color)
             } compactTrailing: {
                 RestCountdown(info: info, stale: context.isStale, font: .caption.bold())
-                    .frame(maxWidth: 44)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
+                    .frame(maxWidth: 48)
             } minimal: {
                 Image(systemName: info.restEnd != nil && !context.isStale ? "timer" : "dumbbell.fill")
                     .foregroundStyle(color)
@@ -171,7 +187,7 @@ struct WorkoutWidgetView: View {
             }
         } else {
             VStack(alignment: .leading, spacing: 4) {
-                Text(info.dayTitle.uppercased())
+                Text(info.dayTitle.uppercased() + (info.nextUp == true && resting(info) ? " · UP NEXT" : ""))
                     .font(.caption2.weight(.heavy))
                     .foregroundStyle(color)
                     .lineLimit(1)
