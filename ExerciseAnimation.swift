@@ -538,10 +538,10 @@ enum ExerciseMoves {
             // hanging; the knees come up to hip height.
             let a = P(58, 40, 0, arm: fk(4, 90), leg: fk(4, 2))
             let b = P(58, 40, 0, arm: fk(4, 90), leg: fk(96, 6))
+            // The back pad and its post, and an armrest on each side (a rail on two legs, like a dip station).
             return Move(frames: [a, b], props: [.pad(CGPoint(x: 51, y: 6), CGPoint(x: 51, y: 46)),
-                                                .pad(CGPoint(x: 54, y: 30.5), CGPoint(x: 76, y: 30.5)),
                                                 .pad(CGPoint(x: 49, y: 46), CGPoint(x: 49, y: 92)),
-                                                .pad(CGPoint(x: 76, y: 30.5), CGPoint(x: 76, y: 92))], seconds: 2.4)
+                                                .dipBar(CGPoint(x: 65, y: 30.5))], seconds: 2.4)
         }
         // The bar as high as the frame allows, so straight legs hang clear of the floor.
         let bar = CGPoint(x: 60, y: -12)

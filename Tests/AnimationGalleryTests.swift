@@ -100,11 +100,16 @@ final class AnimationGalleryTests: XCTestCase {
             }
             let b64 = data.base64EncodedString()
             print("GALLERY p\(page) BEGIN \(data.count)")
-            var i = b64.startIndex
-            while i < b64.endIndex {
-                let j = b64.index(i, offsetBy: 3000, limitedBy: b64.endIndex) ?? b64.endIndex
-                print("GALLERY p\(page) \(b64[i..<j])")
-                i = j
+            // Each piece is numbered and the whole page printed twice: other log lines can land in the middle of
+            // the test output and swallow a piece, and the second copy fills it in.
+            for _ in 0..<2 {
+                var i = b64.startIndex, n = 0
+                while i < b64.endIndex {
+                    let j = b64.index(i, offsetBy: 3000, limitedBy: b64.endIndex) ?? b64.endIndex
+                    print("GALLERY p\(page) c\(n) \(b64[i..<j])")
+                    i = j
+                    n += 1
+                }
             }
             print("GALLERY p\(page) END")
             page += 1

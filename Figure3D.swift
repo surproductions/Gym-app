@@ -222,7 +222,7 @@ enum Figure3D {
             p.addLines(pts.map { cam.project($0).0 })
             p.closeSubpath()
             ctx.fill(p, with: .color(item.color))
-            ctx.stroke(p, with: .color(ink), style: StrokeStyle(lineWidth: ow * 1.4, lineJoin: .round))
+            ctx.stroke(p, with: .color(inked ? ink : item.color.opacity(0.6)), style: StrokeStyle(lineWidth: ow * 1.4, lineJoin: .round))
         }
     }
 
@@ -324,25 +324,25 @@ enum Figure3D {
         let nkP = place(nk, -hh), nfP = place(nf, -hh)
         let fkP = place(fk, hh), ffP = place(ff, hh)
 
-        items.append(Item(shape: .taper([shN, neP, nhP], [7.0, 6.0, 5.0]), color: body))
-        items.append(Item(shape: .taper([shF, feP, fhP], [7.0, 6.0, 5.0]), color: body))
-        items.append(Item(shape: .ball(nhP, 3.2), color: body))
-        items.append(Item(shape: .ball(fhP, 3.2), color: body))
-        items.append(Item(shape: .taper([hpN, nkP, nfP], [10.0, 7.8, 6.0]), color: body))
-        items.append(Item(shape: .taper([hpF, fkP, ffP], [10.0, 7.8, 6.0]), color: body))
+        items.append(Item(shape: .taper([shN, neP, nhP], [7.6, 6.4, 5.4]), color: body))
+        items.append(Item(shape: .taper([shF, feP, fhP], [7.6, 6.4, 5.4]), color: body))
+        items.append(Item(shape: .ball(nhP, 3.4), color: body))
+        items.append(Item(shape: .ball(fhP, 3.4), color: body))
+        items.append(Item(shape: .taper([hpN, nkP, nfP], [10.8, 8.4, 6.4]), color: body))
+        items.append(Item(shape: .taper([hpF, fkP, ffP], [10.8, 8.4, 6.4]), color: body))
         // Feet: toes where the knee points (or where the body faces with a straight leg), as in the side view.
         for (k, a, lat) in [(nk, nf, -hh), (fk, ff, hh)] {
             let toe2 = toePoint(hip: hip, knee: k, ankle: a, facing: face2)
-            items.append(Item(shape: .taper([place(a, lat), place(toe2, lat)], [5.6, 4.8]), color: body))
+            items.append(Item(shape: .taper([place(a, lat), place(toe2, lat)], [6.0, 5.2]), color: body))
         }
         // Torso as a solid block from the hips to the shoulders, a neck and the head.
         let chestN = place(FigureRenderer.add(hip, up2, FigureRenderer.torso * 0.72), -sh + 0.4) + forward * 0.8
         let chestF = place(FigureRenderer.add(hip, up2, FigureRenderer.torso * 0.72), sh - 0.4) + forward * 0.8
-        items.append(Item(shape: .slab([shN, shF, chestF, hpF, hpN, chestN], 8.6), color: torsoC))
+        items.append(Item(shape: .slab([shN, shF, chestF, hpF, hpN, chestN], 9.4), color: torsoC))
         let neckBase = place(FigureRenderer.add(shoulder, up2, 1.5), 0)
         let headC = place(FigureRenderer.add(shoulder, up2, 11), 0) + forward * 0.6
         items.append(Item(shape: .taper([neckBase, place(FigureRenderer.add(shoulder, up2, 6), 0)], [5.6, 5.6]), color: torsoC))
-        items.append(Item(shape: .ball(headC, 7.4), color: body, kind: .head))
+        items.append(Item(shape: .ball(headC, 7.6), color: body, kind: .head))
 
         if let hl {
             muscles(hl, shoulders: (shN, shF), elbows: (neP, feP), hands: (nhP, fhP), hips: (hpN, hpF), knees: (nkP, fkP),
@@ -430,15 +430,15 @@ enum Figure3D {
 
         // Legs and feet
         for (hp, knee, ankle) in [(lh, P3(x: -6, y: 19, z: 0.5), P3(x: -7, y: 2, z: 0)), (rh, P3(x: 6, y: 19, z: 0.5), P3(x: 7, y: 2, z: 0))] {
-            items.append(Item(shape: .taper([hp, knee, ankle], [10.0, 7.8, 6.0]), color: body))
+            items.append(Item(shape: .taper([hp, knee, ankle], [10.8, 8.4, 6.4]), color: body))
             let toe = ankle + P3(x: ankle.x > 0 ? 1.2 : -1.2, y: 0, z: 5.6)
-            items.append(Item(shape: .taper([ankle + P3(x: 0, y: 0, z: -1), toe], [5.6, 4.8]), color: body))
+            items.append(Item(shape: .taper([ankle + P3(x: 0, y: 0, z: -1), toe], [6.0, 5.2]), color: body))
         }
         // Torso, neck, head
         let lc = top - sideV * 6.4 - up * 7, rc = top + sideV * 6.4 - up * 7
-        items.append(Item(shape: .slab([top - sideV * 5.6, top + sideV * 5.6, rc, rh, lh, lc], 8.6), color: torsoC))
+        items.append(Item(shape: .slab([top - sideV * 5.6, top + sideV * 5.6, rc, rh, lh, lc], 9.4), color: torsoC))
         items.append(Item(shape: .taper([top + up * 1.5, top + up * 6], [5.6, 5.6]), color: torsoC))
-        items.append(Item(shape: .ball(top + up * 11 + forward * 0.6, 7.4), color: body, kind: .head))
+        items.append(Item(shape: .ball(top + up * 11 + forward * 0.6, 7.6), color: body, kind: .head))
 
         // Arms (pointing toward the viewer as much as `forward` says)
         func arm(_ root: P3, _ sign: CGFloat, moving: Bool) -> (P3, P3) {
@@ -451,8 +451,8 @@ enum Figure3D {
             }
             let elbow = root + dir(a) * FigureRenderer.upperArm
             let hand = elbow + dir(b) * FigureRenderer.foreArm
-            items.append(Item(shape: .taper([root, elbow, hand], [7.0, 6.0, 5.0]), color: body))
-            items.append(Item(shape: .ball(hand, 3.2), color: body))
+            items.append(Item(shape: .taper([root, elbow, hand], [7.6, 6.4, 5.4]), color: body))
+            items.append(Item(shape: .ball(hand, 3.4), color: body))
             return (elbow, hand)
         }
         let (le, lhand) = arm(ls, -1, moving: !p.oneArm)
@@ -515,7 +515,9 @@ enum Figure3D {
             // The chest and back on each side of the torso, front and back.
             let chestTop = P3.lerp(sh, shoulderMid, 0.35)
             let chestBottom = P3.lerp(chestTop, hp, 0.45)
-            if let c = hl.tint(.chest) { items.append(Item(shape: .taper([chestTop + f * 4.4, chestBottom + f * 4.4], [5.2, 4.2]), color: c, kind: .muscle)) }
+            if let c = hl.tint(.chest) {
+                items.append(Item(shape: .ball(P3.lerp(chestTop, chestBottom, 0.45) + f * 3.6, 3.6), color: c, kind: .muscle))
+            }
             if let c = hl.tint(.back) { items.append(Item(shape: .taper([chestTop + f * -4.4, P3.lerp(chestTop, hp, 0.65) + f * -4.4], [5.4, 3.8]), color: c, kind: .muscle)) }
         }
         if let c = hl.tint(.core) {
@@ -544,17 +546,19 @@ enum Figure3D {
     private static func cableTower(anchor: CGPoint, to hand: P3, into items: inout [Item]) {
         let right = anchor.x > 60
         let post = right ? min(anchor.x + 5, 116) : max(anchor.x - 5, 4)
-        tower(at: P3(x: 0, y: 0, z: post - 60), into: &items)
-        let a = side3(anchor, 0)
+        // The stack stands a little off to the side, so from the front it doesn't hide the body; the cable still
+        // runs from its pulley to the hands.
+        tower(at: P3(x: 14, y: 0, z: post - 60), into: &items)
+        let a = side3(anchor, 14)
         items.append(Item(shape: .ball(a, 2.4), color: FigureRenderer.propColor, kind: .prop))
         items.append(Item(shape: .line(a, hand, 0.7), color: Color(white: 0.3), kind: .cable))
     }
 
     private static func tower(at base: P3, into items: inout [Item]) {
         let metal = FigureRenderer.propColor
-        items.append(Item(shape: .line(base, base + P3(x: 0, y: 102, z: 0), 3.2), color: metal, kind: .prop))
-        box(center: base + P3(x: 0, y: 20, z: 0), size: P3(x: 8, y: 30, z: 6), color: metal, into: &items)
-        items.append(Item(shape: .line(base + P3(x: -10, y: 0, z: 0), base + P3(x: 10, y: 0, z: 0), 3), color: metal, kind: .prop))
+        items.append(Item(shape: .line(base, base + P3(x: 0, y: 102, z: 0), 2.6), color: metal, kind: .prop))
+        box(center: base + P3(x: 0, y: 16, z: 0), size: P3(x: 6, y: 24, z: 5), color: metal, into: &items)
+        items.append(Item(shape: .line(base + P3(x: -7, y: 0, z: 0), base + P3(x: 7, y: 0, z: 0), 2.6), color: metal, kind: .prop))
     }
 
     private static func box(center c: P3, size s: P3, color: Color, into items: inout [Item]) {
@@ -612,8 +616,9 @@ enum Figure3D {
                     color: metal.opacity(0.9), into: &items)
             case .wall(let x):
                 let z = x - 60
-                items.append(Item(shape: .face([P3(x: -30, y: 0, z: z), P3(x: 30, y: 0, z: z), P3(x: 30, y: 106, z: z), P3(x: -30, y: 106, z: z)]),
-                                  color: metal.opacity(0.45), kind: .prop))
+                // A see-through panel, so the body still shows when the camera is on the wall's far side.
+                items.append(Item(shape: .face([P3(x: -17, y: 0, z: z), P3(x: 17, y: 0, z: z), P3(x: 17, y: 100, z: z), P3(x: -17, y: 100, z: z)]),
+                                  color: Color.gray.opacity(0.2), kind: .cable))
             }
         }
     }
