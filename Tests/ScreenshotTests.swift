@@ -103,4 +103,40 @@ final class ScreenshotTests: XCTestCase {
         shoot("Settings", NavigationStack { AppSettingsView() }, dark: false)
         XCTAssertGreaterThan(page, 0)
     }
+
+    private struct SheetHost<Content: View>: View {
+        let content: Content
+        @State private var shown = false
+        var body: some View {
+            Color.clear.sheet(isPresented: $shown) { content }.onAppear { shown = true }
+        }
+    }
+
+    private func focus(_ ex: Exercise, sets: Int = 0) -> some View {
+        ExerciseFocusView(exercise: ex, tint: .red, current: 135, todaySets: [], bestBefore: 800, position: 2, total: 5,
+                          isDone: false, nextName: "Overhead press", onSetWeight: { _ in }, onLogSet: { _, _ in },
+                          onDeleteSet: { _ in }, onStartRest: {}, onAddRest: {}, onSkipRest: {}, onNext: {}, onClose: {})
+    }
+
+    /// The smaller screens: profile menu, settings, rest timer, timed exercise, finishing, body weight.
+    func testMoreScreens() {
+        page = 100
+        let ex = Program.days[0].exercises[0]
+        let timed = Program.allExercises.first { $0.isTimed } ?? ex
+        shoot("Profile menu", SheetHost(content: SettingsView(inSheet: true)), dark: true)
+        shoot("Settings", NavigationStack { AppSettingsView() }, dark: true)
+        shoot("Settings, scrolled", NavigationStack { AppSettingsView() }, dark: true, scroll: 900)
+        UserDefaults.standard.set(Date.now.addingTimeInterval(75).timeIntervalSince1970, forKey: "restEnd")
+        shoot("Rest timer", SheetHost(content: RestTimerSheet(tint: .red, onAdd: {}, onSkip: {})), dark: true)
+        UserDefaults.standard.set(0.0, forKey: "restEnd")
+        shoot("Timed exercise", focus(timed), dark: true)
+        shoot("All done", SheetHost(content: AllDoneSheet(title: "Push", started: .now.addingTimeInterval(-2400), sets: 15,
+                                                          exercises: 5, tint: .red, onComplete: {})), dark: true)
+        let summary = WorkoutSummary(title: "Push", date: .now.addingTimeInterval(-3000), duration: 3000,
+                                     volume: 12_400, exercises: 5, sets: 16,
+                                     records: [WorkoutRecord(name: "Bench press", detail: "185 lb × 5")],
+                                     personID: person.id, previousVolume: 11_000)
+        shoot("Workout complete", SheetHost(content: WorkoutCompleteSheet(summary: summary)), dark: true)
+        shoot("Body weight", SheetHost(content: BodyWeightLogSheet(person: person)), dark: true)
+    }
 }
