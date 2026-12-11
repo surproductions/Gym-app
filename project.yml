@@ -14,6 +14,11 @@ settings:
     CODE_SIGN_STYLE: Automatic
     DEVELOPMENT_TEAM: FUR4UGH9HT
     ENABLE_USER_SCRIPT_SANDBOXING: NO
+    # The app's identity. The Build IPA workflow's "test app" option swaps these so a test copy installs next to
+    # the real app ("Gym Log Test") instead of replacing it, with its own data.
+    GYMLOG_APP_ID: com.surproductions.gymlog
+    GYMLOG_APP_NAME: Gym Log
+    GYMLOG_APP_GROUP: group.com.surproductions.gymlog
 targets:
   GymLog:
     type: application
@@ -48,7 +53,8 @@ targets:
         UIBackgroundModes:
           - fetch
         BGTaskSchedulerPermittedIdentifiers:
-          - com.surproductions.gymlog.friends
+          - $(GYMLOG_APP_ID).friends
+        GymLogAppGroup: $(GYMLOG_APP_GROUP)
         # Lets you open a backup from the Files app (Share → Gym Log) to restore it.
         CFBundleDocumentTypes:
           - CFBundleTypeName: Gym Log backup
@@ -72,11 +78,11 @@ targets:
         - GymLogUITests
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.surproductions.gymlog
+        PRODUCT_BUNDLE_IDENTIFIER: $(GYMLOG_APP_ID)
         GYMLOG_BUILD_STAMP: dev
         PRODUCT_NAME: GymLog
         GENERATE_INFOPLIST_FILE: YES
-        INFOPLIST_KEY_CFBundleDisplayName: Gym Log
+        INFOPLIST_KEY_CFBundleDisplayName: $(GYMLOG_APP_NAME)
         INFOPLIST_KEY_UILaunchScreen_Generation: YES
         INFOPLIST_KEY_UISupportedInterfaceOrientations: UIInterfaceOrientationPortrait
         INFOPLIST_KEY_UIRequiresFullScreen: YES
@@ -100,9 +106,10 @@ targets:
     info:
       path: WidgetInfo.plist
       properties:
-        CFBundleDisplayName: Gym Log
+        CFBundleDisplayName: $(GYMLOG_APP_NAME)
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        GymLogAppGroup: $(GYMLOG_APP_GROUP)
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
     entitlements:
@@ -112,7 +119,7 @@ targets:
           - group.com.surproductions.gymlog
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.surproductions.gymlog.widget
+        PRODUCT_BUNDLE_IDENTIFIER: $(GYMLOG_APP_ID).widget
         PRODUCT_NAME: GymLogWidget
         SKIP_INSTALL: YES
   GymLogWatch:
@@ -136,11 +143,11 @@ targets:
     scheme: {}
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.surproductions.gymlog.watchkitapp
+        PRODUCT_BUNDLE_IDENTIFIER: $(GYMLOG_APP_ID).watchkitapp
         PRODUCT_NAME: GymLogWatch
         GENERATE_INFOPLIST_FILE: YES
-        INFOPLIST_KEY_CFBundleDisplayName: Gym Log
-        INFOPLIST_KEY_WKCompanionAppBundleIdentifier: com.surproductions.gymlog
+        INFOPLIST_KEY_CFBundleDisplayName: $(GYMLOG_APP_NAME)
+        INFOPLIST_KEY_WKCompanionAppBundleIdentifier: $(GYMLOG_APP_ID)
         INFOPLIST_KEY_WKRunsIndependentlyOfCompanionApp: NO
         INFOPLIST_KEY_NSHealthShareUsageDescription: Gym Log reads your heart rate and calories during workouts.
         INFOPLIST_KEY_NSHealthUpdateUsageDescription: Gym Log saves your strength workouts to Apple Health.

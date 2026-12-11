@@ -440,7 +440,7 @@ enum FriendsSync {
 
 
 enum FriendsBackground {
-    static let taskID = "com.surproductions.gymlog.friends"
+    static let taskID = (Bundle.main.bundleIdentifier ?? "com.surproductions.gymlog") + ".friends"
 
     /// Call once while the app is launching.
     static func register() {

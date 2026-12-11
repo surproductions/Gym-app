@@ -3,7 +3,13 @@ import ActivityKit
 
 /// Shared by the app and the widget (both targets compile this file).
 enum AppGroup {
-    static let id = "group.com.surproductions.gymlog"
+    /// From Info.plist, so the test copy of the app ("Gym Log Test") keeps its own shared data.
+    static let id: String = {
+        if let s = Bundle.main.object(forInfoDictionaryKey: "GymLogAppGroup") as? String, !s.isEmpty, !s.hasPrefix("$(") {
+            return s
+        }
+        return "group.com.surproductions.gymlog"
+    }()
 }
 
 enum DayPalette {
