@@ -17,6 +17,7 @@ struct WorkoutOptionsSheet: View {
     @AppStorage("exerciseFullScreen") private var exerciseFullScreen = true
     @AppStorage(Warmups.key) private var warmups = true
     @AppStorage(AIMoves.autoKey) private var aiAnimations = true
+    @AppStorage(WorkoutNudges.onKey) private var workoutNudges = true
     @FocusState private var linkFocused: Bool
 
     private var shortBinding: Binding<Int> {
@@ -49,6 +50,14 @@ struct WorkoutOptionsSheet: View {
                     Text("Progression")
                 } footer: {
                     Text("When you hit the top of your rep range on every set, the next workout starts one step heavier (or with less assistance on assisted moves). You'll see a green \"Auto\" note on that exercise. Full-screen mode adds a Start button to each exercise: log sets, rest and move on from one clean screen, with a stopwatch for planks and other timed holds. After the last set of an exercise, the rest timer counts down to the next exercise and its alert names it.")
+                }
+
+                Section {
+                    Toggle("Remind me to finish workouts", isOn: $workoutNudges)
+                } header: {
+                    Text("Reminders")
+                } footer: {
+                    Text("When every exercise is done, a notification reminds you to finish the workout. If nothing is logged for 10 minutes (and again at 30) while a workout is open, you get a \"Still working out?\" reminder, even with the app closed. Finish workout or Keep going right from the notification.")
                 }
 
                 Section {

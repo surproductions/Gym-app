@@ -44,6 +44,7 @@ struct WorkoutView: View {
     @AppStorage("exerciseFullScreen") private var exerciseFullScreen = true
     @State private var focus: FocusTarget?
     @State private var showAllDone = false
+    @AppStorage(WorkoutNudges.requestKey) private var nudgeRequest = ""
 
     /// Every exercise of today's workout is ticked off.
     private var allDoneNow: Bool {
@@ -274,6 +275,8 @@ struct WorkoutView: View {
             }
             .onChange(of: activePersonID) { _, _ in pickNextDay() }
             .onChange(of: startRequest) { _, _ in handleStartRequest() }
+            .onChange(of: nudgeRequest) { _, _ in handleNudgeRequest() }
+            .onAppear { handleNudgeRequest() }
         }
     }
 
@@ -956,6 +959,25 @@ struct WorkoutView: View {
             guard activeSession == nil else { return }
             withAnimation(Design.spring) { _ = startSession(for: p) }
             UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        }
+    }
+
+    /// A workout reminder was tapped: "finish" finishes the open workout; "open" shows the finish prompt when
+    /// every exercise is done.
+    private func handleNudgeRequest() {
+        let r = nudgeRequest
+        guard !r.isEmpty else { return }
+        nudgeRequest = ""
+        guard activeSession != nil else { return }
+        if r == "finish" {
+            showAllDone = false
+            focus = nil
+            // After the tab has switched and anything in front has closed, so the summary can come up.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) {
+                if let s = activeSession { finish(s) }
+            }
+        } else if allDoneNow {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { showAllDone = true }
         }
     }
 

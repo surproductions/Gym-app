@@ -184,6 +184,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
     func application(_ application: UIApplication,
                      didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         UNUserNotificationCenter.current().delegate = self
+        WorkoutNudges.registerCategory()
         FriendsBackground.register()
         PushRegistration.registerIfAllowed()
         return true
@@ -205,6 +206,14 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
                                 willPresent notification: UNNotification,
                                 withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
         completionHandler([.banner, .sound])
+    }
+
+    /// Taps on a notification: the workout reminders open the Workout tab, or finish / snooze the workout.
+    func userNotificationCenter(_ center: UNUserNotificationCenter,
+                                didReceive response: UNNotificationResponse,
+                                withCompletionHandler completionHandler: @escaping () -> Void) {
+        WorkoutNudges.handle(identifier: response.notification.request.identifier, action: response.actionIdentifier)
+        completionHandler()
     }
 }
 

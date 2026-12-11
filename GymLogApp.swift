@@ -74,6 +74,8 @@ struct ContentView: View {
             }
             .modifier(MinimizeTabBarOnScroll())
             .modifier(ResumeAccessory(session: liveSession, show: tab != .workout) { tab = .workout })
+            // Finish / still-working-out reminders for the open workout (they arrive even with the app closed).
+            .modifier(WorkoutNudgeWatcher(session: liveSession, loggedSetCount: loggedSets.count, tab: $tab))
             // No scroll bars anywhere, for a cleaner look.
             .scrollIndicators(.hidden)
             .sensoryFeedback(.selection, trigger: tab)
