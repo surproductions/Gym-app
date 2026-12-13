@@ -1569,7 +1569,9 @@ struct ExerciseFigure: View {
     var body: some View {
         let accent = Theme.named(themeID).accent == .primary ? Color.blue : Theme.named(themeID).accent
         let highlight: MuscleHighlight? = muscles.isEmpty ? nil : MuscleHighlight(muscles)
-        TimelineView(.animation(minimumInterval: 1 / fps, paused: reduceMotion && dragYaw == nil)) { tl in
+        // While a finger is turning the figure it follows at up to 120 frames a second (ProMotion); otherwise it
+        // plays at `fps` to save battery.
+        TimelineView(.animation(minimumInterval: 1 / (dragYaw != nil ? 120 : fps), paused: reduceMotion && dragYaw == nil)) { tl in
             Canvas { ctx, size in
                 let t = reduceMotion ? move.seconds * 0.25 : tl.date.timeIntervalSinceReferenceDate
                 Figure3D.draw(move, time: t, yaw: currentYaw(tl.date), ctx: ctx, size: size, accent: accent, muscles: highlight)

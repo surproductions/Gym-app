@@ -50,6 +50,9 @@ targets:
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         # Which CI build this is (shown at the bottom of Settings), so test builds can be told apart.
         GymLogBuildStamp: $(GYMLOG_BUILD_STAMP)
+        # ProMotion: lets the app's own animations (the 3D figure while you turn it, timers) run up to 120 Hz on
+        # iPhone Pro models. Without it iOS caps custom animation at 60 on iPhone.
+        CADisableMinimumFrameDurationOnPhone: true
         UIBackgroundModes:
           - fetch
         BGTaskSchedulerPermittedIdentifiers:
