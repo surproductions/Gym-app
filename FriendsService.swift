@@ -139,8 +139,9 @@ enum FriendDay {
     static func local(_ senderMidnight: Date) -> Date {
         var utc = Calendar(identifier: .gregorian)
         utc.timeZone = TimeZone(identifier: "UTC")!
-        // Midnight anywhere from UTC−11 to UTC+11, plus 12 hours, falls on that same date in UTC.
-        let c = utc.dateComponents([.year, .month, .day], from: senderMidnight.addingTimeInterval(12 * 3600))
+        // The server sends noon UTC for each day; older snapshots hold the sender's midnight. Adding 11½ hours
+        // keeps either one on its own date in UTC (midnight from UTC−11 to UTC+11, or noon UTC).
+        let c = utc.dateComponents([.year, .month, .day], from: senderMidnight.addingTimeInterval(11.5 * 3600))
         return Calendar.current.date(from: c) ?? senderMidnight
     }
 }
