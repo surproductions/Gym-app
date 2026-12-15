@@ -933,7 +933,7 @@ struct WorkoutView: View {
         let current = autoTarget(for: ex)?.weight ?? latestEntry(for: ex)?.weight
         let view = ExerciseFocusView(
             exercise: ex, tint: day.color, current: current, todaySets: todaySets(for: ex),
-            bestBefore: bestBeforeToday(for: ex), position: index + 1, total: slots.count,
+            bestBefore: bestBeforeToday(for: ex), previous: previousSets(for: ex), position: index + 1, total: slots.count,
             isDone: activeSession?.completedIDs.contains(slot.id) ?? false,
             nextName: nextSlot.map { effective($0).name },
             onSetWeight: { setWeight($0, for: ex) },

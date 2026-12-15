@@ -16,6 +16,8 @@ struct ExerciseFocusView: View {
     let current: Double?
     let todaySets: [SetEntry]
     let bestBefore: Double?
+    /// Last session's sets for this exercise ("last time" under the numbers, and Same as last).
+    var previous: [SetEntry] = []
     /// 1-based position in today's workout and how many exercises there are.
     let position: Int
     let total: Int
@@ -244,9 +246,7 @@ struct ExerciseFocusView: View {
     // Weight and reps, then one big Log set button.
     private var repsPanel: some View {
         VStack(spacing: 14) {
-            Text("Set \(setsDone + 1) · target \(exercise.reps) reps")
-                .font(.subheadline.weight(.semibold))
-                .foregroundStyle(.secondary)
+            setChips
             if setsDone == 0, let pid = personID, weightValue > 0 {
                 WarmupStrip(exercise: exercise, working: weightValue, person: pid, tint: tint)
                     .frame(maxWidth: .infinity, alignment: .leading)
@@ -268,12 +268,73 @@ struct ExerciseFocusView: View {
                 }
                 .id(Field.reps)
             }
+            HStack {
+                Text(lastHint).frame(maxWidth: .infinity)
+                Text("target \(exercise.reps)").frame(maxWidth: .infinity)
+            }
+            .font(.caption.monospacedDigit())
+            .foregroundStyle(.secondary)
+            quickRow
             toolsRow
             Button(action: logRepsSet) {
                 CenteredLabel("Log set \(setsDone + 1)", systemImage: "checkmark.circle.fill")
             }
             .buttonStyle(PrimaryButtonStyle(tint: tint, height: 58))
         }
+    }
+
+    /// Today's sets as chips: done ones show what you lifted, the current one is outlined, the rest wait.
+    private var setChips: some View {
+        let count = max(exercise.sets, setsDone + 1)
+        return HStack(spacing: 6) {
+            ForEach(0..<count, id: \.self) { i in
+                let done = i < todaySets.count
+                let isNow = i == setsDone
+                Text(done ? "\(formatWeight(todaySets[i].weight))×\(todaySets[i].reps)" : "Set \(i + 1)")
+                    .font(.caption.weight(.bold).monospacedDigit())
+                    .lineLimit(1).minimumScaleFactor(0.7)
+                    .frame(maxWidth: .infinity).frame(height: 30)
+                    .foregroundStyle(done ? Color.white : isNow ? tint : Color.secondary)
+                    .background(done ? Color.green : isNow ? tint.opacity(0.15) : Design.tileFill,
+                                in: RoundedRectangle(cornerRadius: 9, style: .continuous))
+                    .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous)
+                        .strokeBorder(isNow ? tint : .clear, lineWidth: 1.5))
+            }
+        }
+        .animation(Design.spring, value: setsDone)
+    }
+
+    /// Last session's numbers for this set.
+    private var lastHint: String {
+        guard setsDone < previous.count else { return previous.isEmpty ? "no last time yet" : "last time: \(previous.count) sets" }
+        let p = previous[setsDone]
+        return "last \(formatWeight(p.weight)) × \(p.reps)"
+    }
+
+    /// One-tap changes: repeat the last set (today's, or this set last time), or add a plate's worth.
+    private var quickRow: some View {
+        HStack(spacing: 8) {
+            if let last = todaySets.last ?? (setsDone < previous.count ? previous[setsDone] : previous.last) {
+                quickChip("Same as last") {
+                    weightText = formatWeight(last.weight)
+                    onSetWeight(last.weight)
+                    reps = last.reps
+                }
+            }
+            quickChip("+\(formatStep(weightStep))") { stepWeight(weightStep) }
+            quickChip("+\(formatStep(weightStep * 2))") { stepWeight(weightStep * 2) }
+        }
+    }
+
+    private func formatStep(_ v: Double) -> String { v == v.rounded() ? "\(Int(v))" : String(format: "%.1f", v) }
+
+    private func quickChip(_ title: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title).font(.subheadline.weight(.semibold))
+                .frame(maxWidth: .infinity).frame(height: 36)
+                .background(Design.tileFill, in: Capsule())
+        }
+        .buttonStyle(PressableStyle())
     }
 
     /// Plate calculator and the exercise note, as two small buttons.
