@@ -4,7 +4,14 @@ import SwiftData
 /// App-wide settings, reached from the profile picture: Claude (used by meal photos, the coach, check-ins, plan
 /// picks and animations), Apple Health, reminders, calendar, look and backups.
 struct AppSettingsView: View {
-    @State private var pickers = BackupPickers()
+    @State private var query = ""
+    @State private var hasKey = false
+    @AppStorage(Units.key) private var useKg = false
+    @AppStorage(ThemeSettings.key) private var themeID = Theme.classic.id
+    @AppStorage(HealthSettings.onKey) private var healthOn = false
+    @AppStorage(CalendarSync.onKey) private var calendarOn = false
+    @AppStorage("remindersOn") private var remindersOn = false
+    @AppStorage("reminderMinutes") private var reminderMinutes = 17 * 60
 
     /// The CI build number, to tell test builds apart ("dev" when built locally).
     static var buildStamp: String? {
@@ -13,24 +20,71 @@ struct AppSettingsView: View {
         return s
     }
 
+    /// One line in the list: what it is, its current value, and the page it opens.
+    private struct Row: Identifiable {
+        let title: String
+        let icon: String
+        let tint: Color
+        let value: String
+        let keywords: String
+        let page: AnyView
+        var id: String { title }
+    }
+
+    private var reminderText: String {
+        guard remindersOn else { return "Off" }
+        let d = Calendar.current.date(bySettingHour: reminderMinutes / 60, minute: reminderMinutes % 60, second: 0, of: .now) ?? .now
+        return d.formatted(date: .omitted, time: .shortened)
+    }
+
+    private var groups: [(String, [Row])] {
+        [
+            ("General", [
+                Row(title: "Units", icon: "scalemass.fill", tint: .gray, value: useKg ? "kg" : "lb",
+                    keywords: "pounds kilograms kg lb weight", page: AnyView(SettingsPage("Units") { UnitsSection() })),
+                Row(title: "Appearance", icon: "paintpalette.fill", tint: .purple, value: Theme.named(themeID).name,
+                    keywords: "theme colour color dark light icon app icon", page: AnyView(SettingsPage("Appearance") { ThemeSection() })),
+                Row(title: "Customize tabs", icon: "square.grid.2x2.fill", tint: .teal, value: "",
+                    keywords: "sections home progress food show hide", page: AnyView(TabSectionsView())),
+            ]),
+            ("Connected", [
+                Row(title: "Apple Health", icon: "heart.fill", tint: .pink, value: healthOn ? "On" : "Off",
+                    keywords: "health watch calories workouts steps", page: AnyView(SettingsPage("Apple Health") { HealthSettingsSection() })),
+                Row(title: "Calendar", icon: "calendar", tint: .red, value: calendarOn ? "On" : "Off",
+                    keywords: "calendar events schedule", page: AnyView(SettingsPage("Calendar") { CalendarSyncSection() })),
+                Row(title: "Reminders", icon: "bell.fill", tint: .orange, value: reminderText,
+                    keywords: "notifications reminder nudge", page: AnyView(SettingsPage("Reminders") { ReminderSection() })),
+                Row(title: "Claude AI", icon: "sparkles", tint: Color(red: 0.85, green: 0.47, blue: 0.34),
+                    value: hasKey ? "Key saved" : "Not set",
+                    keywords: "ai claude key api model animations coach meal photo",
+                    page: AnyView(SettingsPage("Claude AI") { ClaudeKeySection() })),
+            ]),
+            ("Your data", [
+                Row(title: "Backup", icon: "externaldrive.fill", tint: .green, value: "",
+                    keywords: "backup restore export import file auto", page: AnyView(BackupPage())),
+            ]),
+        ]
+    }
+
     var body: some View {
+        let q = query.trimmingCharacters(in: .whitespaces).lowercased()
         Form {
-            UnitsSection()
-            ClaudeKeySection()
-            HealthSettingsSection()
-            ReminderSection()
-            CalendarSyncSection()
-            ThemeSection()
-            Section {
-                NavigationLink {
-                    TabSectionsView()
-                } label: {
-                    Label("Customize tabs", systemImage: "square.grid.2x2.fill")
+            ForEach(groups, id: \.0) { group in
+                let rows = group.1.filter { q.isEmpty || $0.title.lowercased().contains(q) || $0.keywords.contains(q) }
+                if !rows.isEmpty {
+                    Section(group.0) {
+                        ForEach(rows) { r in
+                            NavigationLink { r.page } label: {
+                                HStack {
+                                    Label(r.title, systemImage: r.icon).tint(r.tint)
+                                    Spacer()
+                                    Text(r.value).foregroundStyle(.secondary).lineLimit(1)
+                                }
+                            }
+                        }
+                    }
                 }
-            } footer: {
-                Text("Choose which sections show on Home, Progress and Food & Water, to see more or less.")
             }
-            BackupSection(pickers: pickers)
             Section {
             } footer: {
                 Text("Gym Log \(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "") (\(Bundle.main.object(forInfoDictionaryKey: "CFBundleVersion") as? String ?? ""))" + (Self.buildStamp.map { " · build \($0)" } ?? ""))
@@ -38,13 +92,45 @@ struct AppSettingsView: View {
                     .multilineTextAlignment(.center)
             }
         }
-        .backupPickers(pickers)
+        .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search settings")
         .labelStyle(BadgeLabelStyle())
         .cleanSections()
         .scrollDismissesKeyboard(.immediately)
         .navigationTitle("Settings")
         .navigationBarTitleDisplayMode(.inline)
         .themedBackground()
+        .onAppear { hasKey = !(Keychain.get(Keychain.claudeAccount) ?? "").isEmpty }
+    }
+}
+
+/// One settings area on its own page.
+struct SettingsPage<Content: View>: View {
+    let title: String
+    @ViewBuilder let content: Content
+
+    init(_ title: String, @ViewBuilder content: () -> Content) {
+        self.title = title
+        self.content = content()
+    }
+
+    var body: some View {
+        Form { content }
+            .labelStyle(BadgeLabelStyle())
+            .cleanSections()
+            .scrollDismissesKeyboard(.immediately)
+            .navigationTitle(title)
+            .navigationBarTitleDisplayMode(.inline)
+            .themedBackground()
+    }
+}
+
+/// Backups on their own page (with the file pickers it needs).
+struct BackupPage: View {
+    @State private var pickers = BackupPickers()
+
+    var body: some View {
+        SettingsPage("Backup") { BackupSection(pickers: pickers) }
+            .backupPickers(pickers)
     }
 }
 

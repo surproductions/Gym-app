@@ -16,6 +16,7 @@ struct RestTimerSheet: View {
     @AppStorage("restTotal") private var restTotal: Double = 90
     @AppStorage("restLabel") private var restLabel = ""
     @AppStorage("restKind") private var restKind = "set"
+    @AppStorage("restDetail") private var restDetail = ""
     @Environment(\.dismiss) private var dismiss
 
     private var upNextTitle: String {
@@ -71,7 +72,8 @@ struct RestTimerSheet: View {
                             Text(restLabel.isEmpty ? "Your next set" : restLabel)
                                 .font(.subheadline.weight(.semibold))
                                 .lineLimit(2)
-                            Text(upNextTitle).font(.caption).foregroundStyle(.secondary)
+                            Text(restDetail.isEmpty ? upNextTitle : "\(upNextTitle) · \(restDetail)")
+                                .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
                         }
                         Spacer(minLength: 0)
                     }

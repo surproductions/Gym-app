@@ -20,6 +20,8 @@ struct WorkoutView: View {
     @AppStorage("restLabel") private var restLabel = ""
     /// "set" (another set of the same exercise), "next" (the last exercise was just finished) or "done" (nothing left).
     @AppStorage("restKind") private var restKind = "set"
+    /// What the next set should be ("Set 3 · 160 lb × 8"), for the rest timer's Up next.
+    @AppStorage("restDetail") private var restDetail = ""
     /// What the "Rest's up" alert says, kept so +30s can reschedule it.
     @AppStorage("restAlert") private var restAlert = ""
     @AppStorage("autoRest") private var autoRest = true
@@ -623,23 +625,31 @@ struct WorkoutView: View {
         let ex = effective(slot)
         let complete = finished || (session?.completedIDs.contains(slot.id) ?? false)
         guard complete else {
-            beginRest(seconds: ex.rest, label: ex.name, kind: "set", alert: "Next set: \(ex.name)")
+            let next = todaySets(for: ex).count + 1
+            let reps = todaySets(for: ex).last?.reps ?? ex.repTop
+            let w = autoTarget(for: ex)?.weight ?? latestEntry(for: ex)?.weight
+            var detail = "Set \(next)"
+            if let w, w > 0 { detail += " · \(formatWeight(w)) \(Units.unit)" + (reps.map { " × \($0)\(ex.isTimed ? " s" : "")" } ?? "") }
+            else if let reps { detail += " · \(reps)\(ex.isTimed ? " s" : " reps")" }
+            beginRest(seconds: ex.rest, label: ex.name, kind: "set", alert: "Next set: \(ex.name) · \(detail)", detail: detail)
             return
         }
         if let s = session, let next = nextOpenSlot(after: slot.id, in: s) {
             let nx = effective(next)
             beginRest(seconds: ex.rest, label: nx.name, kind: "next",
-                      alert: "Next exercise: \(nx.name) · \(nx.scheme)\(weightNote(nx))")
+                      alert: "Next exercise: \(nx.name) · \(nx.scheme)\(weightNote(nx))",
+                      detail: "\(nx.scheme)\(weightNote(nx))")
         } else if manual {
             beginRest(seconds: ex.rest, label: "All exercises done", kind: "done",
                       alert: "That was your last exercise. Finish your workout in Gym Log.")
         }
     }
 
-    private func beginRest(seconds: Int, label: String, kind: String, alert: String) {
+    private func beginRest(seconds: Int, label: String, kind: String, alert: String, detail: String = "") {
         let end = Date.now.addingTimeInterval(Double(seconds))
         restTotal = Double(seconds)
         restLabel = label
+        restDetail = detail
         restKind = kind
         restAlert = alert
         restEnd = end.timeIntervalSince1970
