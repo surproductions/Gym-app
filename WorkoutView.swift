@@ -121,6 +121,7 @@ struct WorkoutView: View {
                             isDone: activeSession?.completedIDs.contains(slot.id) ?? false,
                             current: auto?.weight ?? latestEntry(for: ex)?.weight,
                             lastTime: lastTimeText(for: ex),
+                            previous: previousSets(for: ex),
                             todaySets: todaySets(for: ex),
                             bestBefore: bestBeforeToday(for: ex),
                             suggestion: auto == nil ? suggestion(for: ex) : nil,
@@ -192,6 +193,17 @@ struct WorkoutView: View {
             .navigationTitle(person.map { "\($0.name)'s workout" } ?? "Workout")
             .themedBackground()
             .scrollDismissesKeyboard(.immediately)
+            // While a workout is going: the day, a live clock, progress and Finish stay on screen.
+            .safeAreaInset(edge: .top, spacing: 0) {
+                if let s = activeSession {
+                    WorkoutLiveHeader(session: s, title: day.title, tint: day.color,
+                                      done: slots.filter { s.completedIDs.contains($0.id) }.count, total: slots.count) {
+                        finish(s)
+                    }
+                    .transition(.move(edge: .top).combined(with: .opacity))
+                }
+            }
+            .animation(Design.spring, value: activeSession == nil)
             .safeAreaInset(edge: .bottom) {
                 VStack(spacing: 6) {
                     if focusedField != nil {
@@ -825,6 +837,14 @@ struct WorkoutView: View {
         setsFor(ex).filter { !Calendar.current.isDateInToday($0.date) }.map { score($0, ex) }.max()
     }
 
+    /// The sets from the last day this exercise was done (before today), in order: the Previous column.
+    private func previousSets(for ex: Exercise) -> [SetEntry] {
+        let cal = Calendar.current
+        let older = setsFor(ex).filter { !cal.isDateInToday($0.date) }
+        guard let lastDay = older.last.map({ cal.startOfDay(for: $0.date) }) else { return [] }
+        return older.filter { cal.isDate($0.date, inSameDayAs: lastDay) }.sorted { $0.setIndex < $1.setIndex }
+    }
+
     private func lastTimeText(for ex: Exercise) -> String? {
         let cal = Calendar.current
         let older = setsFor(ex).filter { !cal.isDateInToday($0.date) }
@@ -1228,6 +1248,8 @@ struct ExerciseRow: View {
     let isDone: Bool
     let current: Double?
     let lastTime: String?
+    /// Last session's sets for this exercise, for the Previous column.
+    var previous: [SetEntry] = []
     let todaySets: [SetEntry]
     let bestBefore: Double?
     let suggestion: Double?
@@ -1294,66 +1316,20 @@ struct ExerciseRow: View {
                 .padding(.leading, indent)
             }
 
-            // Weight and reps: two matching cards (label, big number, − and +), like the reference design.
-            HStack(spacing: 10) {
-                MetricStepperCard(label: "Weight (\(weightUnit))", minusLabel: "Less weight", plusLabel: "More weight",
-                                  onMinus: { stepWeight(-weightStep) }, onPlus: { stepWeight(weightStep) }) {
-                    TextField(exercise.weighted ? "0" : "+0", text: $text)
-                        .keyboardType(.decimalPad)
-                        .multilineTextAlignment(.center)
-                        .font(.system(size: 28, weight: .bold, design: .rounded).monospacedDigit())
-                        .focused(focus, equals: exercise.id)
-                }
-                MetricStepperCard(label: exercise.isTimed ? "Seconds" : "Reps",
-                                  minusLabel: exercise.isTimed ? "Shorter" : "Fewer reps",
-                                  plusLabel: exercise.isTimed ? "Longer" : "More reps",
-                                  onMinus: { reps = max(repRange.lowerBound, reps - repStep) },
-                                  onPlus: { reps = min(repRange.upperBound, reps + repStep) }) {
-                    Text("\(reps)")
-                        .font(.system(size: 28, weight: .bold, design: .rounded).monospacedDigit())
-                        .contentTransition(.numericText(value: Double(reps)))
-                        .animation(.snappy, value: reps)
-                }
-            }
-            .padding(.leading, indent)
-
             if todaySets.isEmpty && !isDone, let pid = personID, let w = current, w > 0 {
                 WarmupStrip(exercise: exercise, working: Units.parse(text) ?? w, person: pid, tint: tint)
                     .padding(.leading, indent)
             }
 
-            logButtons
-                .padding(.leading, indent)
+            setTable
 
-            if !todaySets.isEmpty {
-                VStack(alignment: .leading, spacing: 6) {
-                    ForEach(todaySets) { s in
-                        HStack(spacing: 8) {
-                            Text("Set \(s.setIndex)").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                                .frame(width: 44, alignment: .leading)
-                            Text(exercise.isTimed
-                                 ? "\(s.reps) s\(s.weight > 0 ? " · \(formatWeight(s.weight)) \(Units.unit)" : "")"
-                                 : "\(formatWeight(s.weight)) \(Units.unit) × \(s.reps)")
-                                .font(.subheadline.monospacedDigit())
-                            if isTodaysPR(s) { Text("🏆").font(.caption) }
-                            Spacer()
-                            EffortMenu(entry: s, tint: tint)
-                            Button {
-                                onDeleteSet(s)
-                            } label: {
-                                Image(systemName: "xmark.circle.fill").foregroundStyle(.tertiary)
-                            }
-                            .buttonStyle(.borderless)
-                            .accessibilityLabel("Delete set \(s.setIndex)")
-                        }
-                        .transition(.move(edge: .top).combined(with: .opacity))
-                    }
-                }
-                .padding(.leading, indent)
-                .animation(Design.spring, value: todaySets.count)
+            quickRow
+
+            if onStart != nil {
+                logButtons
             }
 
-            if let lastTime {
+            if previous.isEmpty, let lastTime {
                 Text(lastTime)
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -1449,33 +1425,184 @@ struct ExerciseRow: View {
         editingNote = true
     }
 
-    /// Start (full screen) as the main button with a quick Log set beside it, or just Log set when the
-    /// full-screen option is off.
+    /// Opens the full-screen mode for this exercise (sets are logged with the check in the table).
     @ViewBuilder
     private var logButtons: some View {
-        let log = Button {
-            commit()
-            onLogSet(Units.parse(text) ?? current ?? 0, reps)
-        } label: {
-            CenteredLabel(onStart == nil ? "Log set \(todaySets.count + 1)" : "Log", systemImage: "plus.circle.fill")
-        }
         if let onStart {
-            HStack(spacing: 10) {
-                Button {
-                    commit()
-                    onStart()
-                } label: {
-                    CenteredLabel(isDone ? "Open" : todaySets.isEmpty ? "Start exercise" : "Continue",
-                                  systemImage: exercise.isTimed ? "stopwatch.fill" : "play.fill")
-                }
-                .buttonStyle(PrimaryButtonStyle(tint: tint, height: 44))
-                log
-                    .buttonStyle(SecondaryButtonStyle(height: 44))
-                    .frame(width: 104)
+            Button {
+                commit()
+                onStart()
+            } label: {
+                CenteredLabel(isDone ? "Open" : todaySets.isEmpty ? "Start exercise" : "Continue",
+                              systemImage: exercise.isTimed ? "stopwatch.fill" : "play.fill")
             }
-        } else {
-            log.buttonStyle(PrimaryButtonStyle(tint: tint, height: 44))
+            .buttonStyle(PrimaryButtonStyle(tint: tint, height: 44))
         }
+    }
+
+    // MARK: Set table
+
+    private var weightHeader: String {
+        exercise.isAssisted ? "ASSIST" : exercise.weighted ? Units.unit.uppercased() : "+\(Units.unit.uppercased())"
+    }
+
+    private func previousText(_ i: Int) -> String {
+        guard i < previous.count else { return "—" }
+        let p = previous[i]
+        if exercise.isTimed { return p.weight > 0 ? "\(p.reps) s · \(formatWeight(p.weight))" : "\(p.reps) s" }
+        return "\(formatWeight(p.weight)) × \(p.reps)"
+    }
+
+    /// One row per set: done sets in green, the next one to do outlined and editable, the rest as planned.
+    private var setTable: some View {
+        let rows = max(exercise.sets, todaySets.count + (isDone ? 0 : 1), 1)
+        return VStack(spacing: 5) {
+            HStack(spacing: 8) {
+                Text("SET").frame(width: 28, alignment: .leading)
+                Text("PREVIOUS").frame(maxWidth: .infinity, alignment: .leading)
+                Text(weightHeader).frame(width: 70)
+                Text(exercise.isTimed ? "SEC" : "REPS").frame(width: 58)
+                Color.clear.frame(width: 36, height: 1)
+            }
+            .font(.caption2.weight(.bold))
+            .foregroundStyle(.secondary)
+            .padding(.horizontal, 6)
+            ForEach(0..<rows, id: \.self) { i in
+                if i < todaySets.count {
+                    loggedRow(todaySets[i], index: i)
+                        .transition(.asymmetric(insertion: .scale(scale: 0.96).combined(with: .opacity), removal: .opacity))
+                } else if i == todaySets.count && !isDone {
+                    currentRow(index: i)
+                } else {
+                    plannedRow(index: i)
+                }
+            }
+        }
+        .animation(Design.spring, value: todaySets.count)
+    }
+
+    private func cell<V: View>(_ content: V, width: CGFloat, dim: Bool = false) -> some View {
+        content
+            .font(.body.weight(.bold).monospacedDigit())
+            .foregroundStyle(dim ? Color.secondary : Color.primary)
+            .frame(width: width, height: 36)
+            .background(Design.tileFill, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+    }
+
+    private func checkBox(done: Bool, active: Bool) -> some View {
+        RoundedRectangle(cornerRadius: 10, style: .continuous)
+            .fill(done ? Color.green : active ? tint : Design.tileFill)
+            .frame(width: 36, height: 36)
+            .overlay {
+                Image(systemName: "checkmark")
+                    .font(.subheadline.weight(.heavy))
+                    .foregroundStyle(done || active ? Color.white : Color.secondary.opacity(0.6))
+            }
+    }
+
+    private func loggedRow(_ s: SetEntry, index: Int) -> some View {
+        let effort = s.effort.flatMap(Effort.init(rawValue:))
+        return HStack(spacing: 8) {
+            Text("\(s.setIndex)").font(.subheadline.weight(.bold)).foregroundStyle(.secondary)
+                .frame(width: 28, alignment: .leading)
+            HStack(spacing: 4) {
+                Text(previousText(index)).font(.caption.monospacedDigit()).foregroundStyle(.secondary).lineLimit(1)
+                if isTodaysPR(s) { Text("🏆").font(.caption) }
+                if let effort { Text(effort.label).font(.caption2.weight(.bold)).foregroundStyle(effort.color) }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            cell(Text(formatWeight(s.weight)), width: 70)
+            cell(Text("\(s.reps)"), width: 58)
+            // How hard it was, or delete it, from the set's own check.
+            Menu {
+                Section("How hard was it?") {
+                    ForEach(Effort.allCases.reversed()) { e in
+                        Button { s.effort = e.rawValue } label: { Label("\(e.label) · \(e.detail)", systemImage: e.symbol) }
+                    }
+                }
+                Button("Delete set \(s.setIndex)", systemImage: "trash", role: .destructive) { onDeleteSet(s) }
+            } label: {
+                checkBox(done: true, active: false)
+            }
+            .accessibilityLabel("Set \(s.setIndex) done. Rate it or delete it")
+        }
+        .padding(.vertical, 4).padding(.horizontal, 6)
+        .background(Color.green.opacity(0.12), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+    }
+
+    private func currentRow(index: Int) -> some View {
+        HStack(spacing: 8) {
+            Text("\(todaySets.count + 1)").font(.subheadline.weight(.heavy)).frame(width: 28, alignment: .leading)
+            Text(previousText(index)).font(.caption.monospacedDigit()).foregroundStyle(.secondary).lineLimit(1)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            TextField(exercise.weighted ? "0" : "+0", text: $text)
+                .keyboardType(.decimalPad)
+                .multilineTextAlignment(.center)
+                .focused(focus, equals: exercise.id)
+                .font(.body.weight(.bold).monospacedDigit())
+                .frame(width: 70, height: 36)
+                .background(Design.tileFill, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .accessibilityLabel("Weight for set \(todaySets.count + 1)")
+            TextField("0", value: $reps, format: .number)
+                .keyboardType(.numberPad)
+                .multilineTextAlignment(.center)
+                .focused(focus, equals: exercise.id + "#reps")
+                .font(.body.weight(.bold).monospacedDigit())
+                .frame(width: 58, height: 36)
+                .background(Design.tileFill, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .accessibilityLabel(exercise.isTimed ? "Seconds" : "Reps")
+            Button { logCurrent() } label: { checkBox(done: false, active: true) }
+                .buttonStyle(PressableStyle())
+                .accessibilityLabel("Log set \(todaySets.count + 1)")
+        }
+        .padding(.vertical, 4).padding(.horizontal, 6)
+        .background(tint.opacity(0.08), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).strokeBorder(tint.opacity(0.7), lineWidth: 1.5))
+    }
+
+    private func plannedRow(index: Int) -> some View {
+        HStack(spacing: 8) {
+            Text("\(index + 1)").font(.subheadline.weight(.bold)).foregroundStyle(.tertiary)
+                .frame(width: 28, alignment: .leading)
+            Text(previousText(index)).font(.caption.monospacedDigit()).foregroundStyle(.tertiary).lineLimit(1)
+                .frame(maxWidth: .infinity, alignment: .leading)
+            cell(Text(Units.parse(text).map { formatWeight($0) } ?? formatWeight(current)), width: 70, dim: true)
+            cell(Text("\(exercise.repTop ?? reps)"), width: 58, dim: true)
+            checkBox(done: false, active: false)
+        }
+        .padding(.vertical, 4).padding(.horizontal, 6)
+    }
+
+    /// − / + for the weight in plate-sized steps, and the plate calculator for barbell lifts.
+    private var quickRow: some View {
+        HStack(spacing: 8) {
+            quickChip("− \(formatShown(weightStep))") { stepWeight(-weightStep) }
+            quickChip("+ \(formatShown(weightStep))") { stepWeight(weightStep) }
+            if PlateMath.usesBarbell(exercise) {
+                quickChip("Plates") { showPlates = true }
+            }
+            Spacer(minLength: 0)
+        }
+    }
+
+    private func formatShown(_ v: Double) -> String {
+        v == v.rounded() ? "\(Int(v)) \(Units.unit)" : String(format: "%.1f %@", v, Units.unit)
+    }
+
+    private func quickChip(_ title: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title).font(.caption.weight(.bold))
+                .padding(.horizontal, 12).frame(height: 30)
+                .background(Design.tileFill, in: Capsule())
+        }
+        .buttonStyle(PressableStyle())
+    }
+
+    private func logCurrent() {
+        commit()
+        focus.wrappedValue = nil
+        onLogSet(Units.parse(text) ?? current ?? 0, max(1, reps))
+        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
     }
 
     private var header: some View {
@@ -1541,6 +1668,53 @@ struct ExerciseRow: View {
         let trimmed = text.trimmingCharacters(in: .whitespaces)
         if trimmed.isEmpty { onSetWeight(nil); return }
         if let lb = Units.parse(trimmed) { onSetWeight(max(0, lb)) } else { text = formatWeight(current) }
+    }
+}
+
+// MARK: - Live header (Workout tab)
+
+/// Stays at the top of the Workout tab during a workout: the day, the running clock, one segment per exercise
+/// (filled as they're done) and Finish.
+struct WorkoutLiveHeader: View {
+    let session: Session
+    let title: String
+    let tint: Color
+    let done: Int
+    let total: Int
+    let onFinish: () -> Void
+
+    var body: some View {
+        VStack(spacing: 8) {
+            HStack(alignment: .center) {
+                VStack(alignment: .leading, spacing: 0) {
+                    Text(title.uppercased()).font(.caption.weight(.heavy)).foregroundStyle(tint).lineLimit(1)
+                    TimelineView(.periodic(from: .now, by: 1)) { tl in
+                        Text(formatClock(Int(tl.date.timeIntervalSince(session.startedAt))))
+                            .font(.system(size: 26, weight: .bold, design: .rounded).monospacedDigit())
+                            .contentTransition(.numericText())
+                    }
+                }
+                Spacer()
+                Text("\(done) of \(total)").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+                Button(action: onFinish) {
+                    Text("Finish").font(.subheadline.weight(.bold))
+                        .padding(.horizontal, 16).frame(height: 36)
+                        .background(done == 0 ? Color.secondary.opacity(0.25) : Color.green, in: Capsule())
+                        .foregroundStyle(done == 0 ? Color.secondary : Color.white)
+                }
+                .buttonStyle(PressableStyle())
+                .disabled(done == 0)
+                .accessibilityLabel("Finish workout")
+            }
+            HStack(spacing: 4) {
+                ForEach(0..<max(total, 1), id: \.self) { i in
+                    Capsule().fill(i < done ? tint : tint.opacity(0.18)).frame(height: 5)
+                }
+            }
+            .animation(Design.spring, value: done)
+        }
+        .padding(.horizontal, 16).padding(.top, 6).padding(.bottom, 10)
+        .background(.bar)
     }
 }
 
