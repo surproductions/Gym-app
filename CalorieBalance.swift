@@ -96,6 +96,19 @@ struct CalorieBalance {
         return p
     }
 
+    /// Each of the last `days` days, oldest first, with its balance (nil for a day without a real meal log).
+    func daily(days: Int) -> [(day: Date, balance: Double?)] {
+        let eaten = eatenByDay, gym = gymMinutesByDay
+        let today = cal.startOfDay(for: now)
+        return (0..<days).reversed().compactMap { i in
+            guard let d = cal.date(byAdding: .day, value: -i, to: today) else { return nil }
+            let ate = eaten[d] ?? 0
+            if i > 0 && ate < Self.minLoggedKcal { return (d, nil) }
+            if i == 0 && ate == 0 { return (d, nil) }
+            return (d, ate - burned(on: d, gym: gym))
+        }
+    }
+
     var week: Period { period(days: 7) }
     var sixMonths: Period { period(days: Self.sixMonths) }
 }
@@ -162,6 +175,9 @@ struct CalorieBalanceCard: View {
                         stat("Per day", p.perDay, "calendar", .blue, signed: true)
                     }
                 }
+                if range == .week {
+                    WeekBalanceBars(days: balance.daily(days: 7))
+                }
                 Text(caption(p))
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -195,6 +211,40 @@ struct CalorieBalanceCard: View {
             let direction = p.balance > 0 ? "gained" : "lost"
             return "Over \(days) with meals logged, about \(amount) \(direction) from food vs. burn. Plus means you ate more than you burned; minus means you burned more than you ate."
         }
+    }
+}
+
+/// The last 7 days as bars around a zero line: deficit days (green) below, surplus days (orange) above.
+struct WeekBalanceBars: View {
+    let days: [(day: Date, balance: Double?)]
+    @State private var shown = false
+
+    var body: some View {
+        let peak = max(300, days.compactMap { $0.balance.map(abs) }.max() ?? 300)
+        let half: CGFloat = 38
+        HStack(alignment: .center, spacing: 8) {
+            ForEach(Array(days.enumerated()), id: \.offset) { _, d in
+                VStack(spacing: 4) {
+                    ZStack {
+                        Rectangle().fill(Color.secondary.opacity(0.25)).frame(height: 1)
+                        if let b = d.balance {
+                            let h = max(4, CGFloat(abs(b) / peak) * half) * (shown ? 1 : 0.05)
+                            RoundedRectangle(cornerRadius: 4, style: .continuous)
+                                .fill(b > 0 ? Color.orange : Color.green)
+                                .frame(width: 16, height: h)
+                                .offset(y: b > 0 ? -h / 2 : h / 2)
+                        }
+                    }
+                    .frame(height: half * 2)
+                    Text(d.day.formatted(.dateTime.weekday(.narrow)))
+                        .font(.caption2.weight(.semibold))
+                        .foregroundStyle(Calendar.current.isDateInToday(d.day) ? Color.primary : Color.secondary)
+                }
+                .frame(maxWidth: .infinity)
+            }
+        }
+        .onAppear { withAnimation(.spring(response: 0.8, dampingFraction: 0.85).delay(0.1)) { shown = true } }
+        .accessibilityLabel("Calorie balance for each of the last 7 days")
     }
 }
 
@@ -306,8 +356,9 @@ enum AppSection: String, CaseIterable, Identifiable {
         }
     }
 
-    /// Calorie balance starts hidden on Home (it's on the Food tab); everything else starts shown.
-    var shownByDefault: Bool { self != .homeBalance }
+    /// Calorie balance starts hidden on Home (it's on the Food tab), and Food's goals checklist (Home's rings show
+    /// the same); everything else starts shown.
+    var shownByDefault: Bool { self != .homeBalance && self != .foodGoals }
 }
 
 enum SectionPrefs {

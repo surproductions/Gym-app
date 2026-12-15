@@ -170,35 +170,40 @@ struct FoodView: View {
         let carbs = today.reduce(0) { $0 + $1.carbs }
         let fat = today.reduce(0) { $0 + $1.fat }
         let left = calorieTarget - kcal
+        let burned = healthOn ? health.activeKcalToday.rounded() : nil
         return VStack(alignment: .leading, spacing: 16) {
-            CardHeader(title: "Calories", systemImage: "flame.fill", tint: .orange,
-                       trailing: "\(Int(kcal)) / \(Int(calorieTarget)) kcal")
-            HStack(spacing: 20) {
+            HStack(spacing: 18) {
                 ZStack {
-                    ScoreRing(progress: kcal / max(1, calorieTarget), tint: left > 0 ? .orange : .green, lineWidth: 12)
+                    ScoreRing(progress: kcal / max(1, calorieTarget), tint: left >= 0 ? .orange : .red, lineWidth: 13)
                     VStack(spacing: 0) {
-                        Text("\(Int(abs(left)))")
-                            .font(.system(size: 28, weight: .bold, design: .rounded).monospacedDigit())
+                        Text("\(Int(abs(left)).formatted())")
+                            .font(.system(size: 30, weight: .bold, design: .rounded).monospacedDigit())
                             .contentTransition(.numericText(value: left))
                             .animation(.snappy, value: left)
                             .lineLimit(1)
                             .minimumScaleFactor(0.6)
-                        Text(left > 0 ? "kcal left" : "kcal over")
-                            .font(.caption2.weight(.semibold))
+                        Text(left >= 0 ? "KCAL LEFT" : "KCAL OVER")
+                            .font(.caption2.weight(.heavy))
                             .foregroundStyle(.secondary)
                     }
-                    .padding(.horizontal, 14)
+                    .padding(.horizontal, 16)
                 }
-                .frame(width: 124, height: 124)
+                .frame(width: 132, height: 132)
                 .staggeredAppear(0)
 
-                VStack(alignment: .leading, spacing: 14) {
-                    macroLine("Protein", "\(Int(protein)) / \(Int(proteinTarget)) g",
-                              progress: protein / max(1, proteinTarget), color: .red, index: 1)
-                    // Carbs and fat: the bar shows their share of today's calories.
-                    macroLine("Carbs", "\(Int(carbs)) g", progress: kcal > 0 ? carbs * 4 / kcal : 0, color: .blue, index: 2)
-                    macroLine("Fat", "\(Int(fat)) g", progress: kcal > 0 ? fat * 9 / kcal : 0, color: .yellow, index: 3)
+                VStack(alignment: .leading, spacing: 10) {
+                    calorieStat("Eaten", kcal, systemImage: "fork.knife", color: .orange)
+                    if let burned { calorieStat("Burned", burned, systemImage: "flame.fill", color: .pink) }
+                    calorieStat("Goal", calorieTarget, systemImage: "target", color: .secondary)
                 }
+                .staggeredAppear(1)
+            }
+            HStack(spacing: 12) {
+                macroLine("Protein", "\(Int(protein))/\(Int(proteinTarget)) g",
+                          progress: protein / max(1, proteinTarget), color: .red, index: 2)
+                // Carbs and fat: the bar shows their share of today's calories.
+                macroLine("Carbs", "\(Int(carbs)) g", progress: kcal > 0 ? carbs * 4 / kcal : 0, color: .blue, index: 3)
+                macroLine("Fat", "\(Int(fat)) g", progress: kcal > 0 ? fat * 9 / kcal : 0, color: .yellow, index: 4)
             }
             // When burned calories are added, say so, so the goal never looks different from the one you set.
             if healthOn && eatBack && health.activeKcalToday.rounded() > 0 {
@@ -216,19 +221,31 @@ struct FoodView: View {
         .accessibilityElement(children: .combine)
     }
 
+    private func calorieStat(_ label: String, _ value: Double, systemImage: String, color: Color) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: systemImage).font(.caption.weight(.bold)).foregroundStyle(color).frame(width: 16)
+            Text(label).font(.subheadline).foregroundStyle(.secondary)
+            Spacer(minLength: 6)
+            Text("\(Int(value).formatted())")
+                .font(.headline.monospacedDigit())
+                .contentTransition(.numericText(value: value))
+                .animation(.snappy, value: value)
+        }
+    }
+
     private func macroLine(_ label: String, _ value: String, progress: Double, color: Color, index: Int) -> some View {
-        VStack(alignment: .leading, spacing: 5) {
-            HStack {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack(spacing: 5) {
                 Circle().fill(color).frame(width: 7, height: 7)
                 Text(label).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
-                Spacer(minLength: 4)
-                Text(value)
-                    .font(.caption.weight(.bold).monospacedDigit())
-                    .lineLimit(1)
-                    .minimumScaleFactor(0.7)
             }
+            Text(value)
+                .font(.subheadline.weight(.bold).monospacedDigit())
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
             ProgressCapsule(value: progress, tint: color, height: 6)
         }
+        .frame(maxWidth: .infinity, alignment: .leading)
         .staggeredAppear(index)
     }
 
