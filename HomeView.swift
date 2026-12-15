@@ -205,20 +205,20 @@ private struct HomeContent: View {
         VStack(alignment: .leading, spacing: 18) {
             PersonPicker()
             HomeGreeting(name: person.name).staggeredAppear(0)
-            if on(.homeGoals) {
-                TodayGoalsCard(data: data) { tab = .food }.staggeredAppear(1)
-            }
             if on(.homeUpNext) {
                 NextWorkoutCard(data: data) {
                     // Start actually starts it (Resume just goes to it).
                     if data.live == nil { WorkoutStart.request(dayID: data.nextDay.id) }
                     tab = .workout
                 }
-                .staggeredAppear(2)
+                .staggeredAppear(1)
             }
             // Friends right under Up next, so their progress and activity are the first thing after your own plan.
             if on(.homeFriends) {
-                FriendsHomeCard(person: person).id(person.id).staggeredAppear(3)
+                FriendsHomeCard(person: person).id(person.id).staggeredAppear(2)
+            }
+            if on(.homeGoals) {
+                TodayRingsCard(data: data) { tab = .food }.staggeredAppear(3)
             }
             if on(.homeBalance) {
                 CalorieBalanceLoader(person: person).id(person.id)
@@ -257,34 +257,57 @@ private struct HomeGreeting: View {
     }
 }
 
-/// "Needs attention" style: today's goals with a percent ring.
-private struct TodayGoalsCard: View {
+/// Today at a glance: calories, protein and water as rings with their numbers, the streak, and which goals are left.
+private struct TodayRingsCard: View {
     let data: HomeData
     let open: () -> Void
+    @AppStorage(WaterSettings.unitKey) private var inML = false
+
+    private func water(_ oz: Double) -> String {
+        inML ? "\(Int((oz * 29.5735).rounded()).formatted())" : "\(Int(oz.rounded()))"
+    }
 
     var body: some View {
         let goals = data.goals
-        let done = goals.filter { $0.done }.count
-        let left = goals.filter { !$0.done }.map { $0.title }
-        let ratio = goals.isEmpty ? 0 : Double(done) / Double(goals.count)
-        let allDone = left.isEmpty
+        let done = goals.filter(\.done).count
+        let left = goals.filter { !$0.done }.map(\.title)
+        let kcal = data.kcalToday, kcalGoal = max(1, data.calorieTarget)
+        let protein = data.proteinToday, proteinGoal = max(1, data.proteinTarget)
+        let waterNow = data.waterToday, waterGoal = max(1, data.waterGoal)
         Button(action: open) {
-            HStack(spacing: 14) {
-                IconBadge(systemName: allDone ? "checkmark.seal.fill" : "target", tint: allDone ? .green : .orange, size: 46)
-                VStack(alignment: .leading, spacing: 3) {
-                    Text(allDone ? "All goals hit" : "Today's goals").font(.headline).foregroundStyle(.primary)
-                    Text(allDone ? "Nice work. Rest up." : "\(done) of \(goals.count) done · \(left.joined(separator: ", ")) left")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(2)
-                        .multilineTextAlignment(.leading)
+            VStack(alignment: .leading, spacing: 14) {
+                HStack {
+                    Text("Today").font(.headline).foregroundStyle(.primary)
+                    Spacer()
+                    if data.streak > 0 {
+                        Label("\(data.streak)-day streak", systemImage: "flame.fill")
+                            .font(.caption.weight(.bold))
+                            .foregroundStyle(.orange)
+                            .padding(.horizontal, 10).padding(.vertical, 5)
+                            .background(Color.orange.opacity(0.15), in: Capsule())
+                    }
                 }
-                Spacer(minLength: 6)
-                ZStack {
-                    ScoreRing(progress: ratio, tint: allDone ? .green : .blue, lineWidth: 7)
-                    Text("\(Int((ratio * 100).rounded()))%").font(.caption.bold().monospacedDigit()).foregroundStyle(.primary)
+                HStack(spacing: 18) {
+                    ZStack {
+                        ScoreRing(progress: kcal / kcalGoal, tint: .orange, lineWidth: 11).frame(width: 118, height: 118)
+                        ScoreRing(progress: protein / proteinGoal, tint: .red, lineWidth: 11).frame(width: 92, height: 92)
+                        ScoreRing(progress: waterNow / waterGoal, tint: .cyan, lineWidth: 11).frame(width: 66, height: 66)
+                    }
+                    .accessibilityHidden(true)
+                    VStack(alignment: .leading, spacing: 11) {
+                        RingMetric(label: "Calories", value: "\(Int(kcal).formatted())", goal: "/ \(Int(kcalGoal).formatted())",
+                                   fraction: kcal / kcalGoal, tint: .orange)
+                        RingMetric(label: "Protein", value: "\(Int(protein))", goal: "/ \(Int(proteinGoal)) g",
+                                   fraction: protein / proteinGoal, tint: .red)
+                        RingMetric(label: "Water", value: water(waterNow), goal: "/ \(water(waterGoal)) \(inML ? "ml" : "oz")",
+                                   fraction: waterNow / waterGoal, tint: .cyan)
+                    }
                 }
-                .frame(width: 60, height: 60)
+                Text(left.isEmpty ? "Every goal hit today. Nice work."
+                     : "\(done) of \(goals.count) goals done · \(left.joined(separator: ", ")) left")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.leading)
             }
             .card()
         }
@@ -292,43 +315,133 @@ private struct TodayGoalsCard: View {
     }
 }
 
-/// The next workout on a bold gradient, with a Start (or Resume) button.
+/// One number beside the rings: label, value against the goal, and a bar that fills when it appears.
+private struct RingMetric: View {
+    let label: String
+    let value: String
+    let goal: String
+    let fraction: Double
+    let tint: Color
+    @State private var shown = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            Text(label).font(.caption.weight(.bold)).foregroundStyle(tint)
+            HStack(alignment: .firstTextBaseline, spacing: 4) {
+                Text(value).font(.title3.bold().monospacedDigit()).foregroundStyle(.primary)
+                    .contentTransition(.numericText())
+                Text(goal).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+            }
+            .lineLimit(1).minimumScaleFactor(0.7)
+            GeometryReader { g in
+                Capsule().fill(tint.opacity(0.15))
+                    .overlay(alignment: .leading) {
+                        Capsule().fill(tint).frame(width: g.size.width * (shown ? min(1, max(0, fraction)) : 0))
+                    }
+            }
+            .frame(height: 5)
+        }
+        .animation(.spring(response: 0.6, dampingFraction: 0.85), value: fraction)
+        .onAppear { withAnimation(.spring(response: 0.9, dampingFraction: 0.9).delay(0.15)) { shown = true } }
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// The next workout in its day colour: day number, muscles, how long it takes and when you last did it, with a
+/// big Start (or Resume, with progress) button.
 private struct NextWorkoutCard: View {
     let data: HomeData
     let start: () -> Void
+    @State private var appeared = false
+    @State private var sheen = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    /// The day's main muscles, most-worked first.
+    private func muscles(_ day: WorkoutDay) -> String {
+        var counts: [Muscle: Int] = [:]
+        var order: [Muscle] = []
+        for ex in day.exercises {
+            for m in ex.muscleGroups.prefix(2) {
+                if counts[m] == nil { order.append(m) }
+                counts[m, default: 0] += 1
+            }
+        }
+        return order.sorted { (counts[$0] ?? 0) > (counts[$1] ?? 0) }.prefix(3).map(\.rawValue).joined(separator: " · ")
+    }
+
+    private func lastDone(_ day: WorkoutDay) -> String? {
+        guard let last = data.finished.filter({ $0.dayID == day.id }).max(by: { $0.startedAt < $1.startedAt }) else {
+            return nil
+        }
+        let cal = Calendar.current
+        if cal.isDateInToday(last.startedAt) { return "done today" }
+        if cal.isDateInYesterday(last.startedAt) { return "last done yesterday" }
+        let days = cal.dateComponents([.day], from: cal.startOfDay(for: last.startedAt), to: cal.startOfDay(for: .now)).day ?? 0
+        return "last done " + (days < 7 ? last.startedAt.formatted(.dateTime.weekday(.wide))
+                                        : last.startedAt.formatted(.dateTime.month(.abbreviated).day()))
+    }
 
     var body: some View {
         let live = data.live
         let day = live.map { Program.day($0.dayID) } ?? data.nextDay
         let minutes = day.exercises.reduce(0) { $0 + $1.sets * ($1.rest + 45) } / 60
-        // The day's own color, the same as its button on the Workout tab (Day 2 is blue, and so on).
+        // The day's own colour, the same as its button on the Workout tab (Day 2 is blue, and so on).
         let tint = day.color
-        VStack(alignment: .leading, spacing: 12) {
-            HStack {
-                Text(live == nil ? "UP NEXT" : "IN PROGRESS")
-                    .font(.caption.weight(.heavy))
-                    .opacity(0.85)
+        let number = Program.index(of: day.id) + 1
+        let progress = live.map { Double($0.completedIDs.count) / Double(max(1, $0.totalCount)) } ?? 0
+        let muscleText = muscles(day)
+        let detail = live.map { "\($0.completedIDs.count) of \($0.totalCount) exercises done" }
+            ?? ([ "\(day.exercises.count) exercises" ] + [lastDone(day)].compactMap { $0 }).joined(separator: " · ")
+
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 8) {
+                Text(live == nil ? "Up next · Day \(number)" : "In progress · Day \(number)")
+                    .font(.footnote.weight(.bold))
+                    .padding(.horizontal, 10).padding(.vertical, 5)
+                    .background(.white.opacity(0.2), in: Capsule())
                 Spacer()
-                if live != nil { PulseBadge(tint: .white) }
+                if let live {
+                    PulseBadge(tint: .white)
+                    TimelineView(.periodic(from: .now, by: 30)) { _ in
+                        Text("\(max(1, Int(Date.now.timeIntervalSince(live.startedAt) / 60))) min")
+                            .font(.footnote.weight(.semibold).monospacedDigit())
+                    }
+                } else {
+                    Text("~\(max(10, minutes)) min").font(.footnote.weight(.semibold)).opacity(0.9)
+                }
             }
-            VStack(alignment: .leading, spacing: 4) {
-                Text(day.title).font(.title2.bold())
-                Text(live.map { "\($0.completedIDs.count) of \($0.totalCount) exercises done" }
-                     ?? "\(day.exercises.count) exercises · about \(max(10, minutes)) min")
-                    .font(.subheadline).opacity(0.9)
+            Text(day.title)
+                .font(.system(size: 32, weight: .heavy, design: .rounded))
+                .lineLimit(1).minimumScaleFactor(0.6)
+                .padding(.top, 14)
+            if !muscleText.isEmpty {
+                Text(muscleText).font(.subheadline.weight(.medium)).opacity(0.9).padding(.top, 2)
+            }
+            Text(detail).font(.footnote).opacity(0.8).padding(.top, 8)
+            if live != nil {
+                GeometryReader { g in
+                    Capsule().fill(.white.opacity(0.25))
+                        .overlay(alignment: .leading) {
+                            Capsule().fill(.white).frame(width: g.size.width * (appeared ? progress : 0))
+                        }
+                }
+                .frame(height: 6)
+                .padding(.top, 10)
             }
             Button(action: start) {
                 HStack(spacing: 8) {
                     Image(systemName: live == nil ? "play.fill" : "arrow.right")
+                        .symbolEffect(.bounce, value: appeared)
                     Text(live == nil ? "Start workout" : "Resume workout")
                 }
                 .font(.headline)
                 .frame(maxWidth: .infinity)
-                .frame(height: 48)
+                .frame(height: 52)
                 .foregroundStyle(tint)
-                .background(.white, in: Capsule())
+                .background(.white, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
             }
             .buttonStyle(PressableStyle())
+            .padding(.top, 16)
         }
         .foregroundStyle(.white)
         .padding(18)
@@ -337,11 +450,26 @@ private struct NextWorkoutCard: View {
             ZStack {
                 shape.fill(tint)
                 // A slightly deeper shade toward the bottom corner, so it isn't flat.
-                shape.fill(LinearGradient(colors: [.white.opacity(0.08), .black.opacity(0.28)],
+                shape.fill(LinearGradient(colors: [.white.opacity(0.1), .black.opacity(0.3)],
                                           startPoint: .topLeading, endPoint: .bottomTrailing))
+                // One soft sweep of light across the card when it first appears.
+                GeometryReader { g in
+                    LinearGradient(colors: [.clear, .white.opacity(0.22), .clear], startPoint: .leading, endPoint: .trailing)
+                        .frame(width: g.size.width * 0.5)
+                        .rotationEffect(.degrees(18))
+                        .offset(x: sheen ? g.size.width * 1.2 : -g.size.width * 0.7)
+                }
+                .clipShape(shape)
+                .allowsHitTesting(false)
             }
         }
         .shadow(color: tint.opacity(0.35), radius: 16, y: 8)
+        .onAppear {
+            guard !appeared else { return }
+            withAnimation(.spring(response: 0.9, dampingFraction: 0.85).delay(0.25)) { appeared = true }
+            if !reduceMotion { withAnimation(.easeInOut(duration: 1.3).delay(0.35)) { sheen = true } }
+        }
+        .animation(.spring(response: 0.6, dampingFraction: 0.85), value: progress)
     }
 }
 

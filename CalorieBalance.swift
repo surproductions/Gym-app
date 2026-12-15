@@ -235,7 +235,7 @@ struct CalorieBalanceLoader: View {
 
 /// The sections of Home, Progress and Food that can be shown or hidden in Settings → Customize tabs.
 enum AppSection: String, CaseIterable, Identifiable {
-    case homeGoals, homeUpNext, homeFriends, homeWeek, homeProgress, homeBalance
+    case homeUpNext, homeFriends, homeGoals, homeWeek, homeProgress, homeBalance
     case progressTrends, progressBodyWeight, progressCheckIn, progressVolume, progressRecords, progressLifts
     case foodGoals, foodWater, foodCalories, foodBalance, foodActivity, foodQuickAdd, foodWeekChart
 
@@ -263,7 +263,7 @@ enum AppSection: String, CaseIterable, Identifiable {
 
     var title: String {
         switch self {
-        case .homeGoals: return "Today's goals"
+        case .homeGoals: return "Today (calories, protein, water)"
         case .homeUpNext: return "Up next"
         case .homeFriends: return "Friends"
         case .homeWeek: return "This week"
