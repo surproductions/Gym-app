@@ -102,6 +102,9 @@ struct LiftsView: View {
         if on(.progressTrends) {
             TrendsSection(person: p, sets: sets, sessions: sessions, bodyWeights: bodies)
         }
+        if on(.progressStrength) {
+            StrengthSection(sets: sets)
+        }
         if on(.progressBodyWeight) {
             BodyWeightProgress(person: p, entries: bodies)
         }
@@ -457,4 +460,114 @@ func yDomain(_ points: [LiftPoint], pad: Double) -> ClosedRange<Double> {
     let lo = ws.min() ?? 0, hi = ws.max() ?? 0
     let span = max(hi - lo, max(10, hi * 0.1))
     return max(0, lo - span * pad)...(hi + span * pad)
+}
+
+
+// MARK: - Strength (estimated 1-rep max)
+
+/// One clean line per lift: the best estimated 1-rep max each day it was trained, with a switch between your
+/// most-trained lifts and the change over the range.
+struct StrengthSection: View {
+    let sets: [SetEntry]
+    @State private var pickedID: String?
+    @State private var months = 3
+
+    private struct Point: Identifiable {
+        let day: Date
+        let value: Double
+        var id: Date { day }
+    }
+
+    /// Weighted lifts you've logged most often (up to 5).
+    private var lifts: [Exercise] {
+        let counts = Dictionary(grouping: sets.filter { $0.weight > 0 }, by: \.exerciseID).mapValues(\.count)
+        return counts.sorted { $0.value > $1.value }
+            .compactMap { Program.exercise($0.key) }
+            .filter { !$0.isTimed && !$0.isAssisted }
+            .prefix(5).map { $0 }
+    }
+
+    private func points(_ ex: Exercise) -> [Point] {
+        let cal = Calendar.current
+        let start = cal.date(byAdding: .month, value: -months, to: .now) ?? .distantPast
+        let mine = sets.filter { $0.exerciseID == ex.id && $0.weight > 0 && $0.date >= start }
+        let byDay = Dictionary(grouping: mine) { cal.startOfDay(for: $0.date) }
+        return byDay.map { day, list in
+            Point(day: day, value: Units.show(list.map { estimatedMax(weight: $0.weight, reps: $0.reps) }.max() ?? 0))
+        }
+        .sorted { $0.day < $1.day }
+    }
+
+    var body: some View {
+        let all = lifts
+        if let ex = all.first(where: { $0.id == pickedID }) ?? all.first {
+            let pts = points(ex)
+            Section {
+                VStack(alignment: .leading, spacing: 12) {
+                    Picker("Lift", selection: Binding(get: { ex.id }, set: { pickedID = $0 })) {
+                        ForEach(all, id: \.id) { Text($0.name).tag($0.id) }
+                    }
+                    .pickerStyle(.menu)
+                    .padding(.leading, -10)
+                    if let last = pts.last {
+                        let change = last.value - (pts.first?.value ?? last.value)
+                        HStack(alignment: .firstTextBaseline, spacing: 6) {
+                            Text(formatShown(last.value)).font(.system(size: 30, weight: .bold, design: .rounded).monospacedDigit())
+                                .contentTransition(.numericText(value: last.value))
+                            Text(Units.unit).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+                            if abs(change) >= 0.5 {
+                                Text("\(change > 0 ? "+" : "−")\(formatShown(abs(change)))")
+                                    .font(.subheadline.weight(.bold))
+                                    .foregroundStyle(change > 0 ? .green : .red)
+                            }
+                            Spacer()
+                            Picker("Range", selection: $months) {
+                                Text("1M").tag(1); Text("3M").tag(3); Text("1Y").tag(12)
+                            }
+                            .pickerStyle(.segmented)
+                            .frame(width: 140)
+                        }
+                    }
+                    if pts.count >= 2 {
+                        Chart(pts) { p in
+                            AreaMark(x: .value("Day", p.day), yStart: .value(Units.unit, yDomain(pts).lowerBound),
+                                     yEnd: .value(Units.unit, p.value))
+                                .interpolationMethod(.monotone)
+                                .foregroundStyle(LinearGradient(colors: [Color.accentColor.opacity(0.3), .clear],
+                                                                startPoint: .top, endPoint: .bottom))
+                            LineMark(x: .value("Day", p.day), y: .value(Units.unit, p.value))
+                                .interpolationMethod(.monotone)
+                                .lineStyle(StrokeStyle(lineWidth: 3, lineCap: .round))
+                            if p.id == pts.last?.id {
+                                PointMark(x: .value("Day", p.day), y: .value(Units.unit, p.value)).symbolSize(70)
+                            }
+                        }
+                        .chartYScale(domain: yDomain(pts))
+                        .frame(height: 160)
+                        .animation(Design.spring, value: months)
+                        .animation(Design.spring, value: ex.id)
+                    } else {
+                        Text("Log \(ex.name) on a couple of days to see your strength line.")
+                            .font(.subheadline).foregroundStyle(.secondary)
+                    }
+                }
+                .padding(.vertical, 6)
+            } header: {
+                Text("Strength")
+            } footer: {
+                Text("Estimated 1-rep max: what your best set that day says you could lift once.")
+            }
+        }
+    }
+
+    private func yDomain(_ pts: [Point]) -> ClosedRange<Double> {
+        let v = pts.map(\.value)
+        let lo = v.min() ?? 0, hi = v.max() ?? 1
+        let pad = max(2, (hi - lo) * 0.2)
+        return (lo - pad)...(hi + pad)
+    }
+
+    private func formatShown(_ v: Double) -> String {
+        v.rounded() == v ? "\(Int(v))" : String(format: "%.1f", v)
+    }
 }

@@ -286,7 +286,7 @@ struct CalorieBalanceLoader: View {
 /// The sections of Home, Progress and Food that can be shown or hidden in Settings → Customize tabs.
 enum AppSection: String, CaseIterable, Identifiable {
     case homeUpNext, homeFriends, homeGoals, homeWeek, homeProgress, homeBalance
-    case progressTrends, progressBodyWeight, progressCheckIn, progressVolume, progressRecords, progressLifts
+    case progressTrends, progressStrength, progressBodyWeight, progressCheckIn, progressVolume, progressRecords, progressLifts
     case foodGoals, foodWater, foodCalories, foodBalance, foodActivity, foodQuickAdd, foodWeekChart
 
     var id: String { rawValue }
@@ -306,7 +306,7 @@ enum AppSection: String, CaseIterable, Identifiable {
     var tab: Tab {
         switch self {
         case .homeGoals, .homeUpNext, .homeFriends, .homeWeek, .homeProgress, .homeBalance: return .home
-        case .progressTrends, .progressBodyWeight, .progressCheckIn, .progressVolume, .progressRecords, .progressLifts: return .progress
+        case .progressTrends, .progressStrength, .progressBodyWeight, .progressCheckIn, .progressVolume, .progressRecords, .progressLifts: return .progress
         default: return .food
         }
     }
@@ -320,6 +320,7 @@ enum AppSection: String, CaseIterable, Identifiable {
         case .homeProgress: return "Body weight chart"
         case .homeBalance: return "Calorie balance"
         case .progressTrends: return "Trends"
+        case .progressStrength: return "Strength (1-rep max)"
         case .progressBodyWeight: return "Body weight"
         case .progressCheckIn: return "AI weekly check-in"
         case .progressVolume: return "Sets per muscle"
@@ -344,6 +345,7 @@ enum AppSection: String, CaseIterable, Identifiable {
         case .homeProgress, .progressBodyWeight: return "scalemass.fill"
         case .homeBalance, .foodBalance: return "plusminus.circle.fill"
         case .progressTrends: return "chart.line.uptrend.xyaxis"
+        case .progressStrength: return "bolt.fill"
         case .progressCheckIn: return "sparkles"
         case .progressVolume: return "chart.bar.fill"
         case .progressRecords: return "trophy.fill"
