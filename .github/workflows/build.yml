@@ -20,6 +20,8 @@ jobs:
   build:
     if: ${{ !inputs.gallery && !inputs.screens }}
     runs-on: macos-15
+    permissions:
+      contents: write   # to publish the IPA as a release download
     steps:
       - uses: actions/checkout@v4
 
@@ -93,6 +95,20 @@ jobs:
         with:
           name: ${{ inputs.test_app && 'GymLog-Test-ipa' || 'GymLog-ipa' }}
           path: ${{ inputs.test_app && 'GymLog-Test.ipa' || 'GymLog.ipa' }}
+
+      # The same IPA as a release file: a direct .ipa download (artifacts always download as a zip).
+      - name: Publish IPA as a release download
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "${{ inputs.test_app }}" = "true" ]; then
+            TAG="test-build-${{ github.run_number }}"; FILE=GymLog-Test.ipa; TITLE="Gym Log Test · build ${{ github.run_number }}"
+          else
+            TAG="build-${{ github.run_number }}"; FILE=GymLog.ipa; TITLE="Gym Log · build ${{ github.run_number }}"
+          fi
+          gh release create "$TAG" "$FILE" --repo "$GITHUB_REPOSITORY" --target "$GITHUB_SHA" --prerelease \
+            --title "$TITLE" --notes "Built from ${GITHUB_SHA::7}. Direct download: $FILE"
+          echo "DIRECT https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/$FILE"
 
   # Runs after the build; the IPA is uploaded either way. Includes the backup-compatibility tests.
   test:
