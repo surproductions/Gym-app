@@ -132,6 +132,37 @@ struct FriendMe: Codable, Equatable {
     var share_food: Bool
 }
 
+/// Food and water days in a snapshot are midnight in the *sender's* time zone. Read on a phone in another
+/// time zone (Eastern friend, phone in California) that midnight lands on the day before, so today showed 0.
+/// Decoding moves each day to local midnight of the same calendar date, wherever the phone is.
+enum FriendDay {
+    static func local(_ senderMidnight: Date) -> Date {
+        var utc = Calendar(identifier: .gregorian)
+        utc.timeZone = TimeZone(identifier: "UTC")!
+        // The server sends noon UTC for each day; older snapshots hold the sender's midnight. Adding 11½ hours
+        // keeps either one on its own date in UTC (midnight from UTC−11 to UTC+11, or noon UTC).
+        let c = utc.dateComponents([.year, .month, .day], from: senderMidnight.addingTimeInterval(11.5 * 3600))
+        return Calendar.current.date(from: c) ?? senderMidnight
+    }
+}
+
+extension FriendSnapshot.DayFood {
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(date: FriendDay.local(try c.decode(Date.self, forKey: .date)),
+                  kcal: try c.decode(Double.self, forKey: .kcal),
+                  protein: try c.decode(Double.self, forKey: .protein))
+    }
+}
+
+extension FriendSnapshot.DayWater {
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(date: FriendDay.local(try c.decode(Date.self, forKey: .date)),
+                  oz: try c.decode(Double.self, forKey: .oz))
+    }
+}
+
 struct FriendRow: Codable, Identifiable {
     var id: UUID
     var name: String
