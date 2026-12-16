@@ -138,5 +138,25 @@ final class ScreenshotTests: XCTestCase {
                                      personID: person.id, previousVolume: 11_000)
         shoot("Workout complete", SheetHost(content: WorkoutCompleteSheet(summary: summary)), dark: true)
         shoot("Body weight", SheetHost(content: BodyWeightLogSheet(person: person)), dark: true)
+        shoot("Workout, scrolled", Tabs(selected: .workout), dark: true, scroll: 560)
+        shoot("Home, middle", Tabs(selected: .home), dark: true, scroll: 380)
+        shoot("Progress, scrolled", Tabs(selected: .progress), dark: true, scroll: 950)
+
+        // A workout in progress: the live header, one exercise ticked off and two sets of the next one logged.
+        let ctx = container.mainContext
+        let day = Program.days[0]
+        let live = Session(personID: person.id, dayID: day.id, totalCount: day.exercises.count,
+                           startedAt: .now.addingTimeInterval(-24 * 60))
+        live.completedIDs = [day.exercises[0].id]
+        ctx.insert(live)
+        for (i, ex) in day.exercises.prefix(2).enumerated() {
+            for set in 1...(i == 0 ? ex.sets : 2) {
+                ctx.insert(SetEntry(personID: person.id, exerciseID: ex.id, setIndex: set, weight: i == 0 ? 155 : 95,
+                                    reps: 8, date: .now.addingTimeInterval(Double(-20 + set * 2) * 60)))
+            }
+        }
+        try? ctx.save()
+        shoot("Workout live", Tabs(selected: .workout), dark: true)
+        shoot("Workout live, scrolled", Tabs(selected: .workout), dark: true, scroll: 640)
     }
 }

@@ -9,6 +9,7 @@ struct SettingsView: View {
     @Query private var entries: [WeightEntry]
     @AppStorage("activePersonID") private var activePersonID = ""
     @AppStorage("trainingDays") private var trainingDaysRaw = "2,3,4,5,6"
+    @AppStorage(PlanLibrary.currentKey) private var planID = PlanLibrary.split5.id
     @State private var newName = ""
     @State private var todayWeight = ""
     @State private var personToDelete: Person?
@@ -60,7 +61,8 @@ struct SettingsView: View {
                     }
                     NavigationLink { TrainingSettingsView() } label: {
                         ProfileMenuRow(title: "Training", subtitle: "Training days and your program",
-                                       systemImage: "dumbbell.fill", tint: .orange)
+                                       systemImage: "dumbbell.fill", tint: .orange,
+                                       value: PlanLibrary.plan(planID)?.name)
                     }
                     if let p = person {
                         NavigationLink { FriendsPage(person: p) } label: {
@@ -121,6 +123,8 @@ struct ProfileHero: View {
         return s.isEmpty ? "?" : s.uppercased()
     }
 
+    @State private var appeared = false
+
     var body: some View {
         let accent = Theme.named(themeID).accent == .primary ? Color.blue : Theme.named(themeID).accent
         let cal = Calendar.current
@@ -128,33 +132,41 @@ struct ProfileHero: View {
         let week = mine.filter { cal.isDate($0.startedAt, equalTo: .now, toGranularity: .weekOfYear) }.count
         let total = mine.count
         let weight = bodyWeights.last { $0.personID == person.id }?.weight
-        VStack(spacing: 16) {
-            HStack(spacing: 14) {
-                Text(initials)
-                    .font(.system(size: 22, weight: .bold, design: .rounded))
-                    .foregroundStyle(.white)
-                    .frame(width: 58, height: 58)
-                    .background(LinearGradient(colors: [accent, accent.opacity(0.65)], startPoint: .topLeading, endPoint: .bottomTrailing),
-                                in: Circle())
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(person.name.isEmpty ? "You" : person.name).font(.title3.bold()).lineLimit(1)
-                    Text("Logging for this person").font(.caption).foregroundStyle(.secondary)
-                }
-                Spacer()
+        let goal = person.goalWeight.map { " · Goal \(formatWeight($0)) \(Units.unit)" } ?? ""
+        VStack(spacing: 14) {
+            Text(initials)
+                .font(.system(size: 30, weight: .bold, design: .rounded))
+                .foregroundStyle(.white)
+                .frame(width: 78, height: 78)
+                .background(LinearGradient(colors: [accent, accent.opacity(0.65)], startPoint: .topLeading, endPoint: .bottomTrailing),
+                            in: Circle())
+                .overlay(Circle().strokeBorder(.white.opacity(0.22), lineWidth: 2))
+                .shadow(color: accent.opacity(0.4), radius: 12, y: 6)
+                .scaleEffect(appeared ? 1 : 0.7)
+                .opacity(appeared ? 1 : 0)
+            VStack(spacing: 3) {
+                Text(person.name.isEmpty ? "You" : person.name).font(.title2.bold()).lineLimit(1)
+                Text("Logging for this person" + goal).font(.caption).foregroundStyle(.secondary)
             }
             HStack(spacing: 10) {
-                heroStat("\(week)", "This week", "flame.fill", .orange)
-                heroStat("\(total)", "Workouts", "figure.strengthtraining.traditional", .green)
+                heroStat(appeared ? "\(week)" : "0", "This week", "flame.fill", .orange)
+                heroStat(appeared ? "\(total)" : "0", "Workouts", "figure.strengthtraining.traditional", .green)
                 heroStat(weight.map { "\(formatWeight($0))" } ?? "–", Units.unit, "scalemass.fill", .pink)
             }
         }
+        .frame(maxWidth: .infinity)
         .padding(.vertical, 8)
+        .onAppear {
+            guard !appeared else { return }
+            withAnimation(.spring(response: 0.55, dampingFraction: 0.72).delay(0.05)) { appeared = true }
+        }
     }
 
     private func heroStat(_ value: String, _ label: String, _ symbol: String, _ tint: Color) -> some View {
         VStack(spacing: 6) {
             IconBadge(systemName: symbol, tint: tint, size: 28)
             Text(value).font(.headline.monospacedDigit()).lineLimit(1).minimumScaleFactor(0.7)
+                .contentTransition(.numericText())
             Text(label).font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
         }
         .frame(maxWidth: .infinity)

@@ -306,13 +306,20 @@ struct WorkoutView: View {
     /// second row (3 + 3, or 4 + 3 centred), so no day is hidden off the edge.
     private var dayPicker: some View {
         let days = Program.days
+        let done = doneThisWeek
         return DayGridLayout(perRow: DayGridLayout.perRow(days.count)) {
-            ForEach(Array(days.enumerated()), id: \.element.id) { index, d in dayChip(index, d) }
+            ForEach(Array(days.enumerated()), id: \.element.id) { index, d in dayChip(index, d, done: done.contains(d.id)) }
         }
         .sensoryFeedback(.selection, trigger: selectedDayID)
     }
 
-    private func dayChip(_ index: Int, _ d: WorkoutDay) -> some View {
+    /// Days finished this week, for the check on their chips.
+    private var doneThisWeek: Set<String> {
+        guard let p = person, let week = Calendar.current.dateInterval(of: .weekOfYear, for: .now) else { return [] }
+        return Set(sessions.filter { $0.personID == p.id && $0.endedAt != nil && week.contains($0.startedAt) }.map(\.dayID))
+    }
+
+    private func dayChip(_ index: Int, _ d: WorkoutDay, done: Bool = false) -> some View {
         let selected = d.id == day.id
         return Button {
             withAnimation(Design.spring) {
@@ -326,6 +333,18 @@ struct WorkoutView: View {
             }
             .padding(.horizontal, 4)
             .chipStyle(active: selected, tint: d.color)
+            // Done this week: a small green check in the corner.
+            .overlay(alignment: .topTrailing) {
+                if done {
+                    Image(systemName: "checkmark.circle.fill")
+                        .font(.system(size: 16, weight: .bold))
+                        .symbolRenderingMode(.palette)
+                        .foregroundStyle(.white, .green)
+                        .offset(x: 3, y: -3)
+                        .transition(.scale.combined(with: .opacity))
+                        .accessibilityLabel("Done this week")
+                }
+            }
         }
         .buttonStyle(PressableStyle())
         .disabled(activeSession != nil && !selected)

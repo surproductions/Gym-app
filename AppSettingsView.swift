@@ -316,6 +316,8 @@ struct ProfileMenuRow: View {
     let subtitle: String
     let systemImage: String
     let tint: Color
+    /// Shown on the right, like "Push Pull Legs" for the plan you're on.
+    var value: String? = nil
 
     var body: some View {
         HStack(spacing: 12) {
@@ -327,6 +329,10 @@ struct ProfileMenuRow: View {
             VStack(alignment: .leading, spacing: 1) {
                 Text(title).font(.body)
                 Text(subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            }
+            if let value {
+                Spacer(minLength: 8)
+                Text(value).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
             }
         }
         .padding(.vertical, 2)
