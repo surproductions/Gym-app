@@ -130,6 +130,8 @@ struct HomeData {
         let done = sessions.filter(\.isFinished)
         finished = done
         trainedDays = Set(done.map { Calendar.current.startOfDay(for: $0.startedAt) })
+        let cal = Calendar.current
+        todayFoods = foods.filter { cal.isDateInToday($0.date) }
     }
 
     var live: Session? { sessions.first { !$0.isFinished } }
@@ -146,7 +148,8 @@ struct HomeData {
         person.proteinTarget ?? FoodTargets.suggestedProtein(person: person, goal: person.goalWeight, bodyWeight: bodyWeight)
     }
 
-    var todayFoods: [FoodEntry] { foods.filter { cal.isDateInToday($0.date) } }
+    /// Today's meals, picked out once (calories, protein and the goals all add them up).
+    let todayFoods: [FoodEntry]
     var kcalToday: Double { todayFoods.reduce(0) { $0 + $1.calories } }
     var proteinToday: Double { todayFoods.reduce(0) { $0 + $1.protein } }
     var waterToday: Double { Goals.ounces(on: .now, water) }

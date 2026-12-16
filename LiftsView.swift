@@ -24,22 +24,25 @@ struct LiftsView: View {
         people.first { $0.id.uuidString == activePersonID } ?? people.first
     }
 
-    /// One point per day: the weight logged that day.
-    private func points(for ex: Exercise) -> [LiftPoint] {
-        guard let p = person else { return [] }
+    /// Every exercise's chart points, one per day (the weight logged that day), worked out in one pass over the
+    /// weight log. Looked up per exercise it read the whole log again for each of the program's and past
+    /// exercises, over a hundred times per redraw, and the tab redraws as each set is logged.
+    private func pointsByExercise() -> [String: [LiftPoint]] {
+        guard let p = person else { return [:] }
         let cal = Calendar.current
-        var byDay: [Date: Double] = [:]
-        for e in entries where e.personID == p.id && e.exerciseID == ex.id {
-            byDay[cal.startOfDay(for: e.date)] = e.weight   // entries are sorted, so the last of a day wins
+        var byExercise: [String: [Date: Double]] = [:]
+        for e in entries where e.personID == p.id {
+            byExercise[e.exerciseID, default: [:]][cal.startOfDay(for: e.date)] = e.weight   // sorted: the day's last wins
         }
-        return byDay.map { LiftPoint(date: $0.key, weight: $0.value) }.sorted { $0.date < $1.date }
+        return byExercise.mapValues { days in
+            days.map { LiftPoint(date: $0.key, weight: $0.value) }.sorted { $0.date < $1.date }
+        }
     }
 
-    private var programIDs: Set<String> { Set(Program.days.flatMap(\.exercises).map(\.id)) }
-
     /// Swaps and retired exercises that have history.
-    private var otherExercises: [Exercise] {
-        Program.allExercises.filter { !programIDs.contains($0.id) && !points(for: $0).isEmpty }
+    private func otherExercises(_ points: [String: [LiftPoint]]) -> [Exercise] {
+        let programIDs = Set(Program.days.flatMap(\.exercises).map(\.id))
+        return Program.allExercises.filter { !programIDs.contains($0.id) && !(points[$0.id] ?? []).isEmpty }
     }
 
     // This person's data, worked out outside `body` so the compiler can type-check `body` quickly
@@ -63,10 +66,12 @@ struct LiftsView: View {
                 }
                 // Every exercise, by day, with its chart.
                 if on(.progressLifts) {
+                    let points = pointsByExercise()
+                    let others = otherExercises(points)
                     ForEach(Program.days) { day in
                         Section(day.title) {
                             ForEach(day.exercises) { ex in
-                                let pts = points(for: ex)
+                                let pts = points[ex.id] ?? []
                                 NavigationLink {
                                     LiftDetailView(exercise: ex, color: day.color, points: pts)
                                 } label: {
@@ -75,10 +80,10 @@ struct LiftsView: View {
                             }
                         }
                     }
-                    if !otherExercises.isEmpty {
+                    if !others.isEmpty {
                         Section("Swaps & past exercises") {
-                            ForEach(otherExercises) { ex in
-                                let pts = points(for: ex)
+                            ForEach(others) { ex in
+                                let pts = points[ex.id] ?? []
                                 NavigationLink {
                                     LiftDetailView(exercise: ex, color: .gray, points: pts)
                                 } label: {
@@ -290,6 +295,7 @@ struct PRSection: View {
     }
 
     var body: some View {
+        let records = self.records
         if !records.isEmpty {
             Section {
                 ForEach(records.prefix(8)) { r in

@@ -159,6 +159,15 @@ struct TrendsSection: View {
         var id: Date { start }
     }
 
+    /// A logged set as plain values, read from the database once per redraw. Reading the sets again for each
+    /// exercise, period and chart bar was most of the Progress tab's time with months of history.
+    private struct SetRow {
+        let date: Date
+        let exerciseID: String
+        let weight: Double
+        let reps: Int
+    }
+
     private var accent: Color {
         let a = Theme.named(themeID).accent
         return a == .primary ? .blue : a
@@ -172,27 +181,28 @@ struct TrendsSection: View {
         return DateInterval(start: start, end: end)
     }
 
-    private func volume(_ list: [SetEntry], _ catalog: [String: Exercise]) -> Double {
+    private func volume(_ list: [SetRow], _ catalog: [String: Exercise]) -> Double {
         list.reduce(0) { total, e in
             guard let ex = catalog[e.exerciseID], !ex.isTimed, !ex.isAssisted else { return total }
             return total + e.weight * Double(e.reps)
         }
     }
 
-    private func stats(_ p: DateInterval, _ catalog: [String: Exercise]) -> Stats {
+    private func stats(_ p: DateInterval, _ catalog: [String: Exercise], _ rows: [SetRow],
+                       _ byExercise: [String: [SetRow]]) -> Stats {
         var s = Stats()
         let cal = Calendar.current
         let finished = sessions.filter { $0.isFinished && p.contains($0.startedAt) }
         s.workouts = Set(finished.map { cal.startOfDay(for: $0.startedAt) }).count
         let durations = finished.map { min($0.duration, 4 * 3600) }
         s.avgMinutes = durations.isEmpty ? 0 : durations.reduce(0, +) / Double(durations.count) / 60
-        let inPeriod = sets.filter { p.contains($0.date) }
+        let inPeriod = rows.filter { p.contains($0.date) }
         s.sets = inPeriod.count
         s.volume = volume(inPeriod, catalog)
         // PRs: exercises whose best set in the period beats every earlier set.
         for (id, list) in Dictionary(grouping: inPeriod, by: \.exerciseID) {
             guard let ex = catalog[id] else { continue }
-            let before = sets.filter { $0.exerciseID == id && $0.date < p.start }
+            let before = (byExercise[id] ?? []).filter { $0.date < p.start }
                 .map { setScore(weight: $0.weight, reps: $0.reps, exercise: ex) }.max()
             let best = list.map { setScore(weight: $0.weight, reps: $0.reps, exercise: ex) }.max() ?? 0
             if let before, best > before { s.prs += 1 }
@@ -207,19 +217,30 @@ struct TrendsSection: View {
         return s
     }
 
-    private func buckets(_ catalog: [String: Exercise]) -> [Bucket] {
+    /// The chart's bars: each day (or week, for 6 months) of the period with its volume, from one pass over the sets.
+    private func buckets(_ catalog: [String: Exercise], _ rows: [SetRow]) -> [Bucket] {
         let cal = Calendar.current
         let p = period(0)
         let unit: Calendar.Component = range == .half ? .weekOfYear : .day
         var d = range == .half ? (cal.dateInterval(of: .weekOfYear, for: p.start)?.start ?? p.start) : p.start
-        var out: [Bucket] = []
-        while d < p.end && out.count < 40 {
-            let next = cal.date(byAdding: unit, value: 1, to: d) ?? p.end
-            let bucketStart = d
-            out.append(Bucket(start: d, volume: volume(sets.filter { $0.date >= bucketStart && $0.date < next }, catalog)))
-            d = next
+        var starts: [Date] = []
+        while d < p.end && starts.count < 40 {
+            starts.append(d)
+            d = cal.date(byAdding: unit, value: 1, to: d) ?? p.end
         }
-        return out
+        guard let first = starts.first else { return [] }
+        var totals = [Double](repeating: 0, count: starts.count)
+        for r in rows where r.date >= first && r.date < d {
+            guard let ex = catalog[r.exerciseID], !ex.isTimed, !ex.isAssisted else { continue }
+            // The last bar that starts at or before this set.
+            var lo = 0, hi = starts.count - 1
+            while lo < hi {
+                let mid = (lo + hi + 1) / 2
+                if starts[mid] <= r.date { lo = mid } else { hi = mid - 1 }
+            }
+            totals[lo] += r.weight * Double(r.reps)
+        }
+        return zip(starts, totals).map { Bucket(start: $0, volume: $1) }
     }
 
     /// "+1.2 lb", "−0.8 lb" or "–".
@@ -239,8 +260,10 @@ struct TrendsSection: View {
 
     var body: some View {
         let catalog = Dictionary(Program.allExercises.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
-        let cur = stats(period(0), catalog)
-        let prev = stats(period(1), catalog)
+        let rows = sets.map { SetRow(date: $0.date, exerciseID: $0.exerciseID, weight: $0.weight, reps: $0.reps) }
+        let byExercise = Dictionary(grouping: rows, by: \.exerciseID)
+        let cur = stats(period(0), catalog, rows, byExercise)
+        let prev = stats(period(1), catalog, rows, byExercise)
         Section {
             VStack(alignment: .leading, spacing: 14) {
                 SegmentedPills(options: TrendRange.allCases.map { PillOption(value: $0, label: $0.rawValue) },
@@ -286,7 +309,7 @@ struct TrendsSection: View {
                     .staggeredAppear(5)
                 }
 
-                volumeChart(catalog)
+                volumeChart(catalog, rows)
 
                 summaryCard(cur, prev)
             }
@@ -329,8 +352,8 @@ struct TrendsSection: View {
         }
     }
 
-    private func volumeChart(_ catalog: [String: Exercise]) -> some View {
-        let data = buckets(catalog)
+    private func volumeChart(_ catalog: [String: Exercise], _ rows: [SetRow]) -> some View {
+        let data = buckets(catalog, rows)
         let unit: Calendar.Component = range == .half ? .weekOfYear : .day
         return VStack(alignment: .leading, spacing: 8) {
             Text(range == .half ? "Volume per week" : "Volume per day")
