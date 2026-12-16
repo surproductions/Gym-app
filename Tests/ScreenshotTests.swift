@@ -104,6 +104,29 @@ final class ScreenshotTests: XCTestCase {
         XCTAssertGreaterThan(page, 0)
     }
 
+    /// The four Home skies side by side, each with a glass card on it.
+    private struct SkyStrip: View {
+        var body: some View {
+            HStack(spacing: 2) {
+                ForEach(SkyTime.allCases, id: \.self) { t in
+                    ZStack(alignment: .top) {
+                        SkyBackground(height: 620, fixed: t)
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("\(t)".capitalized).font(.title3.bold())
+                            Text("Glass card").font(.headline)
+                            Text("The sky shows through").font(.caption).foregroundStyle(.secondary)
+                        }
+                        .card()
+                        .padding(.horizontal, 6)
+                        .padding(.top, 120)
+                    }
+                }
+            }
+            .environment(\.glassCards, true)
+            .ignoresSafeArea()
+        }
+    }
+
     private struct SheetHost<Content: View>: View {
         let content: Content
         @State private var shown = false
@@ -141,6 +164,8 @@ final class ScreenshotTests: XCTestCase {
         shoot("Workout, scrolled", Tabs(selected: .workout), dark: true, scroll: 560)
         shoot("Home, middle", Tabs(selected: .home), dark: true, scroll: 380)
         shoot("Progress, scrolled", Tabs(selected: .progress), dark: true, scroll: 760)
+        shoot("Home sky at dawn, day, dusk, night", SkyStrip(), dark: true)
+        shoot("Home sky (light)", SkyStrip(), dark: false)
 
         // A workout in progress: the live header, one exercise ticked off and two sets of the next one logged.
         let ctx = container.mainContext

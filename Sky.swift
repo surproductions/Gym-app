@@ -26,8 +26,8 @@ enum SkyTime: CaseIterable {
         case (.day, false): return [Color(hex: 0x62A8F2), Color(hex: 0x9DCDF8), Color(hex: 0xD6ECFC)]
         case (.dusk, true): return [Color(hex: 0x2E1757), Color(hex: 0x6E2B68), Color(hex: 0xB5513F)]
         case (.dusk, false): return [Color(hex: 0x9583D6), Color(hex: 0xE19EBF), Color(hex: 0xF6C39E)]
-        case (.night, true): return [Color(hex: 0x060A1C), Color(hex: 0x131D45), Color(hex: 0x252C66)]
-        case (.night, false): return [Color(hex: 0x5A67A6), Color(hex: 0x8D99CF), Color(hex: 0xC7CFEE)]
+        case (.night, true): return [Color(hex: 0x0A1036), Color(hex: 0x1F2A70), Color(hex: 0x41449E)]
+        case (.night, false): return [Color(hex: 0x5563B0), Color(hex: 0x8C97D6), Color(hex: 0xC8CEF0)]
         }
     }
 
@@ -47,10 +47,12 @@ struct SkyBackground: View {
     @Environment(\.colorScheme) private var scheme
     /// How tall the sky is before it has faded out.
     var height: CGFloat = 560
+    /// Always this sky (for previews and screenshots); nil follows the clock.
+    var fixed: SkyTime? = nil
 
     var body: some View {
         TimelineView(.everyMinute) { tl in
-            let time = SkyTime.at(tl.date)
+            let time = fixed ?? SkyTime.at(tl.date)
             let sky = time.colors(dark: scheme == .dark)
             ZStack(alignment: .top) {
                 Design.canvas
