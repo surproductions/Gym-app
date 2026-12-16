@@ -74,6 +74,74 @@ final class AnimationGalleryTests: XCTestCase {
         }
     }
 
+    private struct AngleSheet: View {
+        /// Label, move, the moment to show, and a camera pitch (nil = the figure's own).
+        let rows: [(String, Move, Double, Double?)]
+        let yaws: [Double]
+
+        var body: some View {
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 4) {
+                    Text("yaw →").font(.system(size: 10, weight: .semibold)).frame(width: 130, alignment: .leading)
+                    ForEach(yaws, id: \.self) { y in
+                        Text("\(Int(y))°").font(.system(size: 10, weight: .semibold)).frame(width: 110)
+                    }
+                }
+                ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
+                    HStack(spacing: 4) {
+                        Text(row.0).font(.system(size: 10, weight: .semibold)).foregroundStyle(.black)
+                            .frame(width: 130, alignment: .leading).lineLimit(3)
+                        ForEach(yaws, id: \.self) { y in
+                            Canvas { ctx, size in
+                                Figure3D.draw(row.1, time: row.2, yaw: y, ctx: ctx, size: size, accent: .blue,
+                                              muscles: MuscleHighlight([.chest, .triceps]), pitch: row.3)
+                            }
+                            .frame(width: 110, height: 104)
+                            .background(Color(white: 0.97))
+                        }
+                    }
+                }
+            }
+            .padding(8)
+            .background(Color.white)
+            .environment(\.colorScheme, .light)
+        }
+    }
+
+    /// The figures the slow turn shows, all the way round: each move with its own camera, and the bench press with
+    /// the old low camera for comparison. Pages 90+.
+    func testRenderAngles() throws {
+        let picks: [(String, String)] = [("Bench press", "bench"), ("Squat", "squat"), ("Plank", "plank"),
+                                         ("Side plank", "sideplank"), ("Lateral raise", "lateral"), ("Bent-over row", "row"),
+                                         ("Dips", "dips"), ("Romanian deadlift", "rdl")]
+        var rows: [(String, Move, Double, Double?)] = []
+        for (label, id) in picks {
+            guard let m = ExerciseMoves.byID(id) else { continue }
+            let n = m.front.isEmpty ? m.frames.count : m.front.count
+            let mid = time(m, pose: min(n - 1, n / 2), of: n)
+            rows.append(("\(label) · pitch \(Int(Figure3D.viewPitch(m)))° · best \(Int(Figure3D.bestYaw(m)))°", m, mid, nil))
+            if id == "bench" { rows.append(("Bench press · old 13°", m, mid, 13)) }
+        }
+        let yaws: [Double] = stride(from: 0, to: 360, by: 30).map(Double.init)
+        let renderer = ImageRenderer(content: AngleSheet(rows: rows, yaws: yaws))
+        renderer.scale = 1.4
+        guard let image = renderer.uiImage, let data = image.jpegData(compressionQuality: 0.72) else {
+            return XCTFail("Couldn't render the angles page")
+        }
+        let b64 = data.base64EncodedString()
+        print("GALLERY p90 BEGIN \(data.count)")
+        for _ in 0..<2 {
+            var i = b64.startIndex, n = 0
+            while i < b64.endIndex {
+                let j = b64.index(i, offsetBy: 3000, limitedBy: b64.endIndex) ?? b64.endIndex
+                print("GALLERY p90 c\(n) \(b64[i..<j])")
+                i = j
+                n += 1
+            }
+        }
+        print("GALLERY p90 END")
+    }
+
     func testRenderGallery() throws {
         let all = entries
         print("GALLERY count \(all.count) moves for \(allNames.count) names")

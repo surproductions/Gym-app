@@ -68,10 +68,26 @@ enum Figure3D {
 
     // MARK: Drawing
 
+    /// The angle a move reads best from: the side for moves posed in profile, the front for the ones posed facing
+    /// you (lateral raises, side planks). The slow turn swings around it.
+    static func bestYaw(_ m: Move) -> Double {
+        (m.frontal || !m.front.isEmpty) ? 0 : 90
+    }
+
+    /// How far the camera looks down. A body lying on a bench or the floor is seen from higher up, so its chest and
+    /// head show instead of a thin sliver hidden behind the knees; standing moves keep the low, eye-level view.
+    static func viewPitch(_ m: Move) -> Double {
+        guard m.front.isEmpty, !m.frames.isEmpty else { return 13 }
+        // How horizontal the torso is over the move: 0 standing, 1 lying flat.
+        let flat = m.frames.map { pow(sin($0.lean * .pi / 180), 2) }.reduce(0, +) / Double(m.frames.count)
+        return 13 + 15 * flat
+    }
+
     static func draw(_ m: Move, time: Double, yaw: Double, ctx: GraphicsContext, size: CGSize, accent: Color,
-                     muscles hl: MuscleHighlight? = nil) {
+                     muscles hl: MuscleHighlight? = nil, pitch: Double? = nil) {
         let s = min(size.width / 120, size.height / 114)
-        let cam = Camera3D(yaw: yaw, center: CGPoint(x: size.width / 2, y: size.height * 0.53), scale: s)
+        let cam = Camera3D(yaw: yaw, pitch: pitch ?? viewPitch(m),
+                           center: CGPoint(x: size.width / 2, y: size.height * 0.53), scale: s)
         var items: [Item] = []
         if !m.front.isEmpty {
             let (i, j, t) = FigureRenderer.progress(count: m.front.count, move: m, time: time)

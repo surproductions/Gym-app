@@ -1537,7 +1537,8 @@ struct MuscleChips: View {
 
 struct ExerciseFigure: View {
     let move: Move
-    var fps: Double = 30
+    /// Frames a second while it plays. 60 keeps the slow turn smooth; small thumbnails that hold still use less.
+    var fps: Double = 60
     /// Muscles to light up on the figure, main one first.
     var muscles: [Muscle] = []
     /// Turn slowly around the figure so every angle shows. Off for small thumbnails, which hold a three-quarter view.
@@ -1549,28 +1550,38 @@ struct ExerciseFigure: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage(ThemeSettings.key) private var themeID = Theme.classic.id
 
-    /// Degrees per second of the slow turn: one full turn in about 16 seconds.
-    static let spinRate: Double = 22
+    /// The slow turn swings to and fro this many degrees either side of the move's best view, one swing there and
+    /// back every `swingPeriod` seconds. A swing rather than a full turn: seen end-on, a body on a bench or the floor
+    /// folds into a jumble of legs and plates.
+    static let swing: Double = 55
+    static let swingPeriod: Double = 12
     @State private var baseYaw: Double?
     @State private var resumeAt: Date = .distantPast
     @State private var dragFrom: Double?
     @State private var dragYaw: Double?
+    /// When this figure appeared, so it always starts from its starting angle.
+    @State private var startedAt = Date()
 
     private func currentYaw(_ now: Date) -> Double {
         if let dragYaw { return dragYaw }
-        let start = baseYaw ?? yaw
-        guard spin, !reduceMotion else { return start }
-        let since = now.timeIntervalSince(max(resumeAt, Self.epoch))
-        return start + Self.spinRate * max(0, since)
+        guard spin, !reduceMotion else { return baseYaw ?? yaw }
+        let since = max(0, now.timeIntervalSince(max(resumeAt, startedAt)))
+        let w = 2 * Double.pi / Self.swingPeriod
+        if let baseYaw {
+            // After a drag: a smaller swing around the angle the finger left it at, easing in so it doesn't jump.
+            let k = min(1, since / 2)
+            return baseYaw + Self.swing * 0.5 * sin(w * since) * (k * k * (3 - 2 * k))
+        }
+        let center = Figure3D.bestYaw(move)
+        let start = asin(max(-1, min(1, (yaw - center) / Self.swing)))
+        return center + Self.swing * sin(w * since + start)
     }
-    /// Figures that start spinning at the same time stay in step.
-    private static let epoch = Date()
 
     var body: some View {
         let accent = Theme.named(themeID).accent == .primary ? Color.blue : Theme.named(themeID).accent
         let highlight: MuscleHighlight? = muscles.isEmpty ? nil : MuscleHighlight(muscles)
         // While a finger is turning the figure it follows at up to 120 frames a second (ProMotion); otherwise it
-        // plays at `fps` to save battery.
+        // plays at `fps` (60 for the big figures, so the slow swing is smooth, not steppy).
         TimelineView(.animation(minimumInterval: 1 / (dragYaw != nil ? 120 : fps), paused: reduceMotion && dragYaw == nil)) { tl in
             Canvas { ctx, size in
                 let t = reduceMotion ? move.seconds * 0.25 : tl.date.timeIntervalSinceReferenceDate
