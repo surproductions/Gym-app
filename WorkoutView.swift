@@ -351,7 +351,8 @@ struct WorkoutView: View {
                         .frame(minWidth: 4, maxWidth: .infinity)
                         .padding(.top, 18.5)
                 }
-                railNode(index, d, done: done.contains(d.id), isNext: d.id == next)
+                railNode(index, d, done: done.contains(d.id), isNext: d.id == next,
+                         width: days.count >= 7 ? 44 : 50)
             }
         }
         .padding(.horizontal, 2)
@@ -359,7 +360,8 @@ struct WorkoutView: View {
         .animation(Design.spring, value: selectedDayID)
     }
 
-    private func railNode(_ index: Int, _ d: WorkoutDay, done: Bool, isNext: Bool) -> some View {
+    /// `width` is narrower for a 7-day plan, so all seven fit across the narrowest iPhone.
+    private func railNode(_ index: Int, _ d: WorkoutDay, done: Bool, isNext: Bool, width: CGFloat = 50) -> some View {
         let selected = d.id == day.id
         return Button {
             pickDay(d)
@@ -394,7 +396,7 @@ struct WorkoutView: View {
                     .lineLimit(1)
                     .minimumScaleFactor(0.7)
             }
-            .frame(width: 50)
+            .frame(width: width)
             .contentShape(Rectangle())
         }
         .buttonStyle(PressableStyle())
