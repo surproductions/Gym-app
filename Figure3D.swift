@@ -48,6 +48,11 @@ enum Figure3D {
     // Body proportions (the same lengths as the side-view rig).
     static let shoulderHalf: CGFloat = 6.6
     static let hipHalf: CGFloat = 4.4
+    /// The head: a little smaller than it was, and a little further from the shoulders on a short neck, so an arm
+    /// rising from the shoulder (a press on a bench, an overhead press) passes beside the head instead of through
+    /// it. It was wider than the gap between shoulder and head.
+    static let headRadius: CGFloat = 6.6
+    static let headLift: CGFloat = 11.8
 
     private enum Prim {
         case taper([P3], [CGFloat])                  // a limb: points and widths
@@ -367,9 +372,13 @@ enum Figure3D {
         let chestF = place(FigureRenderer.add(hip, up2, FigureRenderer.torso * 0.72), sh - 0.4) + forward * 0.8
         items.append(Item(shape: .slab([shN, shF, chestF, hpF, hpN, chestN], 9.4), color: torsoC))
         let neckBase = place(FigureRenderer.add(shoulder, up2, 1.5), 0)
-        let headC = place(FigureRenderer.add(shoulder, up2, 11), 0) + forward * 0.6
-        items.append(Item(shape: .taper([neckBase, place(FigureRenderer.add(shoulder, up2, 6), 0)], [5.6, 5.6]), color: torsoC))
-        items.append(Item(shape: .ball(headC, 7.6), color: body, kind: .head))
+        // Lying face up (a bench, the floor): the head rests on what the back rests on. The torso's back is 4.7 below
+        // its middle line, so a head level with that line sank its bottom into the bench (or the floor).
+        let rest = P3(x: 0, y: max(0, forward.y) * max(0, headRadius - 4.0 - 0.6), z: 0)
+        let headC = place(FigureRenderer.add(shoulder, up2, headLift), 0) + forward * 0.6 + rest
+        let neckTop = place(FigureRenderer.add(shoulder, up2, headLift - headRadius + 1.6), 0) + rest
+        items.append(Item(shape: .taper([neckBase, neckTop], [5.6, 5.6]), color: torsoC))
+        items.append(Item(shape: .ball(headC, headRadius), color: body, kind: .head))
 
         if let hl {
             muscles(hl, shoulders: (shN, shF), elbows: (neP, feP), hands: (nhP, fhP), hips: (hpN, hpF), knees: (nkP, fkP),
@@ -464,8 +473,8 @@ enum Figure3D {
         // Torso, neck, head
         let lc = top - sideV * 6.4 - up * 7, rc = top + sideV * 6.4 - up * 7
         items.append(Item(shape: .slab([top - sideV * 5.6, top + sideV * 5.6, rc, rh, lh, lc], 9.4), color: torsoC))
-        items.append(Item(shape: .taper([top + up * 1.5, top + up * 6], [5.6, 5.6]), color: torsoC))
-        items.append(Item(shape: .ball(top + up * 11 + forward * 0.6, 7.6), color: body, kind: .head))
+        items.append(Item(shape: .taper([top + up * 1.5, top + up * (headLift - headRadius + 1.6)], [5.6, 5.6]), color: torsoC))
+        items.append(Item(shape: .ball(top + up * headLift + forward * 0.6, headRadius), color: body, kind: .head))
 
         // Arms (pointing toward the viewer as much as `forward` says)
         func arm(_ root: P3, _ sign: CGFloat, moving: Bool) -> (P3, P3) {

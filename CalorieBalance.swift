@@ -168,13 +168,7 @@ struct CalorieBalanceCard: View {
                         .background(tint.opacity(0.15), in: Capsule())
                         .foregroundStyle(tint)
                 }
-                HStack(spacing: 10) {
-                    stat("Eaten", p.eaten, "fork.knife", .orange)
-                    stat("Burned", p.burned, "flame.fill", .pink)
-                    if range != .today {
-                        stat("Per day", p.perDay, "calendar", .blue, signed: true)
-                    }
-                }
+                BalanceStatRow(eaten: p.eaten, burned: p.burned, perDay: range == .today ? nil : p.perDay)
                 if range == .week {
                     WeekBalanceBars(days: balance.daily(days: 7))
                 }
@@ -185,17 +179,6 @@ struct CalorieBalanceCard: View {
             }
         }
         .animation(Design.spring, value: range)
-    }
-
-    private func stat(_ title: String, _ value: Double, _ icon: String, _ color: Color, signed: Bool = false) -> some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Label(title, systemImage: icon)
-                .font(.caption2.weight(.semibold))
-                .foregroundStyle(color)
-            Text(signed ? Self.signed(value) : Int(value.rounded()).formatted())
-                .font(.subheadline.weight(.bold).monospacedDigit())
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
     private func caption(_ p: CalorieBalance.Period) -> String {
@@ -211,6 +194,47 @@ struct CalorieBalanceCard: View {
             let direction = p.balance > 0 ? "gained" : "lost"
             return "Over \(days) with meals logged, about \(amount) \(direction) from food vs. burn. Plus means you ate more than you burned; minus means you burned more than you ate."
         }
+    }
+}
+
+/// Eaten, burned and (for a week or more) per day, each as a small tile with its icon, number and name on one
+/// center line, so a number of any length (0 or 401,234) sits centered under its icon.
+struct BalanceStatRow: View {
+    let eaten: Double
+    let burned: Double
+    var perDay: Double? = nil
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 8) {
+            tile("Eaten", Int(eaten.rounded()).formatted(), "fork.knife", .orange)
+            tile("Burned", Int(burned.rounded()).formatted(), "flame.fill", .pink)
+            if let perDay {
+                tile("Per day", CalorieBalanceCard.signed(perDay), "calendar", .blue)
+            }
+        }
+    }
+
+    private func tile(_ title: String, _ value: String, _ icon: String, _ color: Color) -> some View {
+        VStack(spacing: 4) {
+            Image(systemName: icon)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(color)
+                .frame(height: 20)
+            Text(value)
+                .font(.headline.monospacedDigit())
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+                .contentTransition(.numericText())
+            Text(title)
+                .font(.caption2.weight(.semibold))
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 10)
+        .padding(.horizontal, 4)
+        .background(Design.tileFill, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+        .accessibilityElement(children: .combine)
     }
 }
 

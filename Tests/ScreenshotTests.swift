@@ -104,6 +104,33 @@ final class ScreenshotTests: XCTestCase {
         XCTAssertGreaterThan(page, 0)
     }
 
+    /// The calorie balance tiles with numbers from one digit to six, to check each stays centered under its icon.
+    private struct BalanceSamples: View {
+        let samples: [(String, Double, Double, Double?)] = [
+            ("Today, nothing eaten yet", 0, 681, nil),
+            ("Today, a big day", 3_450, 12, nil),
+            ("This week", 14_210, 16_890, -383),
+            ("6 months", 401_234, 389_120, 1_234),
+            ("Single digits", 7, 9, -1),
+        ]
+
+        var body: some View {
+            VStack(alignment: .leading, spacing: 14) {
+                ForEach(Array(samples.enumerated()), id: \.offset) { _, s in
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(s.0).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                        BalanceStatRow(eaten: s.1, burned: s.2, perDay: s.3)
+                    }
+                    .card()
+                }
+                Spacer(minLength: 0)
+            }
+            .padding(.horizontal)
+            .padding(.top, 60)
+            .background(Design.canvas.ignoresSafeArea())
+        }
+    }
+
     /// The four Home skies side by side, each with a glass card on it.
     private struct SkyStrip: View {
         var body: some View {
@@ -164,6 +191,8 @@ final class ScreenshotTests: XCTestCase {
         shoot("Workout, scrolled", Tabs(selected: .workout), dark: true, scroll: 560)
         shoot("Home, middle", Tabs(selected: .home), dark: true, scroll: 380)
         shoot("Progress, scrolled", Tabs(selected: .progress), dark: true, scroll: 760)
+        shoot("Calorie balance numbers, short to long", BalanceSamples(), dark: true)
+        shoot("Calorie balance numbers (light)", BalanceSamples(), dark: false)
         shoot("Home sky at dawn, day, dusk, night", SkyStrip(), dark: true)
         shoot("Home sky (light)", SkyStrip(), dark: false)
 
