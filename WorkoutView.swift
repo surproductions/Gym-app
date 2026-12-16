@@ -455,7 +455,7 @@ struct WorkoutView: View {
             if !muscles.isEmpty {
                 Text(muscles).font(.subheadline.weight(.medium)).opacity(0.92).padding(.top, 2)
             }
-            Text((["\(list.count) exercises", "\(totalSets) sets"] + [lastDoneText(day.id)].compactMap { $0 })
+            Text(([plural(list.count, "exercise"), plural(totalSets, "set")] + [lastDoneText(day.id)].compactMap { $0 })
                 .joined(separator: " · "))
                 .font(.footnote)
                 .opacity(0.82)
@@ -1945,7 +1945,7 @@ struct ExerciseRow: View {
         if isDone, let top = todaySets.max(by: { setScore(weight: $0.weight, reps: $0.reps, exercise: exercise)
                                                   < setScore(weight: $1.weight, reps: $1.reps, exercise: exercise) }) {
             let best = exercise.isTimed ? "\(top.reps) s" : top.weight > 0 ? "\(formatWeight(top.weight)) × \(top.reps)" : "\(top.reps) reps"
-            return "\(logged) sets · best \(best)"
+            return "\(plural(logged, "set")) · best \(best)"
         }
         return "\(logged) of \(planned) sets"
     }

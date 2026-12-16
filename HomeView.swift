@@ -421,7 +421,7 @@ private struct NextWorkoutCard: View {
         let progress = live.map { Double($0.completedIDs.count) / Double(max(1, $0.totalCount)) } ?? 0
         let muscleText = muscles(day)
         let detail = live.map { "\($0.completedIDs.count) of \($0.totalCount) exercises done" }
-            ?? ([ "\(day.exercises.count) exercises" ] + [lastDone(day)].compactMap { $0 }).joined(separator: " · ")
+            ?? ([plural(day.exercises.count, "exercise")] + [lastDone(day)].compactMap { $0 }).joined(separator: " · ")
         // A workout left open from an earlier day: not "in progress" for a day and a half; finish or resume it.
         let stale = live?.isStale ?? false
 

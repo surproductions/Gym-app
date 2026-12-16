@@ -952,3 +952,6 @@ struct SelectNumbersOnFocus: ViewModifier {
         }
     }
 }
+
+/// "1 set", "3 sets": a count with its word, singular for one.
+func plural(_ n: Int, _ word: String) -> String { "\(n) \(word)\(n == 1 ? "" : "s")" }
