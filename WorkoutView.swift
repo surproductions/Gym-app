@@ -793,13 +793,17 @@ struct WorkoutView: View {
 
     /// After a set: rest before another set of the same exercise or, once that exercise is finished, before
     /// the next one, so the timer and its "Rest's up" alert name what actually comes next.
-    private func rest(after slot: Exercise, session: Session?, finished: Bool, manual: Bool) {
+    private func rest(after slot: Exercise, session: Session?, finished: Bool, manual: Bool, justLogged: SetEntry? = nil) {
         let ex = effective(slot)
         let complete = finished || (session?.completedIDs.contains(slot.id) ?? false)
         guard complete else {
-            let next = todaySets(for: ex).count + 1
-            let reps = todaySets(for: ex).last?.reps ?? ex.repTop
-            let w = autoTarget(for: ex)?.weight ?? latestEntry(for: ex)?.weight
+            // The set just logged isn't in the query yet (it catches up after this runs), so count it in here, or
+            // the rest would announce the set you just did.
+            let done = todaySets(for: ex)
+            let pending = justLogged.map { j in !done.contains { $0 === j } } ?? false
+            let next = done.count + (pending ? 1 : 0) + 1
+            let reps = justLogged?.reps ?? done.last?.reps ?? ex.repTop
+            let w = justLogged.map(\.weight) ?? autoTarget(for: ex)?.weight ?? latestEntry(for: ex)?.weight
             var detail = "Set \(next)"
             if let w, w > 0 { detail += " · \(formatWeight(w)) \(Units.unit)" + (reps.map { " × \($0)\(ex.isTimed ? " s" : "")" } ?? "") }
             else if let reps { detail += " · \(reps)\(ex.isTimed ? " s" : " reps")" }
@@ -1071,7 +1075,7 @@ struct WorkoutView: View {
             UIImpactFeedbackGenerator(style: .medium).impactOccurred()
         }
         if autoRest {
-            rest(after: slot, session: s, finished: finished, manual: false)
+            rest(after: slot, session: s, finished: finished, manual: false, justLogged: entry)
             // The full-screen exercise mode shows its own rest, so the rest sheet only opens from the list.
             if restFullScreen && focus == nil && restEnd > Date.now.timeIntervalSince1970 { showRestSheet = true }
         }
