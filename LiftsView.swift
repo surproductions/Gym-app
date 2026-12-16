@@ -506,11 +506,18 @@ struct StrengthSection: View {
                 VStack(alignment: .leading, spacing: 12) {
                     // The range stays here even when a range has no sets, so you can always switch back.
                     HStack {
-                        Picker("Lift", selection: Binding(get: { ex.id }, set: { pickedID = $0 })) {
-                            ForEach(all, id: \.id) { Text($0.name).tag($0.id) }
+                        // The lift's name on one line with a chevron; tapping lists your top lifts.
+                        Menu {
+                            Picker("Lift", selection: Binding(get: { ex.id }, set: { pickedID = $0 })) {
+                                ForEach(all, id: \.id) { Text($0.name).tag($0.id) }
+                            }
+                        } label: {
+                            HStack(spacing: 5) {
+                                Text(ex.name).font(.headline).lineLimit(1).minimumScaleFactor(0.75)
+                                Image(systemName: "chevron.up.chevron.down").font(.caption.weight(.bold))
+                            }
                         }
-                        .pickerStyle(.menu)
-                        .padding(.leading, -10)
+                        .accessibilityLabel("Lift: \(ex.name)")
                         Spacer(minLength: 8)
                         Picker("Range", selection: $months) {
                             Text("1M").tag(1); Text("3M").tag(3); Text("1Y").tag(12)
@@ -546,6 +553,13 @@ struct StrengthSection: View {
                             }
                         }
                         .chartYScale(domain: yDomain(pts))
+                        // Labels kept inside the chart, so the last date isn't cut to one letter.
+                        .chartXAxis {
+                            AxisMarks(preset: .aligned, values: .automatic(desiredCount: 4)) { _ in
+                                AxisGridLine()
+                                AxisValueLabel(format: .dateTime.month(.abbreviated).day())
+                            }
+                        }
                         .frame(height: 160)
                         .animation(Design.spring, value: months)
                         .animation(Design.spring, value: ex.id)
