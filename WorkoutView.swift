@@ -1257,11 +1257,7 @@ struct WorkoutView: View {
 
     /// Ends a workout left open on an earlier day at its last logged set (or an hour after it started).
     private func finishStale(_ s: Session) {
-        let cal = Calendar.current
-        let last = allSets
-            .filter { $0.personID == s.personID && $0.date >= s.startedAt && cal.isDate($0.date, inSameDayAs: s.startedAt) }
-            .map(\.date).max()
-        let end = last.map { $0.addingTimeInterval(120) } ?? s.startedAt.addingTimeInterval(60 * 60)
+        let end = s.staleEnd(sets: allSets)
         withAnimation(Design.spring) { s.endedAt = end }
         stopRest()
         LiveWorkout.end()

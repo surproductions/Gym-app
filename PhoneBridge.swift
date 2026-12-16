@@ -44,8 +44,11 @@ final class PhoneBridge: NSObject, WCSessionDelegate {
         guard let person = activePerson(context) else { return nil }
         let cal = Calendar.current
         let sessions = ((try? context.fetch(FetchDescriptor<Session>())) ?? []).filter { $0.personID == person.id }
-        let live = sessions.first { !$0.isFinished }
-        let day = Program.day(live?.dayID ?? UserDefaults.standard.string(forKey: "selectedDayID") ?? "d1")
+        // A workout left open from an earlier day isn't in progress (the iPhone shows it as unfinished): the Watch
+        // shows the workout it would start, and logging from the Watch saves the old one first.
+        let open = sessions.first { !$0.isFinished }
+        let live = open?.isStale == true ? nil : open
+        let day = live.map { Program.day($0.dayID) } ?? dayForNewWorkout(sessions, person: person, closing: open)
         let sets = ((try? context.fetch(FetchDescriptor<SetEntry>())) ?? []).filter { $0.personID == person.id }
         let weights = ((try? context.fetch(FetchDescriptor<WeightEntry>(sortBy: [SortDescriptor(\.date)]))) ?? [])
             .filter { $0.personID == person.id }
@@ -127,15 +130,36 @@ final class PhoneBridge: NSObject, WCSessionDelegate {
         pushContext()
     }
 
-    /// The workout in progress, or a new one for the selected day.
+    /// The workout in progress, or a new one. A workout left open from an earlier day is saved as it was first,
+    /// like Finish & save on the iPhone, so today's sets don't land in it.
     @MainActor
     private func session(_ context: ModelContext, person: Person) -> Session {
         let sessions = ((try? context.fetch(FetchDescriptor<Session>())) ?? []).filter { $0.personID == person.id }
-        if let live = sessions.first(where: { !$0.isFinished }) { return live }
-        let day = Program.day(UserDefaults.standard.string(forKey: "selectedDayID") ?? "d1")
+        let open = sessions.first(where: { !$0.isFinished })
+        if let open, !open.isStale { return open }
+        let day = dayForNewWorkout(sessions, person: person, closing: open)
+        if let stale = open {
+            let sets = (try? context.fetch(FetchDescriptor<SetEntry>())) ?? []
+            let end = stale.staleEnd(sets: sets)
+            stale.endedAt = end
+            let bw = ((try? context.fetch(FetchDescriptor<BodyWeight>(sortBy: [SortDescriptor(\.date)]))) ?? [])
+                .last { $0.personID == person.id }?.weight
+            let start = stale.startedAt
+            Task { await HealthStore.shared.saveGymWorkout(start: start, end: end, bodyWeightLb: bw) }
+        }
         let s = Session(personID: person.id, dayID: day.id, totalCount: day.exercises.count)
         context.insert(s)
         return s
+    }
+
+    /// The day a new workout from the Watch is for: the one picked on the iPhone, or, when a workout from an earlier
+    /// day is still open (and gets saved first), the one after it in the rotation.
+    @MainActor
+    private func dayForNewWorkout(_ sessions: [Session], person: Person, closing open: Session?) -> WorkoutDay {
+        guard let stale = open, stale.isStale else {
+            return Program.day(UserDefaults.standard.string(forKey: "selectedDayID") ?? "d1")
+        }
+        return Planner.nextDay(finished: Planner.finishedSorted(sessions, personID: person.id) + [stale])
     }
 
     @MainActor

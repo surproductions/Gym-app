@@ -457,7 +457,9 @@ struct DayDetailSheet: View {
     @Environment(\.modelContext) private var context
     @Environment(\.dismiss) private var dismiss
     @Query(sort: \Session.startedAt) private var sessions: [Session]
-    @State private var dayID = "d1"
+    /// Starts on a day of the current program ("d1" only exists in the original one, so with another plan the
+    /// picker showed nothing), then on the workout that was due that day (see `pickDueDay`).
+    @State private var dayID = Program.days.first?.id ?? "d1"
     @State private var didAll = true
     @State private var doneCount = 3
     @State private var minutes = 45
@@ -536,6 +538,19 @@ struct DayDetailSheet: View {
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) { Button("Close") { dismiss() } }
             }
+            .onAppear(perform: pickDueDay)
+        }
+    }
+
+    /// The workout that was due on this day: the day's own one when training goes by weekday, otherwise the one
+    /// after the last workout before it.
+    private func pickDueDay() {
+        if TrainingSettings.splitMode == .weekdays {
+            dayID = MissedDays.weekdayDay(for: date, trainingDays: Goals.trainingDays).id
+        } else {
+            let start = Calendar.current.startOfDay(for: date)
+            let before = Planner.finishedSorted(sessions.filter { $0.startedAt < start }, personID: person.id)
+            dayID = Planner.nextDay(finished: before).id
         }
     }
 

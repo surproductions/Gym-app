@@ -61,6 +61,15 @@ final class Session {
     var isStale: Bool {
         !isFinished && !Calendar.current.isDateInToday(startedAt) && Date.now.timeIntervalSince(startedAt) > 3 * 3600
     }
+
+    /// When a workout left open from an earlier day ended, for saving it as it was: two minutes after its last set
+    /// that day, or an hour after it started.
+    func staleEnd(sets: [SetEntry]) -> Date {
+        let cal = Calendar.current
+        let last = sets.filter { $0.personID == personID && $0.date >= startedAt && cal.isDate($0.date, inSameDayAs: startedAt) }
+            .map(\.date).max()
+        return last.map { $0.addingTimeInterval(120) } ?? startedAt.addingTimeInterval(60 * 60)
+    }
 }
 
 /// The weight someone used on an exercise on a given day (one per day per exercise).

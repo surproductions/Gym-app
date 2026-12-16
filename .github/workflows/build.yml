@@ -232,6 +232,11 @@ jobs:
         run: |
           echo "---- sampler"; cat sampler.log 2>/dev/null || true
           echo "---- memory"; cat memory.log 2>/dev/null || true
+          # SwiftUI's own warnings while the tests ran the app (a picker whose selection matches none of its tags,
+          # state changed while a view was being drawn, …): each is a bug worth fixing.
+          echo "---- SwiftUI warnings"
+          grep -aoE "\[SwiftUI\] .*|Publishing changes from within view updates.*|Modifying state during view update.*|does not have an associated tag.*|AttributeGraph: cycle detected.*|tried to update multiple times per frame.*" test.log \
+            | sed -E 's/0x[0-9a-f]+/0x…/g' | sort | uniq -c | sort -rn | head -40 || true
           grep -E "ANATOMY|^(Back|Bench|Pull|Push|Squat|.*: (near|far|hand|foot|body) )" test.log | head -120 || true
           grep -A60 "Unnatural movement" test.log | head -80 || true
           # A test that crashes never prints "passed" or "failed"; show why.
