@@ -164,7 +164,9 @@ struct ContentView: View {
             .onChange(of: calendarLength) { _, _ in sync() }
             .onChange(of: calendarNonce) { _, _ in sync() }
             .onChange(of: splitMode) { _, _ in sync() }
-            .onChange(of: waterSignature) { _, _ in syncWater() }
+            .onChange(of: waterSignature) { _, _ in syncWater(); PhoneBridge.shared.pushContext() }
+            // The Watch shows weights in the same unit.
+            .onChange(of: useKg) { _, _ in PhoneBridge.shared.pushContext() }
         watched
             .onChange(of: scenePhase) { _, phase in
                 if phase == .active {
