@@ -1550,10 +1550,9 @@ struct ExerciseFigure: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @AppStorage(ThemeSettings.key) private var themeID = Theme.classic.id
 
-    /// The slow turn swings to and fro this many degrees either side of the move's best view, one swing there and
-    /// back every `swingPeriod` seconds. A swing rather than a full turn: seen end-on, a body on a bench or the floor
-    /// folds into a jumble of legs and plates.
-    static let swing: Double = 55
+    /// The slow turn swings to and fro across the move's best angles (Figure3D.swingRange), one swing there and
+    /// back every `swingPeriod` seconds. A swing rather than a full turn: seen end-on, a body on a bench or the
+    /// floor folds into a jumble of legs and plates.
     static let swingPeriod: Double = 12
     @State private var baseYaw: Double?
     @State private var resumeAt: Date = .distantPast
@@ -1567,14 +1566,14 @@ struct ExerciseFigure: View {
         guard spin, !reduceMotion else { return baseYaw ?? yaw }
         let since = max(0, now.timeIntervalSince(max(resumeAt, startedAt)))
         let w = 2 * Double.pi / Self.swingPeriod
+        let range = Figure3D.swingRange(move)
         if let baseYaw {
             // After a drag: a smaller swing around the angle the finger left it at, easing in so it doesn't jump.
             let k = min(1, since / 2)
-            return baseYaw + Self.swing * 0.5 * sin(w * since) * (k * k * (3 - 2 * k))
+            return baseYaw + range.amplitude * 0.5 * sin(w * since) * (k * k * (3 - 2 * k))
         }
-        let center = Figure3D.bestYaw(move)
-        let start = asin(max(-1, min(1, (yaw - center) / Self.swing)))
-        return center + Self.swing * sin(w * since + start)
+        let start = asin(max(-1, min(1, (yaw - range.center) / range.amplitude)))
+        return range.center + range.amplitude * sin(w * since + start)
     }
 
     var body: some View {

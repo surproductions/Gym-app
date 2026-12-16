@@ -68,10 +68,12 @@ enum Figure3D {
 
     // MARK: Drawing
 
-    /// The angle a move reads best from: the side for moves posed in profile, the front for the ones posed facing
-    /// you (lateral raises, side planks). The slow turn swings around it.
-    static func bestYaw(_ m: Move) -> Double {
-        (m.frontal || !m.front.isEmpty) ? 0 : 90
+    /// Where the slow turn swings: the middle angle and how far either side. Moves posed in profile read well from
+    /// a three-quarter front view round to just past the side (30°–120°); further round, a body on a bench ends
+    /// up with the plates over its head. Moves posed facing you (lateral raises, side planks) swing around the
+    /// front instead. Checked against renders of every 30° (AnimationGalleryTests.testRenderAngles).
+    static func swingRange(_ m: Move) -> (center: Double, amplitude: Double) {
+        (m.frontal || !m.front.isEmpty) ? (0, 40) : (75, 45)
     }
 
     /// How far the camera looks down. A body lying on a bench or the floor is seen from higher up, so its chest and

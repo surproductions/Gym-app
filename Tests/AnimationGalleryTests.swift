@@ -119,7 +119,9 @@ final class AnimationGalleryTests: XCTestCase {
             guard let m = ExerciseMoves.byID(id) else { continue }
             let n = m.front.isEmpty ? m.frames.count : m.front.count
             let mid = time(m, pose: min(n - 1, n / 2), of: n)
-            rows.append(("\(label) · pitch \(Int(Figure3D.viewPitch(m)))° · best \(Int(Figure3D.bestYaw(m)))°", m, mid, nil))
+            let r = Figure3D.swingRange(m)
+            rows.append(("\(label) · pitch \(Int(Figure3D.viewPitch(m)))° · swings \(Int(r.center - r.amplitude))°–\(Int(r.center + r.amplitude))°",
+                         m, mid, nil))
             if id == "bench" { rows.append(("Bench press · old 13°", m, mid, 13)) }
         }
         let yaws: [Double] = stride(from: 0, to: 360, by: 30).map(Double.init)
