@@ -35,7 +35,8 @@ struct HomeView: View {
                 }
             }
             // Design B's sky behind Home (unless the theme has its own background), with glass cards on it.
-            .modifier(HomeSky(themeHasBackground: Theme.named(themeID).background != nil))
+            // (Mono stays black and white.)
+            .modifier(HomeSky(themeHasBackground: Theme.named(themeID).background != nil || themeID == "mono"))
             .navigationTitle("Home")
             .profileToolbar()
         }
