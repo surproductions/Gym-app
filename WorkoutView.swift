@@ -319,7 +319,11 @@ struct WorkoutView: View {
                 pickNextDay()
                 handleStartRequest()
             }
-            .onChange(of: activePersonID) { _, _ in pickNextDay() }
+            .onChange(of: activePersonID) { _, _ in
+                pickNextDay()
+                // Someone else's workout starts folded the usual way, not how the last person left it.
+                openedByHand = []; foldedByHand = []
+            }
             // A different day starts with only its first exercise open.
             .onChange(of: day.id) { _, _ in openedByHand = []; foldedByHand = [] }
             .onChange(of: startRequest) { _, _ in handleStartRequest() }
