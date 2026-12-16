@@ -140,7 +140,7 @@ final class ScreenshotTests: XCTestCase {
         shoot("Body weight", SheetHost(content: BodyWeightLogSheet(person: person)), dark: true)
         shoot("Workout, scrolled", Tabs(selected: .workout), dark: true, scroll: 560)
         shoot("Home, middle", Tabs(selected: .home), dark: true, scroll: 380)
-        shoot("Progress, scrolled", Tabs(selected: .progress), dark: true, scroll: 950)
+        shoot("Progress, scrolled", Tabs(selected: .progress), dark: true, scroll: 760)
 
         // A workout in progress: the live header, one exercise ticked off and two sets of the next one logged.
         let ctx = container.mainContext

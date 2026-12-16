@@ -310,6 +310,9 @@ struct WorkoutView: View {
         return DayGridLayout(perRow: DayGridLayout.perRow(days.count)) {
             ForEach(Array(days.enumerated()), id: \.element.id) { index, d in dayChip(index, d, done: done.contains(d.id)) }
         }
+        // Room for the done check on the corner chips, which the row would otherwise cut off.
+        .padding(.top, done.isEmpty ? 0 : 4)
+        .padding(.horizontal, done.isEmpty ? 0 : 4)
         .sensoryFeedback(.selection, trigger: selectedDayID)
     }
 
@@ -429,10 +432,7 @@ struct WorkoutView: View {
                 }
                 PulseBadge(tint: day.color)
             }
-            Text(s.startedAt, style: .timer)
-                .font(.system(size: 46, weight: .bold, design: .rounded).monospacedDigit())
-                .lineLimit(1)
-                .minimumScaleFactor(0.7)
+            // The running clock is in the live header above, so it isn't shown twice.
             VStack(alignment: .leading, spacing: 8) {
                 HStack(alignment: .firstTextBaseline) {
                     Text("Workout progress").font(.subheadline.weight(.semibold))
@@ -1726,11 +1726,9 @@ struct WorkoutLiveHeader: View {
             HStack(alignment: .center) {
                 VStack(alignment: .leading, spacing: 0) {
                     Text(title.uppercased()).font(.caption.weight(.heavy)).foregroundStyle(tint).lineLimit(1)
-                    TimelineView(.periodic(from: .now, by: 1)) { tl in
-                        Text(formatClock(Int(tl.date.timeIntervalSince(session.startedAt))))
-                            .font(.system(size: 26, weight: .bold, design: .rounded).monospacedDigit())
-                            .contentTransition(.numericText())
-                    }
+                    Text(session.startedAt, style: .timer)
+                        .font(.system(size: 26, weight: .bold, design: .rounded).monospacedDigit())
+                        .lineLimit(1)
                 }
                 Spacer()
                 Text("\(done) of \(total)").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
@@ -1761,7 +1759,8 @@ struct WorkoutLiveHeader: View {
             .animation(Design.spring, value: done)
         }
         .padding(.horizontal, 16).padding(.top, 6).padding(.bottom, 10)
-        .background(.bar)
+        // Only behind the header itself: reaching up into the navigation bar would cover the large title.
+        .background(.bar, ignoresSafeAreaEdges: [])
     }
 }
 

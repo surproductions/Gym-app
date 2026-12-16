@@ -60,7 +60,7 @@ struct SettingsView: View {
                                        systemImage: "gearshape.fill", tint: .gray)
                     }
                     NavigationLink { TrainingSettingsView() } label: {
-                        ProfileMenuRow(title: "Training", subtitle: "Training days and your program",
+                        ProfileMenuRow(title: "Training", subtitle: "Days and program",
                                        systemImage: "dumbbell.fill", tint: .orange,
                                        value: PlanLibrary.plan(planID)?.name)
                     }
