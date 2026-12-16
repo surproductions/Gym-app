@@ -10,6 +10,10 @@ struct BackupFile: Codable {
         var id: UUID; var name: String; var goalWeight: Double?; var createdAt: Date
         var calorieTarget: Double? = nil; var proteinTarget: Double? = nil
         var waterGoal: Double? = nil
+        /// Inches. Added in 2.0 setup; older backups don't have it.
+        var height: Double? = nil
+        var birthYear: Int? = nil
+        var sex: String? = nil
     }
     struct WaterRec: Codable { var id: UUID; var personID: UUID; var date: Date; var ounces: Double }
     struct SessionRec: Codable {
@@ -20,6 +24,8 @@ struct BackupFile: Codable {
     struct SetRec: Codable {
         var id: UUID; var personID: UUID; var exerciseID: String; var date: Date
         var setIndex: Int; var weight: Double; var reps: Int
+        /// Version 5: how hard the set felt (reps left), when rated.
+        var effort: Int? = nil
     }
     struct FoodRec: Codable {
         var id: UUID; var personID: UUID; var date: Date; var name: String
@@ -27,6 +33,12 @@ struct BackupFile: Codable {
     }
     struct WeightRec: Codable { var personID: UUID; var exerciseID: String; var weight: Double; var date: Date }
     struct BodyRec: Codable { var personID: UUID; var weight: Double; var date: Date }
+    /// A person's friends key, so friends reconnect after restoring on a new phone.
+    struct FriendKeyRec: Codable {
+        var personID: UUID
+        var secret: String
+        var me: FriendMe?
+    }
     struct SettingsRec: Codable {
         var trainingDays: String; var remindersOn: Bool; var reminderMinutes: Int; var activePersonID: String
     }
@@ -45,6 +57,21 @@ struct BackupFile: Codable {
     var program: [WorkoutDay]? = nil
     var extras: [Exercise]? = nil
     var water: [WaterRec]? = nil
+    // Added in version 3: animations Claude made for your exercises.
+    var aiAnimations: [String: MoveSpec]? = nil
+    // Added in version 4: friends keys (restoring on a new phone keeps your friends).
+    var friends: [FriendKeyRec]? = nil
+    // Added in version 5: a note per person and exercise ("personID|exerciseID" → text).
+    var exerciseNotes: [String: String]? = nil
+    /// Damaged entries left out while reading the file (never saved in it).
+    var skipped = 0
+
+    /// Everything that goes in the file. New sections are always optional, so every older backup still reads,
+    /// and older versions of the app ignore sections they don't know.
+    enum CodingKeys: String, CodingKey {
+        case app, version, exportedAt, people, sessions, weights, bodyWeights, settings
+        case sets, foods, program, extras, water, aiAnimations, friends, exerciseNotes
+    }
 
     var summary: String {
         let workouts = sessions.filter { $0.endedAt != nil }.count
@@ -52,8 +79,77 @@ struct BackupFile: Codable {
                      "\(weights.count) weight logs"]
         if let n = sets?.count, n > 0 { parts.append("\(n) sets") }
         if let n = foods?.count, n > 0 { parts.append("\(n) meals") }
+        if let n = aiAnimations?.count, n > 0 { parts.append("\(n) AI animations") }
+        if let n = friends?.count, n > 0 { parts.append("friends for \(n) \(n == 1 ? "person" : "people")") }
+        if skipped > 0 { parts.append("\(skipped) damaged \(skipped == 1 ? "entry" : "entries") skipped") }
         return parts.joined(separator: ", ")
     }
+}
+
+extension BackupFile {
+    /// Reads a backup from any version of the app. Sections an older version didn't write come back empty,
+    /// and an entry that can't be read is skipped instead of failing the whole file.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        var skippedCount = 0
+        func list<T: Decodable>(_ key: CodingKeys) -> [T]? {
+            guard c.contains(key), let lossy = try? c.decode(LossyArray<T>.self, forKey: key) else { return nil }
+            skippedCount += lossy.skipped
+            return lossy.elements
+        }
+        app = (try? c.decodeIfPresent(String.self, forKey: .app)) ?? ""
+        version = (try? c.decodeIfPresent(Int.self, forKey: .version)) ?? 1
+        exportedAt = (try? c.decodeIfPresent(Date.self, forKey: .exportedAt)) ?? Date()
+        people = list(.people) ?? []
+        sessions = list(.sessions) ?? []
+        weights = list(.weights) ?? []
+        bodyWeights = list(.bodyWeights) ?? []
+        settings = try? c.decodeIfPresent(SettingsRec.self, forKey: .settings)
+        sets = list(.sets)
+        foods = list(.foods)
+        // The program is all or nothing, so a damaged one never replaces yours with part of it.
+        program = try? c.decodeIfPresent([WorkoutDay].self, forKey: .program)
+        extras = list(.extras)
+        water = list(.water)
+        if let raw = try? c.decodeIfPresent([String: LossyValue<MoveSpec>].self, forKey: .aiAnimations) {
+            aiAnimations = raw.compactMapValues(\.value)
+        } else {
+            aiAnimations = nil
+        }
+        friends = list(.friends)
+        exerciseNotes = try? c.decodeIfPresent([String: String].self, forKey: .exerciseNotes)
+        skipped = skippedCount
+    }
+}
+
+/// An array read one entry at a time: entries that can't be read are counted and skipped.
+struct LossyArray<Element: Decodable>: Decodable {
+    var elements: [Element] = []
+    var skipped = 0
+
+    /// Decodes from any value, so the reader can step past a bad entry.
+    private struct Skip: Decodable {
+        init(from decoder: Decoder) throws {}
+    }
+
+    init(from decoder: Decoder) throws {
+        var c = try decoder.unkeyedContainer()
+        while !c.isAtEnd {
+            if (try? c.decodeNil()) == true { skipped += 1; continue }   // a null entry
+            if let e = try? c.decode(Element.self) {
+                elements.append(e)
+            } else {
+                skipped += 1
+                if (try? c.decode(Skip.self)) == nil { break }   // can't move past it: keep what was read
+            }
+        }
+    }
+}
+
+/// A value that's nil instead of an error when it can't be read.
+struct LossyValue<T: Decodable>: Decodable {
+    let value: T?
+    init(from decoder: Decoder) throws { value = try? T(from: decoder) }
 }
 
 enum BackupError: LocalizedError {
@@ -75,9 +171,38 @@ enum Backup {
 
     static let decoder: JSONDecoder = {
         let d = JSONDecoder()
-        d.dateDecodingStrategy = .iso8601
+        d.dateDecodingStrategy = .custom(Backup.flexibleDate)
         return d
     }()
+
+    /// Dates as every version wrote them (ISO 8601), and also with fractions of a second, a time-zone offset,
+    /// a date only, or a plain timestamp, so a file edited or made by another tool still reads.
+    static func flexibleDate(_ decoder: Decoder) throws -> Date {
+        let c = try decoder.singleValueContainer()
+        if let raw = try? c.decode(String.self) {
+            let text = raw.trimmingCharacters(in: .whitespaces)
+            if let d = try? Date.ISO8601FormatStyle().parse(text) { return d }
+            if let d = try? Date.ISO8601FormatStyle(includingFractionalSeconds: true).parse(text) { return d }
+            let f = ISO8601DateFormatter()
+            let tries: [ISO8601DateFormatter.Options] = [[.withInternetDateTime],
+                                                          [.withInternetDateTime, .withFractionalSeconds],
+                                                          [.withFullDate]]
+            for options in tries {
+                f.formatOptions = options
+                if let d = f.date(from: text) { return d }
+            }
+            if let t = Double(text) { return timestamp(t) }
+            throw DecodingError.dataCorruptedError(in: c, debugDescription: "Unrecognized date: \(raw)")
+        }
+        return timestamp(try c.decode(Double.self))
+    }
+
+    /// Milliseconds or seconds since 1970, or seconds since 2001 (Swift's own default).
+    private static func timestamp(_ t: Double) -> Date {
+        if t > 100_000_000_000 { return Date(timeIntervalSince1970: t / 1000) }
+        if t > 978_307_200 { return Date(timeIntervalSince1970: t) }
+        return Date(timeIntervalSinceReferenceDate: t)
+    }
 
     // MARK: Build
 
@@ -90,10 +215,11 @@ enum Backup {
         let foods = try context.fetch(FetchDescriptor<FoodEntry>())
         let d = UserDefaults.standard
         return BackupFile(
-            version: 2,
+            version: 5,
             people: people.map {
                 .init(id: $0.id, name: $0.name, goalWeight: $0.goalWeight, createdAt: $0.createdAt,
-                      calorieTarget: $0.calorieTarget, proteinTarget: $0.proteinTarget, waterGoal: $0.waterGoal)
+                      calorieTarget: $0.calorieTarget, proteinTarget: $0.proteinTarget, waterGoal: $0.waterGoal,
+                      height: $0.height, birthYear: $0.birthYear, sex: $0.sex)
             },
             sessions: sessions.map {
                 .init(id: $0.id, personID: $0.personID, dayID: $0.dayID, startedAt: $0.startedAt,
@@ -110,7 +236,7 @@ enum Backup {
             ),
             sets: sets.map {
                 .init(id: $0.id, personID: $0.personID, exerciseID: $0.exerciseID, date: $0.date,
-                      setIndex: $0.setIndex, weight: $0.weight, reps: $0.reps)
+                      setIndex: $0.setIndex, weight: $0.weight, reps: $0.reps, effort: $0.effort)
             },
             // Meal photos are left out to keep the backup small.
             foods: foods.map {
@@ -121,8 +247,33 @@ enum Backup {
             extras: ProgramStore.shared.extras,
             water: try context.fetch(FetchDescriptor<WaterEntry>()).map {
                 .init(id: $0.id, personID: $0.personID, date: $0.date, ounces: $0.ounces)
-            }
+            },
+            aiAnimations: AIMoves.shared.specs.isEmpty ? nil : AIMoves.shared.specs,
+            friends: friendKeys(people.map(\.id)),
+            exerciseNotes: ExerciseNotes.shared.all.isEmpty ? nil : ExerciseNotes.shared.all
         )
+    }
+
+    /// Friends keys for people who joined friends on this phone.
+    static func friendKeys(_ people: [UUID]) -> [BackupFile.FriendKeyRec]? {
+        let keys = people.compactMap { id -> BackupFile.FriendKeyRec? in
+            guard let secret = FriendsIdentity.secret(for: id) else { return nil }
+            return .init(personID: id, secret: secret, me: FriendsIdentity.cachedMe(id))
+        }
+        return keys.isEmpty ? nil : keys
+    }
+
+    /// Puts friends keys back for people who don't have one on this phone yet (never replaces one in use).
+    @discardableResult
+    static func restoreFriendKeys(_ keys: [BackupFile.FriendKeyRec]) -> Int {
+        var restored = 0
+        for k in keys where !k.secret.isEmpty && FriendsIdentity.secret(for: k.personID) == nil {
+            Keychain.set(k.secret, for: "friends-secret-\(k.personID.uuidString)")
+            if let me = k.me { FriendsIdentity.cache(me, for: k.personID) }
+            restored += 1
+        }
+        if restored > 0 { FriendsSync.requestPush() }
+        return restored
     }
 
     static func data(context: ModelContext) throws -> Data {
@@ -130,10 +281,40 @@ enum Backup {
     }
 
     static func read(_ data: Data) throws -> BackupFile {
-        guard let file = try? decoder.decode(BackupFile.self, from: data), file.app == "GymLog" else {
-            throw BackupError.notGymLog
-        }
+        guard let file = try? decoder.decode(BackupFile.self, from: data) else { throw BackupError.notGymLog }
+        // Every version writes "app": "GymLog". Without it, accept the file only if it holds Gym Log records.
+        let hasRecords = !(file.people.isEmpty && file.sessions.isEmpty && file.weights.isEmpty && file.bodyWeights.isEmpty)
+        guard file.app == "GymLog" || (file.app.isEmpty && hasRecords) else { throw BackupError.notGymLog }
         return file
+    }
+
+    /// What the backup picker accepts: a folder (for auto-backup) or a backup file or spreadsheet. Always all of
+    /// them, so the backup file is never greyed out.
+    static let pickerTypes: [UTType] = [.folder, .json, .commaSeparatedText, .plainText, .data]
+
+    /// A picked URL is a folder (not a file).
+    static func isFolder(_ url: URL) -> Bool {
+        if url.hasDirectoryPath { return true }
+        if let v = try? url.resourceValues(forKeys: [.isDirectoryKey]), let dir = v.isDirectory { return dir }
+        return url.pathExtension.isEmpty
+    }
+
+    /// Reads a file picked in Files, waiting for iCloud to download it first if the phone only has a placeholder.
+    static func loadPicked(_ url: URL) async throws -> Data {
+        try await Task.detached(priority: .userInitiated) {
+            let ok = url.startAccessingSecurityScopedResource()
+            defer { if ok { url.stopAccessingSecurityScopedResource() } }
+            try? FileManager.default.startDownloadingUbiquitousItem(at: url)
+            var data: Data?
+            var readError: Error?
+            var coordError: NSError?
+            NSFileCoordinator().coordinate(readingItemAt: url, options: [], error: &coordError) { u in
+                do { data = try Data(contentsOf: u) } catch { readError = error }
+            }
+            if let data { return data }
+            if let e = readError ?? coordError { throw e }
+            return try Data(contentsOf: url)
+        }.value
     }
 
     // MARK: Spreadsheet import (the CSV that "Export spreadsheet" makes)
@@ -259,6 +440,9 @@ enum Backup {
             person.calorieTarget = p.calorieTarget
             person.proteinTarget = p.proteinTarget
             person.waterGoal = p.waterGoal
+            person.height = p.height
+            person.birthYear = p.birthYear
+            person.sex = p.sex
             context.insert(person)
         }
 
@@ -294,6 +478,7 @@ enum Backup {
             let e = SetEntry(personID: r.personID, exerciseID: r.exerciseID, setIndex: r.setIndex,
                              weight: r.weight, reps: r.reps, date: r.date)
             e.id = r.id
+            e.effort = r.effort
             context.insert(e)
             addedSets += 1
         }
@@ -317,6 +502,12 @@ enum Backup {
         for ex in file.extras ?? [] where !Program.allExercises.contains(where: { $0.id == ex.id }) {
             store.extras.append(ex)
         }
+        // Version 3: AI animations (ones already on this phone are kept).
+        let addedAnimations = AIMoves.shared.merge(file.aiAnimations ?? [:])
+        // Version 5: exercise notes (notes already on this phone are kept).
+        ExerciseNotes.shared.merge(file.exerciseNotes ?? [:])
+        // Version 4: friends keys, for people in this backup.
+        let reconnected = restoreFriendKeys((file.friends ?? []).filter { k in file.people.contains { $0.id == k.personID } })
 
         if let s = file.settings {
             let d = UserDefaults.standard
@@ -331,7 +522,13 @@ enum Backup {
         var msg = "Restored \(addedWorkouts) workouts and \(addedWeights) weight logs"
         if addedSets > 0 { msg += ", \(addedSets) sets" }
         if addedFoods > 0 { msg += ", \(addedFoods) meals" }
-        return msg + "."
+        if addedAnimations > 0 { msg += ", \(addedAnimations) AI animations" }
+        if reconnected > 0 { msg += ", and reconnected your friends" }
+        msg += "."
+        if file.skipped > 0 {
+            msg += " \(file.skipped) damaged \(file.skipped == 1 ? "entry was" : "entries were") skipped."
+        }
+        return msg
     }
 
     // MARK: Spreadsheet export
@@ -351,7 +548,7 @@ enum Backup {
         var out = "WEIGHTS\nDate,Person,Exercise,Weight (lb)\n"
         for w in weights {
             out += [df.string(from: w.date), q(people[w.personID] ?? "?"), q(exercises[w.exerciseID] ?? w.exerciseID),
-                    formatWeight(w.weight)].joined(separator: ",") + "\n"
+                    formatPounds(w.weight)].joined(separator: ",") + "\n"
         }
         out += "\nWORKOUTS\nDate,Person,Workout,Exercises done,Total exercises,Status,Minutes\n"
         for s in sessions where s.isFinished {
@@ -361,7 +558,7 @@ enum Backup {
         }
         out += "\nBODY WEIGHT\nDate,Person,Weight (lb)\n"
         for b in bodies {
-            out += [df.string(from: b.date), q(people[b.personID] ?? "?"), formatWeight(b.weight)].joined(separator: ",") + "\n"
+            out += [df.string(from: b.date), q(people[b.personID] ?? "?"), formatPounds(b.weight)].joined(separator: ",") + "\n"
         }
         return out
     }
@@ -371,12 +568,55 @@ enum Backup {
 
 enum AutoBackup {
     private static let bookmarkKey = "backupFolderBookmark"
+    /// Backing up straight into one file (picked or created in Files) instead of a folder. Picking a file works
+    /// everywhere; the Files folder picker's Open button doesn't respond for everyone.
+    private static let fileBookmarkKey = "backupFileBookmark"
     private static let lastKey = "lastAutoBackup"
     private static let errorKey = "lastAutoBackupError"
+    /// Set once this phone's data is at least as complete as the backup already in the folder.
+    private static let verifiedKey = "backupFolderVerified"
 
+    /// Where auto-backup saves, for showing: "Gym App" for a folder, "Gym App/GymLog-Backup.json" for a file.
     static var folderName: String? {
-        guard let url = resolveFolder() else { return nil }
-        return url.lastPathComponent
+        if let f = resolve(fileBookmarkKey) {
+            return f.deletingLastPathComponent().lastPathComponent + "/" + f.lastPathComponent
+        }
+        return resolveFolder()?.lastPathComponent
+    }
+
+    /// Auto-backup into this file from now on (one picked in Files, or just created there).
+    static func setFile(_ url: URL) throws {
+        let ok = url.startAccessingSecurityScopedResource()
+        defer { if ok { url.stopAccessingSecurityScopedResource() } }
+        let data = try url.bookmarkData(options: [], includingResourceValuesForKeys: nil, relativeTo: nil)
+        UserDefaults.standard.set(data, forKey: fileBookmarkKey)
+        UserDefaults.standard.removeObject(forKey: bookmarkKey)
+        UserDefaults.standard.set(false, forKey: verifiedKey)
+        UserDefaults.standard.removeObject(forKey: errorKey)
+    }
+
+    /// Marks the current target as holding this phone's own data (right after creating it or restoring from it).
+    static func markVerified() {
+        UserDefaults.standard.set(true, forKey: verifiedKey)
+    }
+
+    /// The file auto-backup writes, the URL whose access covers it, and whether it's written in place (a single
+    /// file the app may only change, not replace).
+    private static func target() -> (file: URL, scope: URL, inPlace: Bool)? {
+        if let f = resolve(fileBookmarkKey) { return (f, f, true) }
+        if let folder = resolveFolder() { return (folder.appendingPathComponent(Backup.fileName), folder, false) }
+        return nil
+    }
+
+    private static func resolve(_ key: String) -> URL? {
+        guard let data = UserDefaults.standard.data(forKey: key) else { return nil }
+        var stale = false
+        guard let url = try? URL(resolvingBookmarkData: data, options: [], relativeTo: nil,
+                                 bookmarkDataIsStale: &stale) else { return nil }
+        if stale, let fresh = try? url.bookmarkData(options: [], includingResourceValuesForKeys: nil, relativeTo: nil) {
+            UserDefaults.standard.set(fresh, forKey: key)
+        }
+        return url
     }
 
     static var lastBackup: Date? {
@@ -391,10 +631,13 @@ enum AutoBackup {
         defer { if ok { url.stopAccessingSecurityScopedResource() } }
         let data = try url.bookmarkData(options: [], includingResourceValuesForKeys: nil, relativeTo: nil)
         UserDefaults.standard.set(data, forKey: bookmarkKey)
+        UserDefaults.standard.removeObject(forKey: fileBookmarkKey)
+        UserDefaults.standard.set(false, forKey: verifiedKey)
     }
 
     static func clearFolder() {
         UserDefaults.standard.removeObject(forKey: bookmarkKey)
+        UserDefaults.standard.removeObject(forKey: fileBookmarkKey)
         UserDefaults.standard.removeObject(forKey: errorKey)
     }
 
@@ -409,17 +652,127 @@ enum AutoBackup {
         return url
     }
 
-    /// The backup file inside the chosen folder, if there is one (for restoring).
+    /// The backup file inside the chosen folder, if there is one (for restoring). Downloads it from iCloud first
+    /// when the phone only has a placeholder, so this can take a moment: call `loadExisting()` from the screen.
     static func existingBackupData() -> Data? {
-        guard let folder = resolveFolder() else { return nil }
+        guard let t = target() else { return nil }
+        let file = t.file, scope = t.scope
+        let ok = scope.startAccessingSecurityScopedResource()
+        defer { if ok { scope.stopAccessingSecurityScopedResource() } }
+        try? FileManager.default.startDownloadingUbiquitousItem(at: file)
+        var result: Data?
+        var coordError: NSError?
+        // A coordinated read waits for iCloud to finish downloading the file.
+        NSFileCoordinator().coordinate(readingItemAt: file, options: [], error: &coordError) { url in
+            result = try? Data(contentsOf: url)
+        }
+        return result ?? (try? Data(contentsOf: file))
+    }
+
+    enum FolderRead {
+        case found(Data, name: String)
+        case missing(seen: [String])
+        case failed(String)
+    }
+
+    /// Looks for a backup in a folder just picked in Files (while access to it is fresh) and reads it, waiting for
+    /// iCloud to download it if needed. Takes GymLog-Backup.json, or the newest other Gym Log backup file there.
+    static func readBackup(inFolder folder: URL) async -> FolderRead {
+        let once = Once()
+        return await withCheckedContinuation { (cont: CheckedContinuation<FolderRead, Never>) in
+            Task.detached(priority: .userInitiated) {
+                let r = readNow(folder)
+                if once.claim() { cont.resume(returning: r) }
+            }
+            // Don't wait forever if iCloud never delivers the file.
+            Task.detached {
+                try? await Task.sleep(nanoseconds: 30_000_000_000)
+                if once.claim() {
+                    cont.resume(returning: .failed("Timed out waiting for iCloud to download the backup. Check you're online, or open the file in the Files app once, then try again."))
+                }
+            }
+        }
+    }
+
+    private static func readNow(_ folder: URL) -> FolderRead {
         let ok = folder.startAccessingSecurityScopedResource()
         defer { if ok { folder.stopAccessingSecurityScopedResource() } }
-        return try? Data(contentsOf: folder.appendingPathComponent(Backup.fileName))
+        let fm = FileManager.default
+        let names = (try? fm.contentsOfDirectory(atPath: folder.path)) ?? []
+        // iCloud placeholders for files not downloaded yet are named ".Name.icloud".
+        let real = names.map { n -> String in
+            n.hasPrefix(".") && n.hasSuffix(".icloud") ? String(n.dropFirst().dropLast(".icloud".count)) : n
+        }
+        let candidates = real.filter { $0.lowercased().hasPrefix("gymlog") && $0.lowercased().hasSuffix(".json") }
+        guard let name = candidates.contains(Backup.fileName) ? Backup.fileName : candidates.sorted().last else {
+            return .missing(seen: real.filter { !$0.hasPrefix(".") })
+        }
+        let file = folder.appendingPathComponent(name)
+        try? fm.startDownloadingUbiquitousItem(at: file)
+        var data: Data?
+        var readError: Error?
+        var coordError: NSError?
+        NSFileCoordinator().coordinate(readingItemAt: file, options: [], error: &coordError) { u in
+            do { data = try Data(contentsOf: u) } catch { readError = error }
+        }
+        if data == nil { data = try? Data(contentsOf: file) }
+        if let data { return .found(data, name: name) }
+        return .failed("Found \(name) but couldn't read it: \((readError ?? coordError)?.localizedDescription ?? "unknown error").")
+    }
+
+    /// Lets only the first of two racing tasks finish a continuation.
+    private final class Once: @unchecked Sendable {
+        private let lock = NSLock()
+        private var done = false
+        func claim() -> Bool {
+            lock.lock(); defer { lock.unlock() }
+            if done { return false }
+            done = true
+            return true
+        }
+    }
+
+    /// `existingBackupData()` off the main thread, so the screen stays responsive while iCloud downloads.
+    static func loadExisting() async -> Data? {
+        await Task.detached(priority: .userInitiated) { existingBackupData() }.value
+    }
+
+    /// Records in a backup, to tell a fuller backup from a newer but emptier phone.
+    private static func size(_ f: BackupFile) -> Int {
+        f.sessions.count + f.weights.count + f.bodyWeights.count + (f.sets?.count ?? 0) + (f.foods?.count ?? 0)
+    }
+
+    /// Before the first write to a folder: is the backup already there fuller than this phone? Never overwrite it.
+    /// Returns a reason to hold off, or nil when it's safe to write.
+    private static func holdOff(file: URL, snapshot: BackupFile) -> String? {
+        let d = UserDefaults.standard
+        if d.bool(forKey: verifiedKey) { return nil }
+        // Already backing up from this phone before this check existed: the file there is this phone's own.
+        if d.object(forKey: verifiedKey) == nil && d.double(forKey: lastKey) > 0 { return nil }
+        let placeholder = file.deletingLastPathComponent().appendingPathComponent(".\(file.lastPathComponent).icloud")
+        if let data = try? Data(contentsOf: file) {
+            guard let existing = try? Backup.read(data) else {
+                return "There's a \(Backup.fileName) in this folder that Gym Log can't read, so it wasn't replaced. Rename it or pick another folder."
+            }
+            if size(existing) > size(snapshot) {
+                return "This folder already has a fuller backup, so it wasn't replaced. Restore it first: Settings → Backup & restore → Restore."
+            }
+            return nil
+        }
+        if FileManager.default.fileExists(atPath: file.path) {
+            return "Couldn't read the backup already in this folder, so it wasn't replaced. Try choosing the folder again."
+        }
+        if FileManager.default.fileExists(atPath: placeholder.path) {
+            try? FileManager.default.startDownloadingUbiquitousItem(at: file)
+            return "Waiting for the backup already in this folder to download from iCloud before saving over it."
+        }
+        return nil
     }
 
     /// Writes GymLog-Backup.json into the chosen folder. Quietly does nothing if no folder is set.
     static func run(context: ModelContext) {
-        guard let folder = resolveFolder() else { return }
+        guard let t = target() else { return }
+        let target = t.file, scope = t.scope, inPlace = t.inPlace
         let defaults = UserDefaults.standard
         do {
             // Never let an empty app overwrite a good backup (e.g. right after a reinstall).
@@ -427,17 +780,23 @@ enum AutoBackup {
             if snapshot.sessions.isEmpty && snapshot.weights.isEmpty && snapshot.bodyWeights.isEmpty { return }
             let data = try Backup.encoder.encode(snapshot)
 
-            let ok = folder.startAccessingSecurityScopedResource()
-            defer { if ok { folder.stopAccessingSecurityScopedResource() } }
-            let target = folder.appendingPathComponent(Backup.fileName)
+            let ok = scope.startAccessingSecurityScopedResource()
+            defer { if ok { scope.stopAccessingSecurityScopedResource() } }
+            if let reason = holdOff(file: target, snapshot: snapshot) {
+                defaults.set(reason, forKey: errorKey)
+                return
+            }
             var coordError: NSError?
             var writeError: Error?
-            NSFileCoordinator().coordinate(writingItemAt: target, options: .forReplacing, error: &coordError) { url in
-                do { try data.write(to: url, options: .atomic) } catch { writeError = error }
+            NSFileCoordinator().coordinate(writingItemAt: target, options: inPlace ? [] : .forReplacing, error: &coordError) { url in
+                // A single picked file can be changed but not replaced (that needs access to its folder), so it's
+                // rewritten in place; a folder gets a safe replace-all-at-once write.
+                do { try data.write(to: url, options: inPlace ? [] : .atomic) } catch { writeError = error }
             }
             if let e = coordError { throw e }
             if let e = writeError { throw e }
             defaults.set(Date.now.timeIntervalSince1970, forKey: lastKey)
+            defaults.set(true, forKey: verifiedKey)
             defaults.removeObject(forKey: errorKey)
         } catch {
             defaults.set("Couldn't save the backup: \(error.localizedDescription). Try choosing the folder again.",

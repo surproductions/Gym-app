@@ -8,6 +8,7 @@ enum LiveWorkout {
     private static var last: LiveWorkoutInfo?
 
     static func update(_ info: LiveWorkoutInfo) {
+        if DebugSwitch.on("dbgNoLive") { return }
         guard info != last else { return }
         last = info
 
@@ -29,6 +30,7 @@ enum LiveWorkout {
     }
 
     static func end() {
+        if DebugSwitch.on("dbgNoLive") { return }
         let hadActivity = !Activity<WorkoutActivityAttributes>.activities.isEmpty
         guard last != nil || hadActivity || WidgetSnapshot.load()?.live != nil else { return }
         last = nil

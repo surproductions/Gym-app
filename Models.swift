@@ -12,6 +12,12 @@ final class Person {
     var proteinTarget: Double? = nil
     /// Daily water goal in ounces; nil = suggested from body weight.
     var waterGoal: Double? = nil
+    /// Height in inches (shown in cm when using kilograms); nil until set.
+    var height: Double? = nil
+    /// From first-time setup, for calorie targets; nil until set.
+    var birthYear: Int? = nil
+    /// "male" or "female"; nil means not given.
+    var sex: String? = nil
 
     init(name: String, goalWeight: Double? = nil) {
         self.id = UUID()
@@ -51,6 +57,19 @@ final class Session {
     var isFinished: Bool { endedAt != nil }
     var isComplete: Bool { completedIDs.count >= totalCount }
     var duration: TimeInterval { (endedAt ?? .now).timeIntervalSince(startedAt) }
+    /// Still open but started on an earlier day, more than a few hours ago: left unfinished, not in progress.
+    var isStale: Bool {
+        !isFinished && !Calendar.current.isDateInToday(startedAt) && Date.now.timeIntervalSince(startedAt) > 3 * 3600
+    }
+
+    /// When a workout left open from an earlier day ended, for saving it as it was: two minutes after its last set
+    /// that day, or an hour after it started.
+    func staleEnd(sets: [SetEntry]) -> Date {
+        let cal = Calendar.current
+        let last = sets.filter { $0.personID == personID && $0.date >= startedAt && cal.isDate($0.date, inSameDayAs: startedAt) }
+            .map(\.date).max()
+        return last.map { $0.addingTimeInterval(120) } ?? startedAt.addingTimeInterval(60 * 60)
+    }
 }
 
 /// The weight someone used on an exercise on a given day (one per day per exercise).
@@ -92,6 +111,8 @@ final class SetEntry {
     var setIndex: Int
     var weight: Double
     var reps: Int
+    /// How hard it felt, as reps left in the tank: 3 = easy (3+ left), 2 = good, 1 = hard, 0 = max. nil = not rated.
+    var effort: Int? = nil
 
     init(personID: UUID, exerciseID: String, setIndex: Int, weight: Double, reps: Int, date: Date = .now) {
         self.id = UUID()

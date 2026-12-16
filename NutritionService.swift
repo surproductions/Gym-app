@@ -38,9 +38,9 @@ enum NutritionError: LocalizedError {
     var errorDescription: String? {
         switch self {
         case .noKey:
-            return "Add your Claude API key first: tap the gear on the Food tab."
+            return "Add your Claude API key first: tap your profile picture → Settings."
         case .http(401, _):
-            return "Claude didn't accept the API key. Check it under the gear on the Food tab."
+            return "Claude didn't accept the API key. Check it in Profile → Settings."
         case .http(429, _):
             return "Too many requests right now. Wait a minute and try again."
         case .http(let code, let msg):

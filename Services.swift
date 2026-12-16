@@ -12,8 +12,10 @@ enum Planner {
         if TrainingSettings.splitMode == .weekdays {
             return MissedDays.weekdayDay(for: .now, trainingDays: Goals.trainingDays)
         }
-        guard let last = finished.last else { return Program.days[0] }
-        let i = Program.index(of: last.dayID)
+        // After switching plans the last day isn't in the program any more: start the new plan at day 1.
+        guard let last = finished.last, let i = Program.days.firstIndex(where: { $0.id == last.dayID }) else {
+            return Program.days[0]
+        }
         return Program.days[(i + 1) % Program.days.count]
     }
 
@@ -32,7 +34,8 @@ enum SnapshotWriter {
         let cal = Calendar.current
         let finished = Planner.finishedSorted(sessions, personID: person.id)
         let next = Planner.nextDay(finished: finished)
-        let live = sessions.first { $0.personID == person.id && !$0.isFinished }
+        // A workout left open from an earlier day isn't in progress: the app shows it as unfinished.
+        let live = sessions.first { $0.personID == person.id && !$0.isFinished && !$0.isStale }
         let todays = finished.filter { cal.isDateInToday($0.startedAt) }
 
         var current = next
@@ -155,12 +158,14 @@ enum Reminders {
 enum RestNotifier {
     static let id = "rest-timer"
 
-    static func schedule(at end: Date, exerciseName: String) {
+    /// `body` says what's next: "Next set: Bench press", or "Next exercise: Overhead press · 3 × 8 at 95 lb"
+    /// when the rest follows an exercise that was just finished.
+    static func schedule(at end: Date, body: String) {
         let center = UNUserNotificationCenter.current()
         center.removePendingNotificationRequests(withIdentifiers: [id])
         let content = UNMutableNotificationContent()
         content.title = "Rest's up ⏱"
-        content.body = "Next set: \(exerciseName)"
+        content.body = body
         content.sound = .default
         let interval = max(1, end.timeIntervalSinceNow)
         center.add(UNNotificationRequest(identifier: id, content: content,
@@ -180,6 +185,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
     func application(_ application: UIApplication,
                      didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         UNUserNotificationCenter.current().delegate = self
+        WorkoutNudges.registerCategory()
         FriendsBackground.register()
         PushRegistration.registerIfAllowed()
         return true
@@ -201,6 +207,14 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
                                 willPresent notification: UNNotification,
                                 withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
         completionHandler([.banner, .sound])
+    }
+
+    /// Taps on a notification: the workout reminders open the Workout tab, or finish / snooze the workout.
+    func userNotificationCenter(_ center: UNUserNotificationCenter,
+                                didReceive response: UNNotificationResponse,
+                                withCompletionHandler completionHandler: @escaping () -> Void) {
+        WorkoutNudges.handle(identifier: response.notification.request.identifier, action: response.actionIdentifier)
+        completionHandler()
     }
 }
 

@@ -71,6 +71,8 @@ final class HealthStore {
     let store = HKHealthStore()
     /// Active calories burned today (everything Apple Health counted: walking around, workouts, the Watch).
     var activeKcalToday: Double = 0
+    /// Active calories for each day of about the last 6 months, by start of day (for the calorie balance).
+    var activeKcalByDay: [Date: Double] = [:]
     /// Walks, runs and other workouts from the last 14 days, newest first.
     var recent: [CardioItem] = []
     /// Every workout in Apple Health (Apple Watch and other apps), all time, minus the ones Gym Log saved itself.
@@ -116,6 +118,8 @@ final class HealthStore {
             activeKcalToday = r.sumQuantity()?.doubleValue(for: .kilocalorie()) ?? 0
         }
 
+        await loadDailyActive()
+
         let since = cal.date(byAdding: .day, value: -14, to: startOfDay) ?? startOfDay
         let query = HKSampleQueryDescriptor(
             predicates: [.workout(HKQuery.predicateForSamples(withStart: since, end: .now))],
@@ -125,6 +129,27 @@ final class HealthStore {
             recent = workouts.map(item(from:))
         }
         await loadHistory()
+    }
+
+    /// Active calories per day for the calorie balance (today included, so far).
+    func loadDailyActive() async {
+        guard available, HealthSettings.on else { activeKcalByDay = [:]; return }
+        let cal = Calendar.current
+        let today = cal.startOfDay(for: .now)
+        let start = cal.date(byAdding: .day, value: -(CalorieBalance.sixMonths + 1), to: today) ?? today
+        let descriptor = HKStatisticsCollectionQueryDescriptor(
+            predicate: .quantitySample(type: energy, predicate: HKQuery.predicateForSamples(withStart: start, end: .now)),
+            options: .cumulativeSum,
+            anchorDate: start,
+            intervalComponents: DateComponents(day: 1))
+        guard let collection = try? await descriptor.result(for: store) else { return }
+        var out: [Date: Double] = [:]
+        collection.enumerateStatistics(from: start, to: .now) { stats, _ in
+            if let kcal = stats.sumQuantity()?.doubleValue(for: .kilocalorie()) {
+                out[cal.startOfDay(for: stats.startDate)] = kcal
+            }
+        }
+        activeKcalByDay = out
     }
 
     /// Pulls every past workout from Apple Health for the calendar.
@@ -247,24 +272,34 @@ struct ActivitySection: View {
     var body: some View {
         Section {
             if !healthOn {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("Connect Apple Health to see calories you burn, and log walks and runs.")
-                        .font(.subheadline).foregroundStyle(.secondary)
+                VStack(alignment: .leading, spacing: 14) {
+                    HStack(spacing: 12) {
+                        IconBadge(systemName: "heart.fill", tint: .pink, size: 40)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Apple Health").font(.subheadline.weight(.semibold))
+                            Text("See calories you burn, and log walks and runs.")
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
                     Button {
                         Task { if !(await health.requestAccess()) { denied = true } }
                     } label: {
-                        Label("Connect Apple Health", systemImage: "heart.text.square.fill").frame(maxWidth: .infinity)
+                        CenteredLabel("Connect Apple Health", systemImage: "heart.text.square.fill")
                     }
-                    .buttonStyle(.borderedProminent)
-                    .tint(.pink)
+                    .buttonStyle(PrimaryButtonStyle(tint: .pink, height: 46))
+                }
+                .padding(.vertical, 8)
+            } else {
+                HStack(spacing: 12) {
+                    IconBadge(systemName: "flame.fill", tint: .orange, size: 40)
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text("Burned today").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                        (Text("\(Int(health.activeKcalToday))").font(.title2.bold().monospacedDigit())
+                         + Text(" kcal").font(.subheadline.weight(.semibold)).foregroundColor(.secondary))
+                    }
+                    Spacer()
                 }
                 .padding(.vertical, 4)
-            } else {
-                HStack {
-                    Label("Burned today", systemImage: "flame.fill").foregroundStyle(.orange)
-                    Spacer()
-                    Text("\(Int(health.activeKcalToday)) kcal").font(.headline.monospacedDigit())
-                }
                 Toggle("Add it to my calorie goal", isOn: $eatBack)
                     .font(.subheadline)
                 ForEach(health.today) { c in
@@ -275,7 +310,7 @@ struct ActivitySection: View {
                             Text(c.summary).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
                         }
                     } icon: {
-                        Image(systemName: c.icon)
+                        IconBadge(systemName: c.icon, tint: .green, size: 30)
                     }
                 }
                 Button {
@@ -320,7 +355,7 @@ struct LogCardioSheet: View {
     var body: some View {
         NavigationStack {
             Form {
-                ExerciseFigure(move: ExerciseMoves.gait(run: run))
+                ExerciseFigure(move: ExerciseMoves.gait(run: run), muscles: [.quads, .hamstrings, .glutes])
                     .frame(height: 150)
                     .frame(maxWidth: .infinity)
                     .listRowBackground(Color.clear)

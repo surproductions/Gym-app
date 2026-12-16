@@ -105,8 +105,8 @@ struct FriendSnapshot: Codable {
         let waterList = waterDays.map { DayWater(date: $0, oz: $1.reduce(0) { $0 + $1.ounces }) }.sorted { $0.date < $1.date }
 
         let lastBW = body.last?.value
-        let kcal = person.calorieTarget ?? FoodTargets.suggestedCalories(bodyWeight: lastBW, goal: person.goalWeight)
-        let protein = person.proteinTarget ?? FoodTargets.suggestedProtein(goal: person.goalWeight, bodyWeight: lastBW)
+        let kcal = person.calorieTarget ?? FoodTargets.suggestedCalories(person: person, bodyWeight: lastBW, goal: person.goalWeight)
+        let protein = person.proteinTarget ?? FoodTargets.suggestedProtein(person: person, goal: person.goalWeight, bodyWeight: lastBW)
 
         let liveSession = sessions.first { $0.personID == person.id && !$0.isFinished && now.timeIntervalSince($0.startedAt) < 4 * 3600 }
         let live = liveSession.map {
@@ -130,6 +130,37 @@ struct FriendMe: Codable, Equatable {
     var share_workouts: Bool
     var share_body: Bool
     var share_food: Bool
+}
+
+/// Food and water days in a snapshot are midnight in the *sender's* time zone. Read on a phone in another
+/// time zone (Eastern friend, phone in California) that midnight lands on the day before, so today showed 0.
+/// Decoding moves each day to local midnight of the same calendar date, wherever the phone is.
+enum FriendDay {
+    static func local(_ senderMidnight: Date) -> Date {
+        var utc = Calendar(identifier: .gregorian)
+        utc.timeZone = TimeZone(identifier: "UTC")!
+        // The server sends noon UTC for each day; older snapshots hold the sender's midnight. Adding 11½ hours
+        // keeps either one on its own date in UTC (midnight from UTC−11 to UTC+11, or noon UTC).
+        let c = utc.dateComponents([.year, .month, .day], from: senderMidnight.addingTimeInterval(11.5 * 3600))
+        return Calendar.current.date(from: c) ?? senderMidnight
+    }
+}
+
+extension FriendSnapshot.DayFood {
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(date: FriendDay.local(try c.decode(Date.self, forKey: .date)),
+                  kcal: try c.decode(Double.self, forKey: .kcal),
+                  protein: try c.decode(Double.self, forKey: .protein))
+    }
+}
+
+extension FriendSnapshot.DayWater {
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(date: FriendDay.local(try c.decode(Date.self, forKey: .date)),
+                  oz: try c.decode(Double.self, forKey: .oz))
+    }
 }
 
 struct FriendRow: Codable, Identifiable {
@@ -440,7 +471,7 @@ enum FriendsSync {
 
 
 enum FriendsBackground {
-    static let taskID = "com.surproductions.gymlog.friends"
+    static let taskID = (Bundle.main.bundleIdentifier ?? "com.surproductions.gymlog") + ".friends"
 
     /// Call once while the app is launching.
     static func register() {
