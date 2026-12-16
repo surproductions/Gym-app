@@ -101,6 +101,8 @@ struct ThemedBackground: ViewModifier {
 
     func body(content: Content) -> some View {
         let theme = Theme.named(themeID)
+        // Pages opened from Home get their own background, so its glass cards (made for the sky) don't carry over.
+        let content = content.environment(\.glassCards, false)
         if let bg = theme.background {
             content
                 .scrollContentBackground(.hidden)
