@@ -72,9 +72,17 @@ final class WorkoutTabUITests: XCTestCase {
         let check = app.buttons["Log set 1"].firstMatch
         XCTAssertTrue(check.exists)
         check.tap()
-        // The workout started (the live header's Finish) and the logged row shows 12 reps.
+        // The workout started (the live header's Finish)...
         XCTAssertTrue(app.buttons["Finish workout"].firstMatch.waitForExistence(timeout: 10), "Logging didn't start the workout")
-        XCTAssertTrue(app.staticTexts["12"].waitForExistence(timeout: 5), "The typed 12 reps weren't logged")
+        // ...and the logged set is 12 reps: its check says "Set 1, … × 12, done". Starting the workout swaps the day
+        // card for the workout card, which moves the list, so look for it from the top down.
+        let logged = app.buttons.matching(NSPredicate(format: "label CONTAINS %@", "× 12,")).firstMatch
+        var tries = 0
+        while !logged.waitForExistence(timeout: 2) && tries < 8 {
+            if tries == 0 { app.swipeDown() } else { app.swipeUp() }
+            tries += 1
+        }
+        XCTAssertTrue(logged.exists, "The typed 12 reps weren't logged")
     }
 
     /// The More menu opens each of its pages and they close again.

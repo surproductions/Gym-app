@@ -1757,7 +1757,9 @@ struct ExerciseRow: View {
             } label: {
                 checkBox(done: true, active: false)
             }
-            .accessibilityLabel("Set \(s.setIndex) done. Rate it or delete it")
+            // Says what was logged, for VoiceOver (and the UI test that checks typed reps are what's saved).
+            .accessibilityLabel("Set \(s.setIndex), " + (exercise.isTimed ? "\(s.reps) seconds"
+                                : "\(formatWeight(s.weight)) \(Units.unit) × \(s.reps)") + ", done. Rate it or delete it")
         }
         .padding(.vertical, 4).padding(.horizontal, 6)
         .background(Color.green.opacity(0.12), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
