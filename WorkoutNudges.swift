@@ -26,6 +26,10 @@ enum WorkoutNudges {
     private static let activityKey = "workoutLastActivity"
     private static let activitySessionKey = "workoutLastActivitySession"
     private static let titleKey = "workoutNudgeTitle"
+    /// The open workout and whether everything in it is ticked off, saved at each reschedule so Keep going (which
+    /// can run with the app closed) knows what it's snoozing.
+    private static let openSessionKey = "workoutNudgeSession"
+    private static let allDoneKey = "workoutNudgeAllDone"
 
     static var isOn: Bool { UserDefaults.standard.object(forKey: onKey) as? Bool ?? true }
 
@@ -84,8 +88,7 @@ enum WorkoutNudges {
             center.removeDeliveredNotifications(withIdentifiers: allIDs)
             return
         }
-        let title = Program.day(s.dayID).title
-        UserDefaults.standard.set(title, forKey: titleKey)
+        let title = remember(s)
         let reminders = plan(dayTitle: title, completed: s.completedIDs.count, total: s.totalCount,
                              lastActivity: lastActivity(s))
         Task {
@@ -94,14 +97,32 @@ enum WorkoutNudges {
         }
     }
 
+    /// Saves what Keep going needs (the workout's name, which workout, whether it's all done) and returns the name.
+    @discardableResult
+    static func remember(_ s: Session) -> String {
+        let title = Program.day(s.dayID).title
+        let d = UserDefaults.standard
+        d.set(title, forKey: titleKey)
+        d.set(s.id.uuidString, forKey: openSessionKey)
+        d.set(s.totalCount > 0 && s.completedIDs.count >= s.totalCount, forKey: allDoneKey)
+        return title
+    }
+
     /// Keep going: push the idle reminders back from now.
     static func snooze() {
         let d = UserDefaults.standard
         d.set(Date.now.timeIntervalSince1970, forKey: activityKey)
+        // Counted as activity on the open workout, so the next reschedule (the app going to the background, say)
+        // keeps the pushed-back times instead of going back to the old ones.
+        if let open = d.string(forKey: openSessionKey) { d.set(open, forKey: activitySessionKey) }
         let title = d.string(forKey: titleKey) ?? "your workout"
+        let allDone = d.bool(forKey: allDoneKey)
         let center = UNUserNotificationCenter.current()
         center.removePendingNotificationRequests(withIdentifiers: allIDs)
-        for r in plan(dayTitle: title, completed: 0, total: 0, lastActivity: .now) { add(r) }
+        // Only the idle ones (worded for an all-done workout when it is): Keep going shouldn't bring the
+        // all-done reminder straight back.
+        for r in plan(dayTitle: title, completed: allDone ? 1 : 0, total: allDone ? 1 : 0, lastActivity: .now)
+            where r.id != doneID { add(r) }
     }
 
     private static func add(_ r: Planned) {

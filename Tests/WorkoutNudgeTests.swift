@@ -33,6 +33,18 @@ final class WorkoutNudgeTests: XCTestCase {
         XCTAssertEqual(plan[0].fireAt.timeIntervalSince(now), 15 * 60)
     }
 
+    /// Keep going (which can run with the app closed) counts as activity on the open workout, so a later
+    /// reschedule keeps the pushed-back reminders instead of going back to the workout's start.
+    func testKeepGoingCountsAsActivityOnTheOpenWorkout() {
+        let s = Session(personID: UUID(), dayID: Program.days[0].id, totalCount: 5,
+                        startedAt: .now.addingTimeInterval(-40 * 60))
+        WorkoutNudges.remember(s)
+        XCTAssertEqual(WorkoutNudges.lastActivity(s), s.startedAt)
+        WorkoutNudges.snooze()
+        XCTAssertLessThan(Date.now.timeIntervalSince(WorkoutNudges.lastActivity(s)), 5)
+        UNUserNotificationCenter.current().removePendingNotificationRequests(withIdentifiers: WorkoutNudges.allIDs)
+    }
+
     func testTappingRemindersSetsTheRequest() {
         let d = UserDefaults.standard
         let saved = d.string(forKey: WorkoutNudges.requestKey)
