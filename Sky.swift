@@ -102,6 +102,7 @@ struct GlassPanel<S: InsettableShape>: View {
             .overlay(shape.strokeBorder(LinearGradient(colors: [.white.opacity(dark ? 0.30 : 0.85), .white.opacity(dark ? 0.05 : 0.3)],
                                                        startPoint: .top, endPoint: .bottom),
                                         lineWidth: 1))
-            .shadow(color: .black.opacity(dark ? 0.28 : 0.07), radius: 16, y: 8)
+        // No drop shadow: on top of the blur it would cost every frame while Home scrolls, and the glass reads
+        // fine without one.
     }
 }
