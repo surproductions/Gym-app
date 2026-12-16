@@ -547,7 +547,7 @@ struct FriendDetailView: View {
                         if bw.count > 1 {
                             Divider()
                             let change = bw.last!.value - bw.first!.value
-                            stat(String(format: "%+.1f", change), "since \(bw.first!.date.formatted(.dateTime.month(.abbreviated).day()))")
+                            stat(String(format: "%+.1f", Units.show(change)), "since \(bw.first!.date.formatted(.dateTime.month(.abbreviated).day()))")
                         }
                     }
                     if bw.count > 1 {

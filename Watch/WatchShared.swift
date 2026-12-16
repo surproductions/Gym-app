@@ -29,6 +29,9 @@ struct WatchContext: Codable {
     var waterGoalOz: Double
     var inML: Bool
     var updated: Date
+    /// Weights in kilograms on the iPhone (they're always sent in pounds). Optional so data from an older iPhone app
+    /// still loads.
+    var inKg: Bool? = nil
 }
 
 enum WatchKeys {

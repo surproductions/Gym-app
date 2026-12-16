@@ -71,7 +71,7 @@ final class PhoneBridge: NSObject, WCSessionDelegate {
                             inProgress: live != nil, exercises: exercises,
                             waterOz: Goals.ounces(on: .now, water),
                             waterGoalOz: Goals.waterGoal(person: person, bodyWeight: bodies.last?.weight),
-                            inML: WaterSettings.inML, updated: .now)
+                            inML: WaterSettings.inML, updated: .now, inKg: Units.isKg)
     }
 
     @MainActor

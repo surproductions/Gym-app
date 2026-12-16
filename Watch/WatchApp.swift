@@ -154,7 +154,8 @@ struct HomeView: View {
                                     .foregroundStyle(ex.done ? palette[c.colorIndex % palette.count] : .secondary)
                                 VStack(alignment: .leading, spacing: 1) {
                                     Text(ex.name).font(.footnote.weight(.semibold)).lineLimit(2)
-                                    Text("\(ex.setsDone)/\(ex.targetSets) sets" + (ex.weight.map { " · \(fmt($0)) lb" } ?? ""))
+                                    Text("\(ex.setsDone)/\(ex.targetSets) sets"
+                                         + (ex.weight.map { " · \(fmt(WatchUnits.show($0, kg: c.inKg ?? false))) \(WatchUnits.unit(c.inKg ?? false))" } ?? ""))
                                         .font(.caption2).foregroundStyle(.secondary)
                                 }
                             }
@@ -258,6 +259,9 @@ struct ExerciseScreen: View {
     @State private var loaded = false
 
     private var ex: WatchExercise? { model.ctx?.exercises.first { $0.id == exerciseID } }
+    /// The iPhone shows weights in kilograms: so does this screen (the crown moves 1.25 kg instead of 2.5 lb).
+    private var kg: Bool { model.ctx?.inKg ?? false }
+    private var step: Double { kg ? 1.25 : 2.5 }
 
     var body: some View {
         if let ex {
@@ -279,11 +283,11 @@ struct ExerciseScreen: View {
                     VStack(spacing: 0) {
                         Text("\(fmt(weight))")
                             .font(.system(size: 34, weight: .bold, design: .rounded).monospacedDigit())
-                        Text(ex.assisted ? "lb assist · turn crown" : "lb · turn crown")
+                        Text("\(WatchUnits.unit(kg))" + (ex.assisted ? " assist · turn crown" : " · turn crown"))
                             .font(.caption2).foregroundStyle(.secondary)
                     }
                     .focusable(true)
-                    .digitalCrownRotation($weight, from: 0, through: 600, by: 2.5, sensitivity: .medium,
+                    .digitalCrownRotation($weight, from: 0, through: kg ? 300 : 600, by: step, sensitivity: .medium,
                                           isContinuous: false, isHapticFeedbackEnabled: true)
 
                     // Same-size − and + on either side of the value, evenly spaced.
@@ -304,7 +308,7 @@ struct ExerciseScreen: View {
                     }
 
                     Button {
-                        model.logSet(ex, weight: weight, reps: reps)
+                        model.logSet(ex, weight: WatchUnits.toLb(weight, kg: kg), reps: reps)
                     } label: {
                         Label("Log set", systemImage: "checkmark")
                             .frame(maxWidth: .infinity)
@@ -329,7 +333,8 @@ struct ExerciseScreen: View {
             .onAppear {
                 guard !loaded else { return }
                 loaded = true
-                weight = ex.weight ?? 0
+                // In kilograms, to a tenth like the iPhone shows it (135 lb is 61.2 kg).
+                weight = kg ? (WatchUnits.show(ex.weight ?? 0, kg: true) * 10).rounded() / 10 : (ex.weight ?? 0)
                 reps = ex.lastReps ?? ex.repTop ?? (ex.timed ? 30 : 8)
             }
         } else {
@@ -345,7 +350,17 @@ struct ExerciseScreen: View {
 }
 
 private func fmt(_ v: Double) -> String {
-    v == v.rounded() ? String(Int(v)) : String(format: "%.1f", v)
+    let r = (v * 100).rounded() / 100
+    if r == r.rounded() { return String(Int(r)) }
+    return String(format: r * 10 == (r * 10).rounded() ? "%.1f" : "%.2f", r)
+}
+
+/// Weights come from the iPhone in pounds; these show and read them in the iPhone's unit.
+enum WatchUnits {
+    static let lbPerKg = 2.2046226218
+    static func show(_ lb: Double, kg: Bool) -> Double { kg ? lb / lbPerKg : lb }
+    static func toLb(_ shown: Double, kg: Bool) -> Double { kg ? shown * lbPerKg : shown }
+    static func unit(_ kg: Bool) -> String { kg ? "kg" : "lb" }
 }
 
 private func waterText(_ oz: Double, ml: Bool) -> String {
