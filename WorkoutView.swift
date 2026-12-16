@@ -84,7 +84,7 @@ struct WorkoutView: View {
                 }
 
                 if let s = activeSession {
-                    Section { progressCard(s) }
+                    if staleSession == nil { Section { progressCard(s) } }
                 } else {
                     // The plan's days in order on a rail, then the chosen day as a card (swipe it for the next day).
                     Section { dayRail }
@@ -223,7 +223,9 @@ struct WorkoutView: View {
             .scrollDismissesKeyboard(.immediately)
             // While a workout is going: the day, a live clock, progress and Finish stay on screen.
             .safeAreaInset(edge: .top, spacing: 0) {
-                if let s = activeSession {
+                // Not for a workout left open from an earlier day: its clock would read a day or more, and Finish
+                // there would save it that long. The Unfinished workout card (Finish & save / Resume) handles it.
+                if let s = activeSession, staleSession == nil {
                     WorkoutLiveHeader(session: s, title: day.title, tint: day.color,
                                       done: slots.filter { s.completedIDs.contains($0.id) }.count, total: slots.count) {
                         finish(s)
@@ -966,8 +968,7 @@ struct WorkoutView: View {
 
     /// A workout left open from an earlier day (more than a few hours ago).
     private var staleSession: Session? {
-        guard let s = activeSession, !Calendar.current.isDateInToday(s.startedAt),
-              Date.now.timeIntervalSince(s.startedAt) > 3 * 3600 else { return nil }
+        guard let s = activeSession, s.isStale else { return nil }
         return s
     }
 
@@ -2052,8 +2053,12 @@ struct ResumeWorkoutBar: View {
                         .foregroundStyle(.primary)
                         .lineLimit(1)
                     HStack(spacing: 4) {
-                        Text("\(done) of \(total) done ·")
-                        Text(session.startedAt, style: .timer).monospacedDigit()
+                        if session.isStale {
+                            Text("Unfinished, from \(session.startedAt.formatted(.dateTime.weekday(.wide)))")
+                        } else {
+                            Text("\(done) of \(total) done ·")
+                            Text(session.startedAt, style: .timer).monospacedDigit()
+                        }
                     }
                     .font(.caption)
                     .foregroundStyle(.secondary)

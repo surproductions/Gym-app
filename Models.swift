@@ -57,6 +57,10 @@ final class Session {
     var isFinished: Bool { endedAt != nil }
     var isComplete: Bool { completedIDs.count >= totalCount }
     var duration: TimeInterval { (endedAt ?? .now).timeIntervalSince(startedAt) }
+    /// Still open but started on an earlier day, more than a few hours ago: left unfinished, not in progress.
+    var isStale: Bool {
+        !isFinished && !Calendar.current.isDateInToday(startedAt) && Date.now.timeIntervalSince(startedAt) > 3 * 3600
+    }
 }
 
 /// The weight someone used on an exercise on a given day (one per day per exercise).

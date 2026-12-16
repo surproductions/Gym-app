@@ -420,15 +420,20 @@ private struct NextWorkoutCard: View {
         let muscleText = muscles(day)
         let detail = live.map { "\($0.completedIDs.count) of \($0.totalCount) exercises done" }
             ?? ([ "\(day.exercises.count) exercises" ] + [lastDone(day)].compactMap { $0 }).joined(separator: " · ")
+        // A workout left open from an earlier day: not "in progress" for a day and a half; finish or resume it.
+        let stale = live?.isStale ?? false
 
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 8) {
-                Text(live == nil ? "Up next · Day \(number)" : "In progress · Day \(number)")
+                Text(live == nil ? "Up next · Day \(number)" : stale ? "Unfinished · Day \(number)" : "In progress · Day \(number)")
                     .font(.footnote.weight(.bold))
                     .padding(.horizontal, 10).padding(.vertical, 5)
                     .background(.white.opacity(0.2), in: Capsule())
                 Spacer()
-                if let live {
+                if let live, stale {
+                    Text("from \(live.startedAt.formatted(.dateTime.weekday(.wide)))")
+                        .font(.footnote.weight(.semibold)).opacity(0.9)
+                } else if let live {
                     PulseBadge(tint: .white)
                     TimelineView(.periodic(from: .now, by: 30)) { _ in
                         Text("\(max(1, Int(Date.now.timeIntervalSince(live.startedAt) / 60))) min")
@@ -460,7 +465,7 @@ private struct NextWorkoutCard: View {
                 HStack(spacing: 8) {
                     Image(systemName: live == nil ? "play.fill" : "arrow.right")
                         .symbolEffect(.bounce, value: appeared)
-                    Text(live == nil ? "Start workout" : "Resume workout")
+                    Text(live == nil ? "Start workout" : stale ? "Finish or resume" : "Resume workout")
                 }
                 .font(.headline)
                 .frame(maxWidth: .infinity)

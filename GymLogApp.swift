@@ -408,8 +408,13 @@ struct ResumeAccessoryContent: View {
                 Text(day.title).font(.subheadline.weight(.semibold)).lineLimit(1)
                 if !inline {
                     HStack(spacing: 4) {
-                        Text("\(done) of \(total) done ·")
-                        Text(session.startedAt, style: .timer).monospacedDigit()
+                        // A workout left open from an earlier day: no day-long timer.
+                        if session.isStale {
+                            Text("Unfinished, from \(session.startedAt.formatted(.dateTime.weekday(.wide)))")
+                        } else {
+                            Text("\(done) of \(total) done ·")
+                            Text(session.startedAt, style: .timer).monospacedDigit()
+                        }
                     }
                     .font(.caption)
                     .foregroundStyle(.secondary)
