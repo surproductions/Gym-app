@@ -36,6 +36,24 @@ final class AllScreensTests: XCTestCase {
 
     // MARK: Helpers
 
+    /// Runs the app for `seconds` and returns how much longer than asked that took, split into the part where the
+    /// whole test process was paused (the CI machine freezing the simulator, which says nothing about the app) and
+    /// the rest (the app's main thread busy: a real stall).
+    private func runMeasured(_ seconds: TimeInterval) -> (extra: TimeInterval, paused: TimeInterval) {
+        let meter = PauseMeter()
+        meter.start()
+        let start = Date()
+        RunLoop.main.run(until: Date().addingTimeInterval(seconds))
+        let paused = meter.stop()
+        return (Date().timeIntervalSince(start) - seconds, paused)
+    }
+
+    private func report(_ prefix: String, _ name: String, _ m: (extra: TimeInterval, paused: TimeInterval)) {
+        let note = m.paused > 0.3 ? " (\(String(format: "%.2f", m.paused)) s of it the whole machine was paused)" : ""
+        print("\(prefix) \(name): \(String(format: "%.2f", m.extra)) s over\(note)")
+        XCTAssertLessThan(m.extra - m.paused, 3, "\(name) stalled the app")
+    }
+
     /// Shows a view in its own window and runs the app for a moment. Returns how much longer than asked it took
     /// (a stall makes this large).
     @discardableResult
@@ -46,11 +64,9 @@ final class AllScreensTests: XCTestCase {
         window.rootViewController = host
         window.makeKeyAndVisible()
         windows.append(window)
-        let start = Date()
-        RunLoop.main.run(until: Date().addingTimeInterval(seconds))
-        let extra = Date().timeIntervalSince(start) - seconds
-        print("SCREEN \(name): \(String(format: "%.2f", extra)) s over")
-        XCTAssertLessThan(extra, 3, "\(name) stalled the app")
+        let m = runMeasured(seconds)
+        let extra = m.extra
+        report("SCREEN", name, m)
         // Take this screen down before the next one, so its animations stop and can't slow the next measurement.
         window.isHidden = true
         window.rootViewController?.dismiss(animated: false)
@@ -59,11 +75,7 @@ final class AllScreensTests: XCTestCase {
     }
 
     private func spin(_ label: String, _ seconds: TimeInterval = 1) {
-        let start = Date()
-        RunLoop.main.run(until: Date().addingTimeInterval(seconds))
-        let extra = Date().timeIntervalSince(start) - seconds
-        print("STEP \(label): \(String(format: "%.2f", extra)) s over")
-        XCTAssertLessThan(extra, 3, "\(label) stalled the app")
+        report("STEP", label, runMeasured(seconds))
     }
 
     // MARK: Tabs
@@ -275,6 +287,37 @@ enum Seed {
             }
         }
         return p
+    }
+}
+
+/// Adds up how long the whole test process was frozen. A background thread sleeps in 50 ms steps; it only
+/// oversleeps by a lot when everything was paused (the CI machine stopping the simulator), not when the app's main
+/// thread is busy, since it runs on another core. Two CI runs failed a stall check on screens that take a few
+/// hundredths of a second everywhere else; this tells those pauses apart from the app hanging.
+private final class PauseMeter: @unchecked Sendable {
+    private let lock = NSLock()
+    private var paused: TimeInterval = 0
+    private var running = true
+
+    func start() {
+        Thread.detachNewThread { [self] in
+            var last = Date()
+            while true {
+                lock.lock(); let go = running; lock.unlock()
+                if !go { return }
+                Thread.sleep(forTimeInterval: 0.05)
+                let now = Date()
+                let over = now.timeIntervalSince(last) - 0.05
+                if over > 0.25 { lock.lock(); paused += over; lock.unlock() }
+                last = now
+            }
+        }
+    }
+
+    func stop() -> TimeInterval {
+        lock.lock(); defer { lock.unlock() }
+        running = false
+        return paused
     }
 }
 
