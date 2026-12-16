@@ -1381,11 +1381,13 @@ struct WorkoutView: View {
     private var liveSignature: String {
         guard let s = activeSession else { return "none" }
         let setCount = allSets.filter { Calendar.current.isDateInToday($0.date) }.count
-        return "\(s.id)-\(s.completedIDs.count)-\(setCount)-\(restEnd)-\(restKind)-\(slots.count)-\(travelMode)"
+        // startedAt too: Resume now on an unfinished workout restarts its clock and brings the lock-screen activity back.
+        return "\(s.id)-\(s.startedAt.timeIntervalSince1970)-\(s.completedIDs.count)-\(setCount)-\(restEnd)-\(restKind)-\(slots.count)-\(travelMode)"
     }
 
     private func syncLive() {
-        guard let s = activeSession else { LiveWorkout.end(); return }
+        // A workout left open from an earlier day gets no lock-screen activity: its clock would read a day or more.
+        guard let s = activeSession, !s.isStale else { LiveWorkout.end(); return }
         var exerciseName = "All exercises done"
         var setText = "Tap Finish workout in the app"
         if let slot = currentSlot(in: s) {
