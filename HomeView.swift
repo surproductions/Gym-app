@@ -16,6 +16,7 @@ struct HomeView: View {
     @AppStorage(PlanLibrary.currentKey) private var planIDRaw = PlanLibrary.split5.id
     @State private var store = ProgramStore.shared
     @State private var health = HealthStore.shared
+    @AppStorage(ThemeSettings.key) private var themeID = Theme.classic.id
     @AppStorage(HealthSettings.onKey) private var healthOn = false
     @AppStorage(HealthSettings.eatBackKey) private var eatBack = false
 
@@ -33,7 +34,8 @@ struct HomeView: View {
                         .id("\(p.id)-\(planIDRaw)-\(trainingDaysRaw)-\(store.days.count)")
                 }
             }
-            .themedBackground()
+            // Design B's sky behind Home (unless the theme has its own background), with glass cards on it.
+            .modifier(HomeSky(themeHasBackground: Theme.named(themeID).background != nil))
             .navigationTitle("Home")
             .profileToolbar()
         }
@@ -50,6 +52,22 @@ struct HomeView: View {
                  burnedToday: healthOn && eatBack ? health.activeKcalToday.rounded() : 0)
     }
 
+}
+
+/// Home's background: the time-of-day sky with frosted-glass cards, or the theme's own gradient when it has one.
+private struct HomeSky: ViewModifier {
+    let themeHasBackground: Bool
+
+    func body(content: Content) -> some View {
+        if themeHasBackground {
+            content.themedBackground()
+        } else {
+            content
+                .scrollContentBackground(.hidden)
+                .background { SkyBackground() }
+                .environment(\.glassCards, true)
+        }
+    }
 }
 
 extension PlanContext {

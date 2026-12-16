@@ -756,13 +756,21 @@ struct CardHeader: View {
 /// A rounded card for screens built from a ScrollView.
 struct CardContainer: ViewModifier {
     var padding: CGFloat = 16
+    /// On a sky (Home), cards are frosted glass.
+    @Environment(\.glassCards) private var glass
 
     func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: Design.cardCorner, style: .continuous)
         content
             .padding(padding)
             .frame(maxWidth: .infinity, alignment: .leading)
-            .background(Color(.secondarySystemGroupedBackground),
-                        in: RoundedRectangle(cornerRadius: Design.cardCorner, style: .continuous))
+            .background {
+                if glass {
+                    GlassPanel(shape: shape)
+                } else {
+                    shape.fill(Color(.secondarySystemGroupedBackground))
+                }
+            }
     }
 }
 
