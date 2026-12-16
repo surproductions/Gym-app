@@ -69,11 +69,12 @@ enum Figure3D {
     // MARK: Drawing
 
     /// Where the slow turn swings: the middle angle and how far either side. Moves posed in profile read well from
-    /// a three-quarter front view round to just past the side (30°–120°); further round, a body on a bench ends
-    /// up with the plates over its head. Moves posed facing you (lateral raises, side planks) swing around the
-    /// front instead. Checked against renders of every 30° (AnimationGalleryTests.testRenderAngles).
+    /// a three-quarter front view round to just past the side (30°–105°); much further round, a body on a bench
+    /// ends up with the plates over its head, and a swing lingers at its ends. Moves posed facing you (lateral
+    /// raises, side planks) swing around the front instead. Checked against renders of every 30°
+    /// (AnimationGalleryTests.testRenderAngles) and the full-screen exercise screenshot.
     static func swingRange(_ m: Move) -> (center: Double, amplitude: Double) {
-        (m.frontal || !m.front.isEmpty) ? (0, 40) : (75, 45)
+        (m.frontal || !m.front.isEmpty) ? (0, 40) : (67.5, 37.5)
     }
 
     /// How far the camera looks down. A body lying on a bench or the floor is seen from higher up, so its chest and
