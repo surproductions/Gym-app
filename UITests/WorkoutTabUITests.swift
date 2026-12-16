@@ -68,7 +68,9 @@ final class WorkoutTabUITests: XCTestCase {
         let reps = app.textFields["Reps"].firstMatch
         XCTAssertTrue(reps.waitForExistence(timeout: 10), "No reps field in the set table")
         reps.tap()
+        // Tapping selects the number, so typing replaces it (the deletes are harmless either way).
         reps.typeText(XCUIKeyboardKey.delete.rawValue + XCUIKeyboardKey.delete.rawValue + "12")
+        XCTAssertEqual(reps.value as? String, "12", "The reps field should read 12 after typing")
         let check = app.buttons["Log set 1"].firstMatch
         XCTAssertTrue(check.exists)
         check.tap()

@@ -78,6 +78,8 @@ struct ContentView: View {
             .modifier(WorkoutNudgeWatcher(session: liveSession, loggedSetCount: loggedSets.count, tab: $tab))
             // No scroll bars anywhere, for a cleaner look.
             .scrollIndicators(.hidden)
+            // Tapping a number field selects its number, so typing replaces it (8 → 12) instead of adding to it (128).
+            .modifier(SelectNumbersOnFocus())
             .sensoryFeedback(.selection, trigger: tab)
             .tint(Theme.named(themeID).accent)
             .fontDesign(Theme.named(themeID).font)

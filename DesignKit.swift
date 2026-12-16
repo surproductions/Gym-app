@@ -935,3 +935,20 @@ extension Notification.Name {
     /// The profile sheet closed (settings like units may have changed).
     static let profileClosed = Notification.Name("profileClosed")
 }
+
+// MARK: - Number fields
+
+/// Every number field (weights, reps, body weight, water amounts) selects what's in it when tapped, so typing a new
+/// number replaces the old one. Before, the cursor landed wherever the tap was: typing 12 into an 8 could give 128
+/// (or 812). Text fields for names and notes keep the normal cursor.
+struct SelectNumbersOnFocus: ViewModifier {
+    func body(content: Content) -> some View {
+        content.onReceive(NotificationCenter.default.publisher(for: UITextField.textDidBeginEditingNotification)) { note in
+            guard let field = note.object as? UITextField,
+                  field.keyboardType == .numberPad || field.keyboardType == .decimalPad,
+                  !(field.text ?? "").isEmpty else { return }
+            // After UIKit has placed the cursor from the tap.
+            DispatchQueue.main.async { field.selectAll(nil) }
+        }
+    }
+}
