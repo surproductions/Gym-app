@@ -172,13 +172,17 @@ jobs:
         run: |
           set -o pipefail
           UDID="${{ steps.sim.outputs.udid }}"
-          # If the app hangs, these samples show exactly where its main thread is stuck. sampler.log and memory.log
-          # (shown under Test details) put a time on each sample and on the Mac's free memory, to line up with stalls.
+          # If the tests hang (no output for 90 s), these samples show exactly where the app's main thread is stuck.
+          # Only then: each sample pass keeps a core busy for 20 s to 2 minutes, and run every 20 s it slowed the
+          # app's drawing enough (the main thread waits on the GPU) to fail the stall checks. sampler.log and
+          # memory.log (shown under Test details) put a time on each sample and on the Mac's free memory.
           mkdir -p samples
-          ( set +e; while true; do sleep 20; pid=$(pgrep -x GymLog | head -1); \
-              if [ -n "$pid" ]; then echo "$(date -u +%T) sampling $pid" >> sampler.log; \
-                sample "$pid" 2 -file "samples/s-$(date +%s).txt" >/dev/null 2>&1; \
-                echo "$(date -u +%T) sample done ($?)" >> sampler.log; fi; done ) &
+          ( set +e; while true; do sleep 15; pid=$(pgrep -x GymLog | head -1); \
+              [ -n "$pid" ] && [ -f test.log ] || continue; \
+              quiet=$(( $(date +%s) - $(stat -f %m test.log) )); [ "$quiet" -ge 90 ] || continue; \
+              echo "$(date -u +%T) no test output for ${quiet} s: sampling $pid" >> sampler.log; \
+              sample "$pid" 2 -file "samples/s-$(date +%s).txt" >/dev/null 2>&1; \
+              echo "$(date -u +%T) sample done ($?)" >> sampler.log; done ) &
           SAMPLER=$!
           ( set +e; while true; do \
               echo "$(date -u +%T) free $(memory_pressure -Q 2>/dev/null | grep -o '[0-9]*%' | tail -1)" \

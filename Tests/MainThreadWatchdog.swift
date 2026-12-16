@@ -55,15 +55,24 @@ final class MainThreadWatchdog: @unchecked Sendable {
             let sent = Date()
             DispatchQueue.main.async { answer.mark() }
             var lastSample = Date.distantPast
+            var latest: Sample?
+            var reportedHang = false
             while !answer.marked {
                 Thread.sleep(forTimeInterval: 0.02)
                 let now = Date()
+                // A hang never reaches the test's own report, so say where the main thread is stuck from here.
+                if !reportedHang, now.timeIntervalSince(sent) > 20, let latest {
+                    reportedHang = true
+                    print("STALL hang: the main thread hasn't responded for 20 s. It's here:")
+                    Self.lines(latest).forEach { print("STALL   \($0)") }
+                }
                 guard now.timeIntervalSince(sent) > 0.4, now.timeIntervalSince(lastSample) >= 0.2 else { continue }
                 lastSample = now
                 let n = Self.capture(port: port, low: stackLow, high: stackHigh, state: state, into: frames,
                                      capacity: capacity)
                 guard n > 0 else { continue }
                 let sample = Sample(at: now, frames: Array(UnsafeBufferPointer(start: frames, count: n)))
+                latest = sample
                 lock.lock()
                 taken.append(sample)
                 if taken.count > 3000 { taken.removeFirst(1000) }
