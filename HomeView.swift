@@ -15,6 +15,9 @@ struct HomeView: View {
     @AppStorage("trainingDays") private var trainingDaysRaw = "2,3,4,5,6"
     @AppStorage(PlanLibrary.currentKey) private var planIDRaw = PlanLibrary.split5.id
     @State private var store = ProgramStore.shared
+    @State private var health = HealthStore.shared
+    @AppStorage(HealthSettings.onKey) private var healthOn = false
+    @AppStorage(HealthSettings.eatBackKey) private var eatBack = false
 
     private let cal = Calendar.current
 
@@ -42,7 +45,9 @@ struct HomeView: View {
                  sets: sets.filter { $0.personID == p.id },
                  foods: foods.filter { $0.personID == p.id },
                  water: water.filter { $0.personID == p.id },
-                 bodyWeights: bodyWeights.filter { $0.personID == p.id })
+                 bodyWeights: bodyWeights.filter { $0.personID == p.id },
+                 // The same goal as Food & Water: with "add burned calories" on, today's burn is added to it.
+                 burnedToday: healthOn && eatBack ? health.activeKcalToday.rounded() : 0)
     }
 
 }
@@ -91,8 +96,12 @@ struct HomeData {
     let finished: [Session]
     private let trainedDays: Set<Date>
 
+    /// Calories burned today that count toward the calorie goal (0 unless eat-back is on).
+    let burnedToday: Double
+
     init(person: Person, sessions: [Session], sets: [SetEntry], foods: [FoodEntry], water: [WaterEntry],
-         bodyWeights: [BodyWeight]) {
+         bodyWeights: [BodyWeight], burnedToday: Double = 0) {
+        self.burnedToday = burnedToday
         self.person = person
         self.sessions = sessions
         self.sets = sets
@@ -111,7 +120,8 @@ struct HomeData {
     var bodyWeight: Double? { bodyWeights.last?.weight }
 
     var calorieTarget: Double {
-        person.calorieTarget ?? FoodTargets.suggestedCalories(person: person, bodyWeight: bodyWeight, goal: person.goalWeight)
+        (person.calorieTarget ?? FoodTargets.suggestedCalories(person: person, bodyWeight: bodyWeight, goal: person.goalWeight))
+            + burnedToday
     }
     var proteinTarget: Double {
         person.proteinTarget ?? FoodTargets.suggestedProtein(person: person, goal: person.goalWeight, bodyWeight: bodyWeight)

@@ -504,11 +504,20 @@ struct StrengthSection: View {
             let pts = points(ex)
             Section {
                 VStack(alignment: .leading, spacing: 12) {
-                    Picker("Lift", selection: Binding(get: { ex.id }, set: { pickedID = $0 })) {
-                        ForEach(all, id: \.id) { Text($0.name).tag($0.id) }
+                    // The range stays here even when a range has no sets, so you can always switch back.
+                    HStack {
+                        Picker("Lift", selection: Binding(get: { ex.id }, set: { pickedID = $0 })) {
+                            ForEach(all, id: \.id) { Text($0.name).tag($0.id) }
+                        }
+                        .pickerStyle(.menu)
+                        .padding(.leading, -10)
+                        Spacer(minLength: 8)
+                        Picker("Range", selection: $months) {
+                            Text("1M").tag(1); Text("3M").tag(3); Text("1Y").tag(12)
+                        }
+                        .pickerStyle(.segmented)
+                        .frame(width: 132)
                     }
-                    .pickerStyle(.menu)
-                    .padding(.leading, -10)
                     if let last = pts.last {
                         let change = last.value - (pts.first?.value ?? last.value)
                         HStack(alignment: .firstTextBaseline, spacing: 6) {
@@ -520,12 +529,6 @@ struct StrengthSection: View {
                                     .font(.subheadline.weight(.bold))
                                     .foregroundStyle(change > 0 ? .green : .red)
                             }
-                            Spacer()
-                            Picker("Range", selection: $months) {
-                                Text("1M").tag(1); Text("3M").tag(3); Text("1Y").tag(12)
-                            }
-                            .pickerStyle(.segmented)
-                            .frame(width: 140)
                         }
                     }
                     if pts.count >= 2 {
@@ -547,7 +550,8 @@ struct StrengthSection: View {
                         .animation(Design.spring, value: months)
                         .animation(Design.spring, value: ex.id)
                     } else {
-                        Text("Log \(ex.name) on a couple of days to see your strength line.")
+                        Text(pts.isEmpty ? "No \(ex.name) in this range yet. Try a longer range."
+                                         : "Log \(ex.name) on a couple of days to see your strength line.")
                             .font(.subheadline).foregroundStyle(.secondary)
                     }
                 }

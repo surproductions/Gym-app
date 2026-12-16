@@ -1392,6 +1392,7 @@ struct ExerciseRow: View {
         }
         .onChange(of: focus.wrappedValue) { old, new in
             if old == exercise.id && new != exercise.id { commit() }
+            if old == exercise.id + "#reps" && new != old && reps < 1 { reps = defaultReps }
         }
     }
 
@@ -1553,7 +1554,10 @@ struct ExerciseRow: View {
                 .frame(width: 70, height: 36)
                 .background(Design.tileFill, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                 .accessibilityLabel("Weight for set \(todaySets.count + 1)")
-            TextField("0", value: $reps, format: .number)
+            // Typed reps count right away, so tapping the check straight after typing logs the new number.
+            TextField("0", text: Binding(
+                get: { reps > 0 ? "\(reps)" : "" },
+                set: { reps = min(repRange.upperBound, Int($0.filter(\.isNumber).prefix(3)) ?? 0) }))
                 .keyboardType(.numberPad)
                 .multilineTextAlignment(.center)
                 .focused(focus, equals: exercise.id + "#reps")
@@ -1608,10 +1612,14 @@ struct ExerciseRow: View {
         .buttonStyle(PressableStyle())
     }
 
+    /// What the reps go back to when the field is left empty.
+    private var defaultReps: Int { todaySets.last?.reps ?? exercise.repTop ?? (exercise.isTimed ? 30 : 8) }
+
     private func logCurrent() {
         commit()
         focus.wrappedValue = nil
-        onLogSet(Units.parse(text) ?? current ?? 0, max(1, reps))
+        if reps < 1 { reps = defaultReps }
+        onLogSet(Units.parse(text) ?? current ?? 0, reps)
         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
     }
 
@@ -1692,6 +1700,7 @@ struct WorkoutLiveHeader: View {
     let done: Int
     let total: Int
     let onFinish: () -> Void
+    @State private var confirmEarly = false
 
     var body: some View {
         VStack(spacing: 8) {
@@ -1706,7 +1715,10 @@ struct WorkoutLiveHeader: View {
                 }
                 Spacer()
                 Text("\(done) of \(total)").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
-                Button(action: onFinish) {
+                // It's always on screen, so finishing with exercises left asks first.
+                Button {
+                    if done < total { confirmEarly = true } else { onFinish() }
+                } label: {
                     Text("Finish").font(.subheadline.weight(.bold))
                         .padding(.horizontal, 16).frame(height: 36)
                         .background(done == 0 ? Color.secondary.opacity(0.25) : Color.green, in: Capsule())
@@ -1715,6 +1727,12 @@ struct WorkoutLiveHeader: View {
                 .buttonStyle(PressableStyle())
                 .disabled(done == 0)
                 .accessibilityLabel("Finish workout")
+                .confirmationDialog("Finish this workout?", isPresented: $confirmEarly, titleVisibility: .visible) {
+                    Button("Finish workout", action: onFinish)
+                    Button("Keep going", role: .cancel) {}
+                } message: {
+                    Text("\(done) of \(total) exercises done. It saves to your calendar as a partial day.")
+                }
             }
             HStack(spacing: 4) {
                 ForEach(0..<max(total, 1), id: \.self) { i in
