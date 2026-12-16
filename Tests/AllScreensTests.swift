@@ -20,6 +20,7 @@ final class AllScreensTests: XCTestCase {
                                        configurations: ModelConfiguration(isStoredInMemoryOnly: true))
         person = Seed.fill(container.mainContext)
         UserDefaults.standard.set(person.id.uuidString, forKey: "activePersonID")
+        MainThreadWatchdog.start()
     }
 
     override func tearDown() async throws {
@@ -39,19 +40,40 @@ final class AllScreensTests: XCTestCase {
     /// Runs the app for `seconds` and returns how much longer than asked that took, split into the part where the
     /// whole test process was paused (the CI machine freezing the simulator, which says nothing about the app) and
     /// the rest (the app's main thread busy: a real stall).
-    private func runMeasured(_ seconds: TimeInterval) -> (extra: TimeInterval, paused: TimeInterval) {
+    private struct Measured {
+        let extra: TimeInterval
+        let paused: TimeInterval
+        let start: Date
+        let end: Date
+    }
+
+    private func runMeasured(_ seconds: TimeInterval) -> Measured {
         let meter = PauseMeter()
         meter.start()
         let start = Date()
         RunLoop.main.run(until: Date().addingTimeInterval(seconds))
         let paused = meter.stop()
-        return (Date().timeIntervalSince(start) - seconds, paused)
+        let end = Date()
+        return Measured(extra: end.timeIntervalSince(start) - seconds, paused: paused, start: start, end: end)
     }
 
-    private func report(_ prefix: String, _ name: String, _ m: (extra: TimeInterval, paused: TimeInterval)) {
+    private func report(_ prefix: String, _ name: String, _ m: Measured) {
         let note = m.paused > 0.3 ? " (\(String(format: "%.2f", m.paused)) s of it the whole machine was paused)" : ""
         print("\(prefix) \(name): \(String(format: "%.2f", m.extra)) s over\(note)")
+        if m.extra - m.paused > 1 { printStacks(name, m) }
         XCTAssertLessThan(m.extra - m.paused, 3, "\(name) stalled the app")
+    }
+
+    /// Where the main thread was while it was stuck: the first, middle and last of the watchdog's samples.
+    private func printStacks(_ name: String, _ m: Measured) {
+        let samples = MainThreadWatchdog.samples(from: m.start, to: m.end)
+        print("STALL \(name): \(samples.count) samples of the main thread while it didn't respond")
+        guard let first = samples.first else { return }
+        let picks = samples.count < 3 ? samples : [first, samples[samples.count / 2], samples[samples.count - 1]]
+        for s in picks {
+            print("STALL \(name) at +\(String(format: "%.1f", s.at.timeIntervalSince(m.start))) s:")
+            MainThreadWatchdog.lines(s).forEach { print("STALL   \($0)") }
+        }
     }
 
     /// Shows a view in its own window and runs the app for a moment. Returns how much longer than asked it took
