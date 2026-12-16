@@ -49,13 +49,30 @@ struct CalendarView: View {
         Set(trainingDaysRaw.split(separator: ",").compactMap { Int($0) })
     }
 
-    private var finished: [Session] {
-        guard let p = person else { return [] }
-        return sessions.filter { $0.personID == p.id && $0.isFinished }
+    /// What the grid, summary and stats look up for each day, worked out in one pass over the data. Looking each
+    /// day up on its own scanned every session and water entry a few hundred times per redraw, which got slow with
+    /// months of history (and the calendar redraws whenever a set is logged).
+    private struct DayIndex {
+        /// This person's finished workouts, oldest first.
+        var finished: [Session] = []
+        /// The same workouts by the start of their day.
+        var byDay: [Date: [Session]] = [:]
+        /// This person's water by the start of each day.
+        var waterByDay: [Date: Double] = [:]
+        var bodyWeight: Double?
+        var trainingDays: Set<Int> = []
     }
 
-    private func sessions(on date: Date) -> [Session] {
-        finished.filter { cal.isDate($0.startedAt, inSameDayAs: date) }
+    private func makeIndex() -> DayIndex {
+        var ix = DayIndex()
+        ix.trainingDays = trainingDays
+        guard let p = person else { return ix }
+        let id = p.id
+        ix.finished = sessions.filter { $0.personID == id && $0.isFinished }
+        for s in ix.finished { ix.byDay[cal.startOfDay(for: s.startedAt), default: []].append(s) }
+        for w in water where w.personID == id { ix.waterByDay[cal.startOfDay(for: w.date), default: 0] += w.ounces }
+        ix.bodyWeight = bodyWeights.last { $0.personID == id }?.weight
+        return ix
     }
 
     private var healthApplies: Bool {
@@ -67,14 +84,14 @@ struct CalendarView: View {
         healthApplies ? health.historyByDay[cal.startOfDay(for: date)] ?? [] : []
     }
 
-    private func status(for date: Date) -> DayStatus {
-        let s = sessions(on: date)
+    private func status(for date: Date, _ ix: DayIndex) -> DayStatus {
+        let s = ix.byDay[cal.startOfDay(for: date)] ?? []
         if !s.isEmpty { return s.contains(where: \.isComplete) ? .full : .partial }
         if !healthWorkouts(on: date).isEmpty { return .other }
         guard let p = person else { return .none }
         let today = cal.startOfDay(for: .now)
-        let firstDay = cal.startOfDay(for: min(p.createdAt, finished.first?.startedAt ?? p.createdAt))
-        if date < today, date >= firstDay, trainingDays.contains(cal.component(.weekday, from: date)) {
+        let firstDay = cal.startOfDay(for: min(p.createdAt, ix.finished.first?.startedAt ?? p.createdAt))
+        if date < today, date >= firstDay, ix.trainingDays.contains(cal.component(.weekday, from: date)) {
             return .missed
         }
         return .none
@@ -90,21 +107,22 @@ struct CalendarView: View {
     }
 
     var body: some View {
+        let ix = makeIndex()
         NavigationStack {
             ScrollView {
                 VStack(spacing: 20) {
                     PersonPicker()
-                    summaryHero.staggeredAppear(0)
+                    summaryHero(ix).staggeredAppear(0)
                     VStack(spacing: 14) {
                         monthHeader
-                        grid
+                        grid(ix)
                         legend
                     }
                     .card()
                     .staggeredAppear(1)
                     healthPrompt
-                    stats
-                    yearChart
+                    stats(ix)
+                    yearChart(ix)
                 }
                 .padding()
             }
@@ -145,13 +163,12 @@ struct CalendarView: View {
     }
 
     /// Days in a row on your training days (rest days don't break it; a missed training day does).
-    private var streak: Int {
+    private func streak(_ ix: DayIndex) -> Int {
         // Worked out from sets of days up front, so it stays quick however long the history is.
-        let trained = Set(finished.map { cal.startOfDay(for: $0.startedAt) })
-            .union(healthApplies ? Set(health.historyByDay.keys) : [])
+        let trained = Set(ix.byDay.keys).union(healthApplies ? Set(health.historyByDay.keys) : [])
         let today = cal.startOfDay(for: .now)
-        let firstDay = cal.startOfDay(for: min(person?.createdAt ?? today, finished.first?.startedAt ?? today))
-        let days = trainingDays
+        let firstDay = cal.startOfDay(for: min(person?.createdAt ?? today, ix.finished.first?.startedAt ?? today))
+        let days = ix.trainingDays
         var count = 0
         var day = today
         while day >= firstDay {
@@ -167,24 +184,24 @@ struct CalendarView: View {
     }
 
     /// Training days so far this month, and how many of them you made.
-    private var monthProgress: (went: Int, planned: Int) {
+    private func monthProgress(_ ix: DayIndex) -> (went: Int, planned: Int) {
         let today = cal.startOfDay(for: .now)
         let thisMonth = cal.startOfMonth(for: .now)
         guard let range = cal.range(of: .day, in: .month, for: thisMonth) else { return (0, 0) }
         var went = 0, planned = 0
         for d in range {
             guard let date = cal.date(byAdding: .day, value: d - 1, to: thisMonth), date <= today else { continue }
-            let st = status(for: date)
-            let isTraining = trainingDays.contains(cal.component(.weekday, from: date))
+            let st = status(for: date, ix)
+            let isTraining = ix.trainingDays.contains(cal.component(.weekday, from: date))
             if st == .full || st == .partial || st == .other { went += 1 }
             if isTraining || st == .full || st == .partial || st == .other { planned += 1 }
         }
         return (went, planned)
     }
 
-    private var summaryHero: some View {
-        let s = streak
-        let m = monthProgress
+    private func summaryHero(_ ix: DayIndex) -> some View {
+        let s = streak(ix)
+        let m = monthProgress(ix)
         let ratio = m.planned > 0 ? Double(m.went) / Double(m.planned) : 0
         return HStack(spacing: 18) {
             ZStack {
@@ -215,7 +232,7 @@ struct CalendarView: View {
         .accessibilityElement(children: .combine)
     }
 
-    private var grid: some View {
+    private func grid(_ ix: DayIndex) -> some View {
         let symbols = shiftedWeekdaySymbols()
         let columns = Array(repeating: GridItem(.flexible(), spacing: 6), count: 7)
         return LazyVGrid(columns: columns, spacing: 6) {
@@ -225,21 +242,20 @@ struct CalendarView: View {
             }
             ForEach((0..<leadingBlanks).map { "blank-\($0)" }, id: \.self) { _ in Color.clear.frame(height: 44) }
             ForEach(daysInMonth, id: \.self) { date in
-                dayCell(date)
+                dayCell(date, ix)
             }
         }
     }
 
-    private func waterHit(_ date: Date) -> Bool {
+    private func waterHit(_ date: Date, _ ix: DayIndex) -> Bool {
         guard let p = person else { return false }
-        let bw = bodyWeights.last { $0.personID == p.id }?.weight
-        let mine = water.filter { $0.personID == p.id }
-        return Goals.ounces(on: date, mine) >= Goals.waterGoal(person: p, bodyWeight: bw, on: date)
+        let drank = ix.waterByDay[cal.startOfDay(for: date)] ?? 0
+        return drank >= Goals.waterGoal(person: p, bodyWeight: ix.bodyWeight, on: date)
     }
 
-    private func dayCell(_ date: Date) -> some View {
-        let st = status(for: date)
-        let drank = !(date > cal.startOfDay(for: .now)) && waterHit(date)
+    private func dayCell(_ date: Date, _ ix: DayIndex) -> some View {
+        let st = status(for: date, ix)
+        let drank = !(date > cal.startOfDay(for: .now)) && waterHit(date, ix)
         let isToday = cal.isDateInToday(date)
         let isFuture = date > cal.startOfDay(for: .now)
         return Button {
@@ -309,7 +325,7 @@ struct CalendarView: View {
     }
 
     /// Workouts per month for the last 12 months: Gym Log sessions plus other Health workouts.
-    private var yearChart: some View {
+    private func yearChart(_ ix: DayIndex) -> some View {
         struct Bar: Identifiable {
             let month: Date
             let source: String
@@ -321,8 +337,7 @@ struct CalendarView: View {
         var bars: [Bar] = []
         var activeDays: [Int] = []
         for m in months {
-            let gymDays = Set(finished.filter { cal.isDate($0.startedAt, equalTo: m, toGranularity: .month) }
-                .map { cal.startOfDay(for: $0.startedAt) })
+            let gymDays = Set(ix.byDay.keys.filter { cal.isDate($0, equalTo: m, toGranularity: .month) })
             let otherDays = healthApplies
                 ? Set(health.historyByDay.keys.filter { cal.isDate($0, equalTo: m, toGranularity: .month) }).subtracting(gymDays)
                 : []
@@ -371,10 +386,10 @@ struct CalendarView: View {
         }
     }
 
-    private var stats: some View {
+    private func stats(_ ix: DayIndex) -> some View {
         let days = daysInMonth
-        let statuses = days.map { status(for: $0) }
-        let monthSessions = finished.filter { cal.isDate($0.startedAt, equalTo: month, toGranularity: .month) }
+        let statuses = days.map { status(for: $0, ix) }
+        let monthSessions = ix.finished.filter { cal.isDate($0.startedAt, equalTo: month, toGranularity: .month) }
         let total = monthSessions.reduce(0) { $0 + $1.duration }
         let full = statuses.filter { $0 == .full }.count
         let partial = statuses.filter { $0 == .partial }.count

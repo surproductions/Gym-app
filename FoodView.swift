@@ -34,7 +34,20 @@ struct FoodView: View {
         return foods.filter { $0.personID == p.id }
     }
 
-    private var today: [FoodEntry] { mine.filter { Calendar.current.isDateInToday($0.date) } }
+    /// Today's entries, newest first. Foods are sorted newest first, so this stops at the first one from before
+    /// today instead of reading the whole history (the Food tab asks for this several times per redraw).
+    private var today: [FoodEntry] {
+        guard let p = person else { return [] }
+        let cal = Calendar.current
+        let start = cal.startOfDay(for: .now)
+        let end = cal.date(byAdding: .day, value: 1, to: start) ?? .distantFuture
+        var out: [FoodEntry] = []
+        for e in foods {
+            if e.date < start { break }
+            if e.date < end && e.personID == p.id { out.append(e) }
+        }
+        return out
+    }
 
     private var latestBodyWeight: Double? {
         guard let p = person else { return nil }

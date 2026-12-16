@@ -172,6 +172,19 @@ jobs:
         run: |
           set -o pipefail
           UDID="${{ steps.sim.outputs.udid }}"
+          # If the app hangs, these samples show exactly where its main thread is stuck. sampler.log and memory.log
+          # (shown under Test details) put a time on each sample and on the Mac's free memory, to line up with stalls.
+          mkdir -p samples
+          ( set +e; while true; do sleep 20; pid=$(pgrep -x GymLog | head -1); \
+              if [ -n "$pid" ]; then echo "$(date -u +%T) sampling $pid" >> sampler.log; \
+                sample "$pid" 2 -file "samples/s-$(date +%s).txt" >/dev/null 2>&1; \
+                echo "$(date -u +%T) sample done ($?)" >> sampler.log; fi; done ) &
+          SAMPLER=$!
+          ( set +e; while true; do \
+              echo "$(date -u +%T) free $(memory_pressure -Q 2>/dev/null | grep -o '[0-9]*%' | tail -1)" \
+                "$(vm_stat | awk '/Pageouts|Swapins|Swapouts/ { gsub(/\./, "", $NF); printf "%s %s  ", $1, $NF }')" >> memory.log; \
+              sleep 5; done ) &
+          MEMLOG=$!
           # Chasing an intermittent failure: the same tests in 8 fresh launches, each on a just-erased simulator like
           # a normal run's, so a problem that shows up 1 time in 4 most likely shows up here (with its stall stacks).
           if [ -n "$REPEAT_TESTS" ]; then
@@ -193,14 +206,10 @@ jobs:
                 || FAILED=$((FAILED + 1))
             done
             echo "REPEAT done: $FAILED of 8 runs failed"
+            kill $SAMPLER $MEMLOG 2>/dev/null || true
             [ "$FAILED" -eq 0 ]
             exit
           fi
-          # If the app hangs, these samples show exactly where its main thread is stuck.
-          mkdir -p samples
-          ( set +e; while true; do sleep 20; pid=$(pgrep -x GymLog | head -1); \
-              if [ -n "$pid" ]; then sample "$pid" 2 -file "samples/s-$(date +%s).txt" >/dev/null 2>&1; fi; done ) &
-          SAMPLER=$!
           xcodebuild -project GymLog.xcodeproj -scheme GymLog \
             -destination "platform=iOS Simulator,id=$UDID" \
             -derivedDataPath build \
@@ -209,14 +218,16 @@ jobs:
             ${{ inputs.gallery && '-only-testing:GymLogTests/AnimationGalleryTests' || '' }} \
             ${{ inputs.screens && '-only-testing:GymLogTests/ScreenshotTests' || '-skip-testing:GymLogTests/ScreenshotTests' }} \
             test 2>&1 | tee test.log | grep -E "Test Case .*(passed|failed)|error:|Executed [0-9]+ test|\*\* TEST|PROBE|SCREEN |STEP |STALL" \
-            || { echo "---- end of the log ----"; tail -60 test.log; kill $SAMPLER 2>/dev/null; \
+            || { echo "---- end of the log ----"; tail -60 test.log; kill $SAMPLER $MEMLOG 2>/dev/null; \
                  for f in $(ls -t samples/*.txt 2>/dev/null | head -3); do echo "==== SAMPLE $f"; \
                    awk '/^Call graph:/{p=1} /^Total number in stack/{p=0} p' "$f" | head -120; done; exit 1; }
-          kill $SAMPLER 2>/dev/null || true
+          kill $SAMPLER $MEMLOG 2>/dev/null || true
 
       - name: Test details
         if: always()
         run: |
+          echo "---- sampler"; cat sampler.log 2>/dev/null || true
+          echo "---- memory"; cat memory.log 2>/dev/null || true
           grep -E "ANATOMY|^(Back|Bench|Pull|Push|Squat|.*: (near|far|hand|foot|body) )" test.log | head -120 || true
           grep -A60 "Unnatural movement" test.log | head -80 || true
           # A test that crashes never prints "passed" or "failed"; show why.

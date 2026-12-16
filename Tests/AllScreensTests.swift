@@ -67,7 +67,11 @@ final class AllScreensTests: XCTestCase {
     /// Where the main thread was while it was stuck: the first, middle and last of the watchdog's samples.
     private func printStacks(_ name: String, _ m: Measured) {
         let samples = MainThreadWatchdog.samples(from: m.start, to: m.end)
-        print("STALL \(name): \(samples.count) samples of the main thread while it didn't respond")
+        let clock = DateFormatter()
+        clock.dateFormat = "HH:mm:ss"
+        clock.timeZone = TimeZone(identifier: "UTC")
+        print("STALL \(name): \(samples.count) samples of the main thread while it didn't respond, between "
+              + "\(clock.string(from: m.start)) and \(clock.string(from: m.end)) UTC")
         guard let first = samples.first else { return }
         let picks = samples.count < 3 ? samples : [first, samples[samples.count / 2], samples[samples.count - 1]]
         for s in picks {
