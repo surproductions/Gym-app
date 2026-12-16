@@ -412,7 +412,8 @@ private struct NextWorkoutCard: View {
     var body: some View {
         let live = data.live
         let day = live.map { Program.day($0.dayID) } ?? data.nextDay
-        let minutes = day.exercises.reduce(0) { $0 + $1.sets * ($1.rest + 45) } / 60
+        // The same estimate as the Workout tab's day card, so both say the same time.
+        let minutes = ShortOnTime.estimateMinutes(day.exercises)
         // The day's own colour, the same as its button on the Workout tab (Day 2 is blue, and so on).
         let tint = day.color
         let number = Program.index(of: day.id) + 1
