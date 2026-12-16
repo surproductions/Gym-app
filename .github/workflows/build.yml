@@ -15,10 +15,14 @@ on:
         description: "Build a separate test copy (\"Gym Log Test\") that installs next to the real app"
         type: boolean
         default: false
+      repeat_tests:
+        description: "Chase an intermittent failure: run only these tests (comma-separated, like GymLogTests/AllScreensTests/testOtherScreensOpen) 8 times, each on a freshly erased simulator (no IPA)"
+        type: string
+        default: ""
 
 jobs:
   build:
-    if: ${{ !inputs.gallery && !inputs.screens }}
+    if: ${{ !inputs.gallery && !inputs.screens && !inputs.repeat_tests }}
     runs-on: macos-15
     permissions:
       contents: write   # to publish the IPA as a release download
@@ -163,15 +167,42 @@ jobs:
           echo "udid=$UDID" >> "$GITHUB_OUTPUT"
 
       - name: Run unit tests on the simulator
+        env:
+          REPEAT_TESTS: ${{ inputs.repeat_tests }}
         run: |
           set -o pipefail
+          UDID="${{ steps.sim.outputs.udid }}"
+          # Chasing an intermittent failure: the same tests in 8 fresh launches, each on a just-erased simulator like
+          # a normal run's, so a problem that shows up 1 time in 4 most likely shows up here (with its stall stacks).
+          if [ -n "$REPEAT_TESTS" ]; then
+            ONLY=""
+            for t in $(echo "$REPEAT_TESTS" | tr ',' ' '); do ONLY="$ONLY -only-testing:$t"; done
+            xcodebuild -project GymLog.xcodeproj -scheme GymLog -destination "platform=iOS Simulator,id=$UDID" \
+              -derivedDataPath build CODE_SIGNING_ALLOWED=NO build-for-testing > build.log 2>&1 \
+              || { tail -60 build.log; exit 1; }
+            FAILED=0
+            for i in 1 2 3 4 5 6 7 8; do
+              echo "REPEAT $i of 8, on a freshly erased simulator"
+              xcrun simctl shutdown "$UDID" >/dev/null 2>&1 || true
+              xcrun simctl erase "$UDID"
+              xcodebuild -project GymLog.xcodeproj -scheme GymLog -destination "platform=iOS Simulator,id=$UDID" \
+                -derivedDataPath build CODE_SIGNING_ALLOWED=NO \
+                -test-timeouts-enabled YES -default-test-execution-time-allowance 180 -maximum-test-execution-time-allowance 300 \
+                $ONLY test-without-building 2>&1 | tee -a test.log \
+                | grep -E "Test Case .*(passed|failed)|error:|Executed [0-9]+ test|SCREEN |STEP |STALL" \
+                || FAILED=$((FAILED + 1))
+            done
+            echo "REPEAT done: $FAILED of 8 runs failed"
+            [ "$FAILED" -eq 0 ]
+            exit
+          fi
           # If the app hangs, these samples show exactly where its main thread is stuck.
           mkdir -p samples
           ( set +e; while true; do sleep 20; pid=$(pgrep -x GymLog | head -1); \
               if [ -n "$pid" ]; then sample "$pid" 2 -file "samples/s-$(date +%s).txt" >/dev/null 2>&1; fi; done ) &
           SAMPLER=$!
           xcodebuild -project GymLog.xcodeproj -scheme GymLog \
-            -destination "platform=iOS Simulator,id=${{ steps.sim.outputs.udid }}" \
+            -destination "platform=iOS Simulator,id=$UDID" \
             -derivedDataPath build \
             CODE_SIGNING_ALLOWED=NO \
             -test-timeouts-enabled YES -default-test-execution-time-allowance 180 -maximum-test-execution-time-allowance 300 \
