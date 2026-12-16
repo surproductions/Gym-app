@@ -34,7 +34,8 @@ enum SnapshotWriter {
         let cal = Calendar.current
         let finished = Planner.finishedSorted(sessions, personID: person.id)
         let next = Planner.nextDay(finished: finished)
-        let live = sessions.first { $0.personID == person.id && !$0.isFinished }
+        // A workout left open from an earlier day isn't in progress: the app shows it as unfinished.
+        let live = sessions.first { $0.personID == person.id && !$0.isFinished && !$0.isStale }
         let todays = finished.filter { cal.isDateInToday($0.startedAt) }
 
         var current = next
