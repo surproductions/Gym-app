@@ -251,6 +251,51 @@ final class AnimationGalleryTests: XCTestCase {
         XCTAssertGreaterThan(dumped, 10)
     }
 
+    /// Every built-in move exactly as written (key poses with their reach points and fixed angles, timing, equipment),
+    /// as GEOMSPEC JSON lines, for checking all of them through the whole rep: how the in-between poses move, any
+    /// sudden jumps, and the loop back to the start.
+    func testDumpMoveSpecs() throws {
+        func d(_ x: CGFloat) -> Double { (Double(x) * 1000).rounded() / 1000 }
+        func limb(_ l: LimbSpec) -> [String: Any] {
+            switch l {
+            case .ik(let p, let h): return ["ik": [d(p.x), d(p.y), d(h.dx), d(h.dy)]]
+            case .fk(let a, let b): return ["fk": [a, b]]
+            }
+        }
+        var dumped = 0
+        for e in entries {
+            let m = e.move
+            var props: [[Any]] = []
+            for p in m.props {
+                switch p {
+                case .bench(let x0, let x1, let y): props.append(["bench", d(x0), d(x1), d(y)])
+                case .incline(let a, let b): props.append(["incline", d(a.x), d(a.y), d(b.x), d(b.y)])
+                case .pad(let a, let b): props.append(["pad", d(a.x), d(a.y), d(b.x), d(b.y)])
+                case .pullBar(let c): props.append(["pullBar", d(c.x), d(c.y)])
+                case .dipBar(let c): props.append(["dipBar", d(c.x), d(c.y)])
+                case .box(let r): props.append(["box", d(r.minX), d(r.minY), d(r.maxX), d(r.maxY)])
+                case .wall(let x): props.append(["wall", d(x)])
+                }
+            }
+            let frames: [[String: Any]] = m.frames.map { p in
+                ["hip": [d(p.hip.x), d(p.hip.y)], "lean": p.lean, "na": limb(p.na), "fa": limb(p.fa), "nl": limb(p.nl),
+                 "fl": limb(p.fl), "gear": "\(p.gear)", "nfa": d(p.nearForearm), "ffa": d(p.farForearm)]
+            }
+            let front: [[String: Any]] = m.front.map { f in
+                ["abduct": f.abduct, "elbow": f.elbow, "side": f.side, "gear": "\(f.gear)", "oneArm": f.oneArm, "forward": f.forward]
+            }
+            var spec: [String: Any] = ["names": e.names, "seconds": m.seconds, "cycle": m.cycle, "slowDown": m.slowDown,
+                                       "frontal": m.frontal, "benchSide": d(m.benchSide), "props": props,
+                                       "frames": frames, "front": front]
+            if let c = m.cable { spec["cable"] = [d(c.x), d(c.y)] }
+            if let l = m.landmine { spec["landmine"] = [d(l.x), d(l.y)] }
+            let data = try JSONSerialization.data(withJSONObject: spec, options: [.sortedKeys])
+            print("GEOMSPEC " + String(decoding: data, as: UTF8.self))
+            dumped += 1
+        }
+        XCTAssertGreaterThan(dumped, 40)
+    }
+
     /// Prints a page as numbered base64 pieces between GALLERY markers, twice (a piece swallowed by other log lines
     /// is filled in by the second copy).
     private func emit(page: Int, _ data: Data) {
