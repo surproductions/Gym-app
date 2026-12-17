@@ -78,13 +78,15 @@ final class AnimationGalleryTests: XCTestCase {
         /// Label, move, the moment to show, and a camera pitch (nil = the figure's own).
         let rows: [(String, Move, Double, Double?)]
         let yaws: [Double]
+        /// Each figure's size (bigger for close-ups).
+        var cell = CGSize(width: 110, height: 104)
 
         var body: some View {
             VStack(alignment: .leading, spacing: 4) {
                 HStack(spacing: 4) {
                     Text("yaw →").font(.system(size: 10, weight: .semibold)).frame(width: 130, alignment: .leading)
                     ForEach(yaws, id: \.self) { y in
-                        Text("\(Int(y))°").font(.system(size: 10, weight: .semibold)).frame(width: 110)
+                        Text("\(Int(y))°").font(.system(size: 10, weight: .semibold)).frame(width: cell.width)
                     }
                 }
                 ForEach(Array(rows.enumerated()), id: \.offset) { _, row in
@@ -96,7 +98,7 @@ final class AnimationGalleryTests: XCTestCase {
                                 Figure3D.draw(row.1, time: row.2, yaw: y, ctx: ctx, size: size, accent: .blue,
                                               muscles: MuscleHighlight([.chest, .triceps]), pitch: row.3)
                             }
-                            .frame(width: 110, height: 104)
+                            .frame(width: cell.width, height: cell.height)
                             .background(Color(white: 0.97))
                         }
                     }
@@ -176,6 +178,26 @@ final class AnimationGalleryTests: XCTestCase {
             page += 1
         }
         XCTAssertGreaterThan(supported.count, 10)
+    }
+
+    /// Close-ups of moves lying on a bench, through the angles the slow turn shows and through the rep, big enough to
+    /// see where the head and back meet the bench. Page 97.
+    func testRenderBenchCloseUps() throws {
+        var rows: [(String, Move, Double, Double?)] = []
+        for (label, id) in [("Bench press", "bench"), ("Incline DB press", "incdb")] {
+            guard let m = ExerciseMoves.byID(id) else { continue }
+            let n = m.frames.count
+            for k in Set([0, n / 3, n / 2, (2 * n) / 3]).sorted() where k < n {
+                rows.append(("\(label) · pose \(k + 1) of \(n)", m, time(m, pose: k, of: n), nil))
+            }
+        }
+        let yaws: [Double] = [30, 45, 60, 75, 90, 105, 135]
+        let renderer = ImageRenderer(content: AngleSheet(rows: rows, yaws: yaws, cell: CGSize(width: 260, height: 240)))
+        renderer.scale = 1.6
+        guard let image = renderer.uiImage, let data = image.jpegData(compressionQuality: 0.8) else {
+            return XCTFail("Couldn't render the close-ups")
+        }
+        emit(page: 97, data)
     }
 
     /// Prints a page as numbered base64 pieces between GALLERY markers, twice (a piece swallowed by other log lines
