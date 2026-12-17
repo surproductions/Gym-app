@@ -144,6 +144,57 @@ final class AnimationGalleryTests: XCTestCase {
         print("GALLERY p90 END")
     }
 
+    /// Every move done on something (a bench, box, incline or pad) at its first and middle poses, from all the way
+    /// round, to check the body never sinks into what it lies, sits or stands on. Pages 91+.
+    func testRenderSupportAngles() throws {
+        let supported = entries.filter { e in
+            e.move.props.contains { p in
+                switch p {
+                case .bench, .box, .incline, .pad: return true
+                default: return false
+                }
+            }
+        }
+        var rows: [(String, Move, Double, Double?)] = []
+        for e in supported {
+            let n = e.move.front.isEmpty ? e.move.frames.count : e.move.front.count
+            let name = e.names.first ?? "?"
+            rows.append(("\(name) · start", e.move, time(e.move, pose: 0, of: n), nil))
+            rows.append(("\(name) · middle", e.move, time(e.move, pose: min(n - 1, n / 2), of: n), nil))
+        }
+        let yaws: [Double] = stride(from: 0, to: 360, by: 30).map(Double.init)
+        var page = 91
+        for start in stride(from: 0, to: rows.count, by: 12) {
+            let slice = Array(rows[start..<min(rows.count, start + 12)])
+            let renderer = ImageRenderer(content: AngleSheet(rows: slice, yaws: yaws))
+            renderer.scale = 1.4
+            if let image = renderer.uiImage, let data = image.jpegData(compressionQuality: 0.72) {
+                emit(page: page, data)
+            } else {
+                XCTFail("Couldn't render page \(page)")
+            }
+            page += 1
+        }
+        XCTAssertGreaterThan(supported.count, 10)
+    }
+
+    /// Prints a page as numbered base64 pieces between GALLERY markers, twice (a piece swallowed by other log lines
+    /// is filled in by the second copy).
+    private func emit(page: Int, _ data: Data) {
+        let b64 = data.base64EncodedString()
+        print("GALLERY p\(page) BEGIN \(data.count)")
+        for _ in 0..<2 {
+            var i = b64.startIndex, n = 0
+            while i < b64.endIndex {
+                let j = b64.index(i, offsetBy: 3000, limitedBy: b64.endIndex) ?? b64.endIndex
+                print("GALLERY p\(page) c\(n) \(b64[i..<j])")
+                i = j
+                n += 1
+            }
+        }
+        print("GALLERY p\(page) END")
+    }
+
     func testRenderGallery() throws {
         let all = entries
         print("GALLERY count \(all.count) moves for \(allNames.count) names")

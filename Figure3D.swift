@@ -42,6 +42,12 @@ struct Camera3D {
         let f = 520 / (520 - d2)
         return (CGPoint(x: center.x + x1 * scale * f, y: center.y - y2 * scale * f), d2, scale * f)
     }
+
+    /// Where the eye is (520 from `target`, along the view), for telling which side of a surface it's on.
+    var position: P3 {
+        let a = yaw * .pi / 180, b = pitch * .pi / 180
+        return Self.target + P3(x: CGFloat(-520 * cos(b) * sin(a)), y: CGFloat(520 * sin(b)), z: CGFloat(520 * cos(b) * cos(a)))
+    }
 }
 
 enum Figure3D {
@@ -68,7 +74,41 @@ enum Figure3D {
         var color: Color
         var kind: Kind = .body
         var depth: CGFloat = 0
+        /// For the parts of a bench, box, incline or pad: the surface things rest on.
+        var support: Support? = nil
         enum Kind { case body, head, prop, gear, muscle, cable }
+    }
+
+    /// A surface the body rests on: a bench or box (all of it below the plane of its top) or an incline or pad (a
+    /// slab `half` thick either side of its plane). Anything wholly on the camera's side of that plane can't be
+    /// behind the support, so the support is never drawn over it. Sorting by depth alone did that: a big bench face
+    /// could sort nearer than a head or shoulders lying on one end of it, and the body seemed to sink into the
+    /// bench, flickering as the view turned.
+    private struct Support {
+        var point: P3
+        var normal: P3              // unit; up out of a box's top
+        var half: CGFloat = 0
+        var slab = false
+
+        /// The side of the plane the camera is on (+1 the normal's), or nil when it's below a box's top.
+        func cameraSide(_ cam: Camera3D) -> CGFloat? {
+            let s = (cam.position - point).dot(normal)
+            if slab { return s >= 0 ? 1 : -1 }
+            return s > 0 ? 1 : nil
+        }
+
+        /// Whether a shape is wholly on that side, allowing for parts that touch it (a back lying on a bench).
+        func holds(_ shape: Prim, side: CGFloat) -> Bool {
+            func clear(_ p: P3, _ r: CGFloat) -> Bool { (p - point).dot(normal) * side - half - r >= -1.5 }
+            switch shape {
+            case .taper(let pts, let w): return zip(pts, w).allSatisfy { clear($0, $1 / 2) }
+            case .ball(let c, let r): return clear(c, r)
+            case .slab(let pts, let t): return pts.allSatisfy { clear($0, t / 2) }
+            case .disc(let c, _, let r, _): return clear(c, r)
+            case .line(let a, let b, let w): return clear(a, w / 2) && clear(b, w / 2)
+            case .face(let pts): return pts.allSatisfy { clear($0, 0) }
+            }
+        }
     }
 
     // MARK: Drawing
@@ -115,7 +155,47 @@ enum Figure3D {
         for item in items where item.kind == .body {
             if case .slab = item.shape { center = item.depth; break }
         }
-        for item in items { render(item, cam, ctx, bodyCenter: center) }
+        for (i, item) in items.enumerated() {
+            guard let support = item.support, let side = support.cameraSide(cam) else {
+                render(item, cam, ctx, bodyCenter: center)
+                continue
+            }
+            // What's resting on this support and already drawn: the support goes under it, not over it.
+            let bounds = screenBounds(item.shape, cam)
+            let resting = items[..<i].filter {
+                $0.kind != .prop && $0.kind != .cable && support.holds($0.shape, side: side)
+                    && screenBounds($0.shape, cam).intersects(bounds)
+            }
+            if resting.isEmpty {
+                render(item, cam, ctx, bodyCenter: center)
+            } else {
+                ctx.drawLayer { layer in
+                    render(item, cam, layer, bodyCenter: center)
+                    layer.blendMode = .destinationOut
+                    for r in resting { render(r, cam, layer, bodyCenter: center) }
+                }
+            }
+        }
+    }
+
+    /// Roughly where a shape lands on screen: its points, padded by its thickness and outline.
+    private static func screenBounds(_ s: Prim, _ cam: Camera3D) -> CGRect {
+        let pts: [(P3, CGFloat)]
+        switch s {
+        case .taper(let p, let w): pts = zip(p, w).map { ($0, $1 / 2) }
+        case .ball(let c, let r): pts = [(c, r)]
+        case .slab(let p, let t): pts = p.map { ($0, t / 2) }
+        case .disc(let c, _, let r, _): pts = [(c, r)]
+        case .line(let a, let b, let w): pts = [(a, w / 2), (b, w / 2)]
+        case .face(let p): pts = p.map { ($0, 0) }
+        }
+        var rect = CGRect.null
+        for (p, r) in pts {
+            let (q, _, k) = cam.project(p)
+            let pad = r * k + 3
+            rect = rect.union(CGRect(x: q.x - pad, y: q.y - pad, width: pad * 2, height: pad * 2))
+        }
+        return rect
     }
 
     private static func depth(_ s: Prim, _ cam: Camera3D) -> CGFloat {
@@ -597,7 +677,7 @@ enum Figure3D {
         items.append(Item(shape: .line(base + P3(x: -7, y: 0, z: 0), base + P3(x: 7, y: 0, z: 0), 2.6), color: metal, kind: .prop))
     }
 
-    private static func box(center c: P3, size s: P3, color: Color, into items: inout [Item]) {
+    private static func box(center c: P3, size s: P3, color: Color, support: Support? = nil, into items: inout [Item]) {
         let hx = s.x / 2, hy = s.y / 2, hz = s.z / 2
         func v(_ x: CGFloat, _ y: CGFloat, _ z: CGFloat) -> P3 { c + P3(x: x * hx, y: y * hy, z: z * hz) }
         let faces: [[P3]] = [
@@ -609,7 +689,7 @@ enum Figure3D {
         ]
         for (i, f) in faces.enumerated() {
             // The top catches the light a little.
-            items.append(Item(shape: .face(f), color: i == 0 ? color.opacity(0.85) : color, kind: .prop))
+            items.append(Item(shape: .face(f), color: i == 0 ? color.opacity(0.85) : color, kind: .prop, support: support))
         }
     }
 
@@ -619,16 +699,22 @@ enum Figure3D {
             switch prop {
             case .bench(let x0, let x1, let y):
                 let top = 92 - y
-                box(center: P3(x: 0, y: top - 1.8, z: (x0 + x1) / 2 - 60), size: P3(x: 13, y: 3.6, z: x1 - x0), color: metal, into: &items)
+                let seat = Support(point: P3(x: 0, y: top, z: 0), normal: P3(x: 0, y: 1, z: 0))
+                box(center: P3(x: 0, y: top - 1.8, z: (x0 + x1) / 2 - 60), size: P3(x: 13, y: 3.6, z: x1 - x0), color: metal,
+                    support: seat, into: &items)
                 for (lx, lz) in [(CGFloat(-5), x0 + 3), (5, x0 + 3), (-5, x1 - 3), (5, x1 - 3)] {
-                    items.append(Item(shape: .line(P3(x: lx, y: top - 3.6, z: lz - 60), P3(x: lx, y: 0, z: lz - 60), 1.6), color: metal, kind: .prop))
+                    items.append(Item(shape: .line(P3(x: lx, y: top - 3.6, z: lz - 60), P3(x: lx, y: 0, z: lz - 60), 1.6), color: metal,
+                                      kind: .prop, support: seat))
                 }
             case .incline(let a, let b), .pad(let a, let b):
                 let w: CGFloat
                 if case .pad = prop { w = 4.5 } else { w = 6.5 }
                 let pa = side3(a, 0), pb = side3(b, 0)
+                let surface = Support(point: P3.lerp(pa, pb, 0.5), normal: (pb - pa).cross(P3(x: 1, y: 0, z: 0)).normalized,
+                                      half: 1.7, slab: true)
                 items.append(Item(shape: .slab([pa + P3(x: -w, y: 0, z: 0), pb + P3(x: -w, y: 0, z: 0),
-                                                pb + P3(x: w, y: 0, z: 0), pa + P3(x: w, y: 0, z: 0)], 3.4), color: metal, kind: .prop))
+                                                pb + P3(x: w, y: 0, z: 0), pa + P3(x: w, y: 0, z: 0)], 3.4), color: metal, kind: .prop,
+                                  support: surface))
                 if case .incline = prop {
                     let m = P3.lerp(pa, pb, 0.5)
                     items.append(Item(shape: .line(m, P3(x: 0, y: 0, z: m.z), 1.8), color: metal, kind: .prop))
@@ -649,7 +735,8 @@ enum Figure3D {
                 }
             case .box(let rect):
                 box(center: P3(x: 0, y: 92 - rect.midY, z: rect.midX - 60), size: P3(x: 18, y: rect.height, z: rect.width),
-                    color: metal.opacity(0.9), into: &items)
+                    color: metal.opacity(0.9),
+                    support: Support(point: P3(x: 0, y: 92 - rect.minY, z: 0), normal: P3(x: 0, y: 1, z: 0)), into: &items)
             case .wall(let x):
                 let z = x - 60
                 // A see-through panel, so the body still shows when the camera is on the wall's far side.
