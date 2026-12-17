@@ -72,6 +72,9 @@ struct Move {
     /// The side-view poses are drawn as seen from the front, the body lying in the picture (the side plank). The 3D
     /// figure turns this back into a body lying on its side.
     var frontal = false
+    /// How far the benches sit toward the far side of the body in 3D: a one-arm row's bench is under the kneeling
+    /// leg and supporting hand, with the standing leg beside it instead of through it.
+    var benchSide: CGFloat = 0
 }
 
 // MARK: - Library
@@ -204,21 +207,21 @@ enum ExerciseMoves {
         let back = bulgarian ? ik(32, 68, 0, 12) : ik(42, 90, 0, 12)
         let top = P(58, bulgarian ? 55 : 56, 2, arm: armsDown, leg: ik(72, G, 12, 0), farLeg: back, gear: gear)
         let bottom = P(57, bulgarian ? 68 : 72, 6, arm: armsDown, leg: ik(72, G, 14, -2), farLeg: back, gear: gear)
-        return Move(frames: [top, bottom], props: bulgarian ? [.bench(14, 40, 70)] : [], seconds: 2.6)
+        return Move(frames: [top, bottom], props: bulgarian ? [.bench(14, 34, 70)] : [], seconds: 2.6)
     }
 
     static let stepUp: Move = {
         let low = P(56, 58, 6, arm: armsDown, leg: ik(72, 74, 12, -2), farLeg: ik(54, G, 10, 0), gear: .dumbbells)
         let high = P(70, 36, 2, arm: armsDown, leg: ik(72, 74, 10, 0), farLeg: ik(70, 70, 10, 0), gear: .dumbbells)
-        return Move(frames: [low, high], props: [.box(CGRect(x: 60, y: 74, width: 30, height: 18))], seconds: 2.6)
+        return Move(frames: [low, high], props: [.box(CGRect(x: 67, y: 74, width: 30, height: 18))], seconds: 2.6)
     }()
 
     static let legPress: Move = {
         let bent = P(40, 72, -60, arm: fk(30, 40), leg: ik(62, 52, 6, -14))
         let straight = P(40, 72, -60, arm: fk(30, 40), leg: ik(70, 46, 6, -14))
-        return Move(frames: [bent, straight], props: [.box(CGRect(x: 22, y: 77, width: 34, height: 15)),
-                                                      .incline(CGPoint(x: 18, y: 58), CGPoint(x: 46, y: 76)),
-                                                      .pad(CGPoint(x: 64, y: 39), CGPoint(x: 76, y: 53))], seconds: 2.6)
+        return Move(frames: [bent, straight], props: [.box(CGRect(x: 22, y: 85, width: 34, height: 7)),
+                                                      .incline(CGPoint(x: 14.2, y: 64.5), CGPoint(x: 42.2, y: 82.5)),
+                                                      .pad(CGPoint(x: 66.3, y: 37), CGPoint(x: 78.3, y: 51))], seconds: 2.6)
     }()
 
     static func legCurl(seated: Bool) -> Move {
@@ -256,7 +259,7 @@ enum ExerciseMoves {
         let legs = ik(88, G, 2, -12)
         let top = P(66, 68, -60, arm: ik(47, 29, 2, 14), leg: legs, gear: gear)
         let bottom = P(66, 68, -60, arm: ik(51, 47, 2, 14), leg: legs, gear: gear)
-        return Move(frames: [top, bottom], props: [.incline(CGPoint(x: 70, y: 72), CGPoint(x: 34, y: 50))], seconds: 2.6)
+        return Move(frames: [top, bottom], props: [.incline(CGPoint(x: 67.5, y: 76.3), CGPoint(x: 31.5, y: 54.3))], seconds: 2.6)
     }
 
     static let floorPress: Move = {
@@ -277,7 +280,7 @@ enum ExerciseMoves {
         let legs = ik(78, G, 6, -10)
         let a = P(52, 66, -6, arm: ik(66, 40, -8, 8), leg: legs, gear: .handle)
         let b = P(52, 66, -6, arm: ik(76, 40, -8, 8), leg: legs, gear: .handle)
-        return Move(frames: [a, b], props: [.bench(36, 64, 68), .pad(CGPoint(x: 44, y: 28), CGPoint(x: 46, y: 66))], seconds: 2.4)
+        return Move(frames: [a, b], props: [.bench(36, 56, 68), .pad(CGPoint(x: 44, y: 28), CGPoint(x: 46, y: 66))], seconds: 2.4)
     }()
 
     static func overheadPress(_ gear: Gear, seated: Bool) -> Move {
@@ -285,7 +288,7 @@ enum ExerciseMoves {
             let legs = ik(80, G, 2, -12)
             let low = P(56, 66, -2, arm: ik(62, 40, 6, 10), leg: legs, gear: gear)
             let high = P(56, 66, -2, arm: ik(57, 14, 6, 6), leg: legs, gear: gear)
-            return Move(frames: [low, high], props: [.bench(40, 66, 68), .pad(CGPoint(x: 46, y: 26), CGPoint(x: 48, y: 66))], seconds: 2.6)
+            return Move(frames: [low, high], props: [.bench(40, 66, 70.5), .pad(CGPoint(x: 46, y: 26), CGPoint(x: 48, y: 70.5))], seconds: 2.6)
         }
         let low = stand(ik(65, 31, 6, 12), gear: gear)
         let high = stand(ik(61, 2, 4, 6), gear: gear)
@@ -412,7 +415,7 @@ enum ExerciseMoves {
         let legs = ik(78, G, 4, -10)
         let a = P(54, 68, -12, arm: ik(52, 16, 4, -6), farArm: oneArm ? fk(10, 20) : nil, leg: legs, gear: .handle)
         let b = P(54, 68, -12, arm: ik(55, 40, -4, 14), farArm: oneArm ? fk(10, 20) : nil, leg: legs, gear: .handle)
-        return Move(frames: [a, b], props: [.bench(36, 66, 70), .pad(CGPoint(x: 62, y: 58), CGPoint(x: 72, y: 58))], cable: CGPoint(x: 54, y: -12), seconds: 2.6)
+        return Move(frames: [a, b], props: [.bench(36, 66, 71.5), .pad(CGPoint(x: 62, y: 58), CGPoint(x: 72, y: 58))], cable: CGPoint(x: 54, y: -12), seconds: 2.6)
     }
 
     static let invertedRow: Move = {
@@ -437,11 +440,11 @@ enum ExerciseMoves {
     static let dbRow: Move = {
         let hx: CGFloat = 48, hy: CGFloat = 56, lean = 80.0
         let s = shoulder(hx, hy, lean)
-        let support = ik(s.x - 2, 70, -6, 6)
-        let knee = ik(30, 68, 0, 8)
+        let support = ik(s.x - 2, 75.5, -6, 6)
+        let knee = ik(29, 76, 0, 8)
         let a = P(hx, hy, lean, arm: ik(s.x, s.y + 26, -6, 8), farArm: support, leg: ik(66, G, 8, 0), farLeg: knee, gear: .dumbbell)
         let b = P(hx, hy, lean, arm: ik(s.x - 12, s.y + 10, -12, -2), farArm: support, leg: ik(66, G, 8, 0), farLeg: knee, gear: .dumbbell)
-        return Move(frames: [a, b], props: [.bench(20, 80, 70)], seconds: 2.4)
+        return Move(frames: [a, b], props: [.bench(24, 78, 78)], seconds: 2.4, benchSide: 4)
     }()
 
     static let seatedRow: Move = {
@@ -465,7 +468,7 @@ enum ExerciseMoves {
         let legs = ik(34, G, 8, 0)
         let a = P(hx, hy, lean, arm: ik(s.x + 1, s.y + 26, -4, 8), leg: legs, gear: .dumbbells)
         let b = P(hx, hy, lean, arm: ik(s.x - 8, s.y + 12, -12, -2), leg: legs, gear: .dumbbells)
-        return Move(frames: [a, b], props: [.incline(CGPoint(x: 48, y: 73), CGPoint(x: 72, y: 56))], seconds: 2.4)
+        return Move(frames: [a, b], props: [.incline(CGPoint(x: 51.3, y: 70.7), CGPoint(x: 72, y: 56))], seconds: 2.4)
     }()
 
     static let rearDelt: Move = {
@@ -492,16 +495,16 @@ enum ExerciseMoves {
         case .preacher:
             let a = P(52, 62, 10, arm: fk(42, 48), leg: ik(60, G, 10, 0), gear: gear)
             let b = P(52, 62, 10, arm: fk(42, 160), leg: ik(60, G, 10, 0), gear: gear)
-            return Move(frames: [a, b], props: [.bench(38, 62, 66), .pad(CGPoint(x: 62, y: 40), CGPoint(x: 78, y: 58))], seconds: 2.4)
+            return Move(frames: [a, b], props: [.bench(38, 57, 66), .pad(CGPoint(x: 62, y: 40), CGPoint(x: 78, y: 58))], seconds: 2.4)
         case .incline:
             let legs = ik(84, G, 2, -12)
             let a = P(60, 68, -40, arm: fk(-14, -12), leg: legs, gear: gear)
             let b = P(60, 68, -40, arm: fk(-14, 128), leg: legs, gear: gear)
-            return Move(frames: [a, b], props: [.incline(CGPoint(x: 66, y: 72), CGPoint(x: 38, y: 40))], seconds: 2.4)
+            return Move(frames: [a, b], props: [.incline(CGPoint(x: 59.5, y: 77.4), CGPoint(x: 31.5, y: 45.4))], seconds: 2.4)
         case .spider:
             let a = P(46, 66, 48, arm: fk(0, 2), leg: ik(30, G, 6, 0), gear: gear)
             let b = P(46, 66, 48, arm: fk(0, 148), leg: ik(30, G, 6, 0), gear: gear)
-            return Move(frames: [a, b], props: [.incline(CGPoint(x: 40, y: 74), CGPoint(x: 70, y: 40))], seconds: 2.4)
+            return Move(frames: [a, b], props: [.incline(CGPoint(x: 48.3, y: 71.3), CGPoint(x: 73, y: 43.3))], seconds: 2.4)
         case .bayesian:
             return Move(frames: [stand(fk(-28, -24), gear: .handle, lean: 6), stand(fk(-28, 120), gear: .handle, lean: 6)],
                         cable: CGPoint(x: 6, y: 80), seconds: 2.4)

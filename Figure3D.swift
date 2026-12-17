@@ -97,16 +97,18 @@ enum Figure3D {
             return s > 0 ? 1 : nil
         }
 
-        /// Whether a shape is wholly on that side, allowing for parts that touch it (a back lying on a bench).
+        /// Whether a shape's middle line is on that side: it rests on the support, even where its thickness sinks
+        /// into the padding a little (a back on a bench, a thigh over the bench's end). The animations keep every
+        /// part's middle line out of what it rests on (MoveAnatomyTests.testNoBodyPartGoesIntoWhatItRestsOn).
         func holds(_ shape: Prim, side: CGFloat) -> Bool {
-            func clear(_ p: P3, _ r: CGFloat) -> Bool { (p - point).dot(normal) * side - half - r >= -1.5 }
+            func clear(_ p: P3) -> Bool { (p - point).dot(normal) * side - half >= -0.5 }
             switch shape {
-            case .taper(let pts, let w): return zip(pts, w).allSatisfy { clear($0, $1 / 2) }
-            case .ball(let c, let r): return clear(c, r)
-            case .slab(let pts, let t): return pts.allSatisfy { clear($0, t / 2) }
-            case .disc(let c, _, let r, _): return clear(c, r)
-            case .line(let a, let b, let w): return clear(a, w / 2) && clear(b, w / 2)
-            case .face(let pts): return pts.allSatisfy { clear($0, 0) }
+            case .taper(let pts, _): return pts.allSatisfy(clear)
+            case .ball(let c, _): return clear(c)
+            case .slab(let pts, _): return pts.allSatisfy(clear)
+            case .disc(let c, _, _, _): return clear(c)
+            case .line(let a, let b, _): return clear(a) && clear(b)
+            case .face(let pts): return pts.allSatisfy(clear)
             }
         }
     }
@@ -144,7 +146,7 @@ enum Figure3D {
             let (i, j, t) = FigureRenderer.progress(count: m.frames.count, move: m, time: time)
             buildSide(m, FigureRenderer.lerp(m.frames[i], m.frames[j], t), accent: accent, hl: hl, into: &items)
         }
-        props(m.props, into: &items)
+        props(m.props, benchSide: m.benchSide, into: &items)
 
         drawFloor(ctx, cam)
         for k in items.indices { items[k].depth = depth(items[k].shape, cam) }
@@ -693,18 +695,19 @@ enum Figure3D {
         }
     }
 
-    private static func props(_ props: [Prop], into items: inout [Item]) {
+    private static func props(_ props: [Prop], benchSide: CGFloat = 0, into items: inout [Item]) {
         let metal = FigureRenderer.propColor
         for prop in props {
             switch prop {
             case .bench(let x0, let x1, let y):
                 let top = 92 - y
                 let seat = Support(point: P3(x: 0, y: top, z: 0), normal: P3(x: 0, y: 1, z: 0))
-                box(center: P3(x: 0, y: top - 1.8, z: (x0 + x1) / 2 - 60), size: P3(x: 13, y: 3.6, z: x1 - x0), color: metal,
+                let bx = benchSide
+                box(center: P3(x: bx, y: top - 1.8, z: (x0 + x1) / 2 - 60), size: P3(x: 13, y: 3.6, z: x1 - x0), color: metal,
                     support: seat, into: &items)
                 for (lx, lz) in [(CGFloat(-5), x0 + 3), (5, x0 + 3), (-5, x1 - 3), (5, x1 - 3)] {
-                    items.append(Item(shape: .line(P3(x: lx, y: top - 3.6, z: lz - 60), P3(x: lx, y: 0, z: lz - 60), 1.6), color: metal,
-                                      kind: .prop, support: seat))
+                    items.append(Item(shape: .line(P3(x: bx + lx, y: top - 3.6, z: lz - 60), P3(x: bx + lx, y: 0, z: lz - 60), 1.6),
+                                      color: metal, kind: .prop, support: seat))
                 }
             case .incline(let a, let b), .pad(let a, let b):
                 let w: CGFloat
