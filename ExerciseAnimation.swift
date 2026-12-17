@@ -128,10 +128,12 @@ enum ExerciseMoves {
     static func hinge(deep: Bool, gear: Gear = .barbell, singleLeg: Bool = false) -> Move {
         // Standing tall, the bar rests against the front of the thighs (not inside them).
         let top = P(60, 54, 0, arm: ik(67, 54, -4, 12), leg: feet, gear: gear)
-        let hx: CGFloat = deep ? 53 : 51, hy: CGFloat = deep ? 66 : 56
-        let lean: Double = deep ? 58 : 72
+        // A deadlift starts with the hips low and back, shins upright and the bar against them over the middle of the
+        // foot (the knees then clear the bar's way up instead of the bar going through them).
+        let hx: CGFloat = deep ? 44 : 51, hy: CGFloat = deep ? 68 : 56
+        let lean: Double = deep ? 66 : 72
         let s = shoulder(hx, hy, lean)
-        let hand = ik(s.x - 2, deep ? 83 : s.y + 26, -4, 12)
+        let hand = deep ? ik(74, 83.5, -4, 12) : ik(s.x - 2, s.y + 26, -4, 12)
         var bottom = P(hx, hy, lean, arm: hand, leg: ik(62, G, 12, 0), gear: gear)
         if singleLeg {
             bottom.fl = ik(hx - 36, hy + 2, 0, 8)

@@ -164,15 +164,16 @@ private enum MotionCheck {
     static func jumps(_ m: Move) -> [String] {
         var out: [String] = []
         var last: (blend: Int, joints: Joints)?
-        for (label, blend, pose) in Joints.path(m, steps: 50) {
+        for (label, blend, pose) in Joints.path(m, steps: 400) {
             let j = Joints(pose)
             if let last, last.blend == blend {
-                // The whole body moving fast is fine; a limb moving far more than the body in one step isn't.
+                // The whole body moving fast is fine, and so is a limb straightening quickly; a limb moving far more than the
+                // body in one of 400 small steps isn't (a joint flipping sides or snapping to another way of being posed).
                 let body = max(hypot(j.hip.x - last.joints.hip.x, j.hip.y - last.joints.hip.y),
                                hypot(j.shoulder.x - last.joints.shoulder.x, j.shoulder.y - last.joints.shoulder.y))
                 for ((name, p), (_, q)) in zip(j.limbs, last.joints.limbs) {
                     let step = hypot(p.x - q.x, p.y - q.y)
-                    if step - body > 3, !out.contains(where: { $0.hasPrefix(name + " ") }) {
+                    if step - body > 1.5, !out.contains(where: { $0.hasPrefix(name + " ") }) {
                         out.append("\(name) jumps \(String(format: "%.0f", step)) in \(label)")
                     }
                 }
