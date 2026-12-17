@@ -14,6 +14,7 @@ final class AnimationGalleryTests: XCTestCase {
         for list in ProgramStore.suggestedSwaps.values { list.forEach { names.insert($0) } }
         TravelCatalog.all.forEach { names.insert($0.name) }
         for t in Calisthenics.tracks { t.steps.forEach { names.insert($0.name) } }
+        LibraryProbe.names.forEach { names.insert($0) }
         return names.sorted()
     }
 

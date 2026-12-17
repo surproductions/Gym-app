@@ -126,7 +126,8 @@ enum ExerciseMoves {
     // MARK: Hinges
 
     static func hinge(deep: Bool, gear: Gear = .barbell, singleLeg: Bool = false) -> Move {
-        let top = P(60, 54, 0, arm: ik(62, 56, -4, 12), leg: feet, gear: gear)
+        // Standing tall, the bar rests against the front of the thighs (not inside them).
+        let top = P(60, 54, 0, arm: ik(67, 54, -4, 12), leg: feet, gear: gear)
         let hx: CGFloat = deep ? 53 : 51, hy: CGFloat = deep ? 66 : 56
         let lean: Double = deep ? 58 : 72
         let s = shoulder(hx, hy, lean)
@@ -286,13 +287,18 @@ enum ExerciseMoves {
     static func overheadPress(_ gear: Gear, seated: Bool) -> Move {
         if seated {
             let legs = ik(80, G, 2, -12)
-            let low = P(56, 66, -2, arm: ik(62, 40, 6, 10), leg: legs, gear: gear)
+            let low = P(56, 66, -2, arm: ik(62.5, 40, 6, 10), leg: legs, gear: gear)
+            // In front of the face on the way up (the back pad leaves no room to lean back).
+            let face = P(56, 66, -2, arm: ik(65, 26, 6, 10), leg: legs, gear: gear)
             let high = P(56, 66, -2, arm: ik(57, 14, 6, 6), leg: legs, gear: gear)
-            return Move(frames: [low, high], props: [.bench(40, 66, 70.5), .pad(CGPoint(x: 46, y: 26), CGPoint(x: 48, y: 70.5))], seconds: 2.6)
+            return Move(frames: [low, face, high], props: [.bench(40, 66, 70.5), .pad(CGPoint(x: 46, y: 26), CGPoint(x: 48, y: 70.5))], seconds: 2.6)
         }
-        let low = stand(ik(65, 31, 6, 12), gear: gear)
+        // The bar goes round the face, not through it: lean back a little and press past the chin, then the head
+        // comes through under the bar at the top.
+        let low = stand(ik(66.5, 31, 6, 12), gear: gear, lean: -4)
+        let face = stand(ik(69, 16, 6, 10), gear: gear, lean: -4)
         let high = stand(ik(61, 2, 4, 6), gear: gear)
-        return Move(frames: [low, high], seconds: 2.6)
+        return Move(frames: [low, face, high], seconds: 2.6)
     }
 
     static let landmine: Move = {
@@ -332,7 +338,8 @@ enum ExerciseMoves {
     static let pikePushUp: Move = {
         let hands = ik(76, 91, -8, 6)
         let up = P(48, 54, 128, arm: hands, leg: ik(34, 91, 6, -4))
-        let down = P(50, 58, 142, arm: hands, leg: ik(34, 91, 6, -4))
+        // The head comes down to the floor between the hands, not through it.
+        let down = P(50, 55, 142, arm: hands, leg: ik(34, 91, 6, -4))
         return Move(frames: [up, down], seconds: 2.4)
     }()
 
@@ -490,7 +497,8 @@ enum ExerciseMoves {
     static func curl(_ gear: Gear, style: CurlStyle = .standing, cable: Bool = false) -> Move {
         switch style {
         case .standing:
-            return Move(frames: [stand(fk(2, 6), gear: gear), stand(fk(8, 150), gear: gear)],
+            // At the bottom the bar (or dumbbells) hang just in front of the thighs, not inside them.
+            return Move(frames: [stand(fk(12, 14), gear: gear), stand(fk(8, 150), gear: gear)],
                         cable: cable ? CGPoint(x: 84, y: 88) : nil, seconds: 2.2)
         case .preacher:
             let a = P(52, 62, 10, arm: fk(42, 48), leg: ik(60, G, 10, 0), gear: gear)
@@ -958,11 +966,16 @@ enum FigureRenderer {
             let j2 = CGPoint(x: root.x + l1 * (ux * cos(a) - px * sin(a)), y: root.y + l1 * (uy * cos(a) - py * sin(a)))
             let h = CGPoint(x: root.x + hint.dx, y: root.y + hint.dy)
             let byHint = hypot(j1.x - h.x, j1.y - h.y) <= hypot(j2.x - h.x, j2.y - h.y) ? j1 : j2
-            // Anatomy first: an elbow or knee only bends one way. The hint only decides for a nearly straight limb.
+            // Anatomy first: an elbow or knee only bends one way.
             guard let joint else { return (byHint, end) }
-            let v1 = violation(bendAngle(root: root, joint: j1, end: end), joint)
-            let v2 = violation(bendAngle(root: root, joint: j2, end: end), joint)
-            if v1 == 0 && v2 == 0 { return (byHint, end) }
+            let b1 = bendAngle(root: root, joint: j1, end: end), b2 = bendAngle(root: root, joint: j2, end: end)
+            let v1 = violation(b1, joint), v2 = violation(b2, joint)
+            if v1 == 0 && v2 == 0 {
+                // A nearly straight limb, either way fine: bend it the natural way (an elbow flexes forward, a knee
+                // folds back). Letting the hint choose here flicked the elbow from one side to the other mid-move.
+                if joint == .elbow { return (b1 >= b2 ? j1 : j2, end) }
+                return (b1 <= b2 ? j1 : j2, end)
+            }
             return (v1 <= v2 ? j1 : j2, end)
         }
     }
