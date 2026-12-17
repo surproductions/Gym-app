@@ -243,3 +243,5 @@ jobs:
           grep -B4 -A40 -E "Fatal error|unexpected exit|Restarting after|crashed|EXC_" test.log | head -120 || true
           # Exercise animation contact sheets (base64 JPEG), for reviewing the animations by eye.
           grep "^GALLERY" test.log || true
+          # Joint positions of the moves done on a bench, box, incline or pad (AnimationGalleryTests), for measuring.
+          grep "^GEOM" test.log || true

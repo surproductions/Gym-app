@@ -200,6 +200,57 @@ final class AnimationGalleryTests: XCTestCase {
         emit(page: 97, data)
     }
 
+    /// The joints of every move done on a bench, box, incline or pad, at each key pose and halfway between them, as
+    /// GEOM lines (side-view points), for measuring whether any part of the body goes into what it rests on.
+    func testDumpSupportGeometry() {
+        var dumped = 0
+        for e in entries {
+            let m = e.move
+            let supported = m.props.contains { p in
+                switch p {
+                case .bench, .box, .incline, .pad: return true
+                default: return false
+                }
+            }
+            guard supported, !m.frames.isEmpty else { continue }
+            var props: [String] = []
+            for p in m.props {
+                switch p {
+                case .bench(let x0, let x1, let y): props.append("[\"bench\",\(x0),\(x1),\(y)]")
+                case .box(let r): props.append("[\"box\",\(r.minX),\(r.minY),\(r.maxX),\(r.maxY)]")
+                case .incline(let a, let b): props.append("[\"incline\",\(a.x),\(a.y),\(b.x),\(b.y)]")
+                case .pad(let a, let b): props.append("[\"pad\",\(a.x),\(a.y),\(b.x),\(b.y)]")
+                default: break
+                }
+            }
+            func q(_ c: CGPoint) -> String { String(format: "[%.2f,%.2f]", c.x, c.y) }
+            var poses: [String] = []
+            let n = m.frames.count
+            for i in 0..<n {
+                var at: [(String, Pose)] = [("frame \(i + 1)", m.frames[i])]
+                if i + 1 < n { at.append(("frames \(i + 1)-\(i + 2)", FigureRenderer.lerp(m.frames[i], m.frames[i + 1], 0.5))) }
+                for (label, p) in at {
+                    let r = p.lean * .pi / 180
+                    let up = CGVector(dx: sin(r), dy: -cos(r))
+                    let sh = FigureRenderer.add(p.hip, up, FigureRenderer.torso)
+                    let (ne, nh) = FigureRenderer.solve(p.na, root: sh, l1: FigureRenderer.upperArm,
+                                                        l2: FigureRenderer.foreArm * p.nearForearm, joint: .elbow)
+                    let (fe, fh) = FigureRenderer.solve(p.fa, root: sh, l1: FigureRenderer.upperArm,
+                                                        l2: FigureRenderer.foreArm * p.farForearm, joint: .elbow)
+                    let (nk, nf) = FigureRenderer.solve(p.nl, root: p.hip, l1: FigureRenderer.thigh, l2: FigureRenderer.shin, joint: .knee)
+                    let (fk, ff) = FigureRenderer.solve(p.fl, root: p.hip, l1: FigureRenderer.thigh, l2: FigureRenderer.shin, joint: .knee)
+                    poses.append("{\"label\":\"\(label)\",\"lean\":\(p.lean),\"hip\":\(q(p.hip)),\"sh\":\(q(sh)),"
+                                 + "\"ne\":\(q(ne)),\"nh\":\(q(nh)),\"fe\":\(q(fe)),\"fh\":\(q(fh)),"
+                                 + "\"nk\":\(q(nk)),\"nf\":\(q(nf)),\"fk\":\(q(fk)),\"ff\":\(q(ff))}")
+                }
+            }
+            let name = e.names.joined(separator: " / ").replacingOccurrences(of: "\"", with: "'")
+            print("GEOM {\"name\":\"\(name)\",\"props\":[\(props.joined(separator: ","))],\"poses\":[\(poses.joined(separator: ","))]}")
+            dumped += 1
+        }
+        XCTAssertGreaterThan(dumped, 10)
+    }
+
     /// Prints a page as numbered base64 pieces between GALLERY markers, twice (a piece swallowed by other log lines
     /// is filled in by the second copy).
     private func emit(page: Int, _ data: Data) {
