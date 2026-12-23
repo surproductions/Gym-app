@@ -58,7 +58,7 @@ final class PhoneBridge: NSObject, WCSessionDelegate {
 
         let exercises = day.exercises.map { slot -> WatchExercise in
             let ex = (live?.swaps[slot.id].flatMap(Program.exercise) ?? slot).done(by: person.id)
-            let today = sets.filter { $0.exerciseID == ex.id && cal.isDateInToday($0.date) }
+            let today = sets.filter { $0.exerciseID == ex.id && cal.isDateInToday($0.date) && live?.includes($0) ?? true }
             let last = sets.filter { $0.exerciseID == ex.id }.max { $0.date < $1.date }
             return WatchExercise(id: slot.id, exerciseID: ex.id, name: ex.name, scheme: ex.scheme,
                                  weight: weights.last { $0.exerciseID == ex.id && $0.load(in: ex) == ex.load }?.weight,
@@ -167,7 +167,7 @@ final class PhoneBridge: NSObject, WCSessionDelegate {
         let s = session(context, person: person)
         let cal = Calendar.current
         let sets = ((try? context.fetch(FetchDescriptor<SetEntry>())) ?? [])
-            .filter { $0.personID == person.id && $0.exerciseID == ex.id && cal.isDateInToday($0.date) }
+            .filter { $0.personID == person.id && $0.exerciseID == ex.id && cal.isDateInToday($0.date) && s.includes($0) }
         let stamp = LoadKinds.shared.stamp(for: ex, person: person.id)
         context.insert(SetEntry(personID: person.id, exerciseID: ex.id,
                                 setIndex: (sets.map(\.setIndex).max() ?? 0) + 1, weight: weight, reps: reps, loadKind: stamp))

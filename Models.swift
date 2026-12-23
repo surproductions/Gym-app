@@ -62,6 +62,9 @@ final class Session {
         !isFinished && !Calendar.current.isDateInToday(startedAt) && Date.now.timeIntervalSince(startedAt) > 3 * 3600
     }
 
+    /// Whether a set belongs to this workout, not to one done earlier the same day.
+    func includes(_ set: SetEntry) -> Bool { set.date >= startedAt }
+
     /// When a workout left open from an earlier day ended, for saving it as it was: two minutes after its last set
     /// that day, or an hour after it started.
     func staleEnd(sets: [SetEntry]) -> Date {

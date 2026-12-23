@@ -20,6 +20,8 @@ struct WorkoutView: View {
     @AppStorage("restLabel") private var restLabel = ""
     /// "set" (another set of the same exercise), "next" (the last exercise was just finished) or "done" (nothing left).
     @AppStorage("restKind") private var restKind = "set"
+    /// The exercise (slot) the rest leads into, when it leads into a new one.
+    @AppStorage("restNextID") private var restNextID = ""
     /// What the next set should be ("Set 3 · 160 lb × 8"), for the rest timer's Up next.
     @AppStorage("restDetail") private var restDetail = ""
     /// What the "Rest's up" alert says, kept so +30s can reschedule it.
@@ -825,6 +827,7 @@ struct WorkoutView: View {
         }
         if let s = session, let next = nextOpenSlot(after: slot.id, in: s) {
             let nx = effective(next)
+            restNextID = next.id
             beginRest(seconds: ex.rest, label: nx.name, kind: "next",
                       alert: "Next exercise: \(nx.name) · \(nx.scheme)\(weightNote(nx))",
                       detail: "\(nx.scheme)\(weightNote(nx))")
@@ -916,7 +919,7 @@ struct WorkoutView: View {
     /// The exercise actually being done in this slot: a swap for this workout, the travel version, or the original.
     private func baseExercise(_ slot: Exercise) -> Exercise {
         if let id = activeSession?.swaps[slot.id], let ex = Program.exercise(id) { return ex }
-        if travelMode, let alt = TravelCatalog.alternative(for: slot, gear: TravelGear(rawValue: travelGearRaw) ?? .dumbbells) {
+        if travelMode, let alt = TravelCatalog.plan(for: day.exercises, gear: TravelGear(rawValue: travelGearRaw) ?? .dumbbells)[slot.id] {
             return alt
         }
         return slot
@@ -1023,8 +1026,11 @@ struct WorkoutView: View {
         return lookups.sets(allSets, person: p.id)[ex.id] ?? []
     }
 
-    private func todaySets(for ex: Exercise) -> [SetEntry] {
-        setsFor(ex).filter { Calendar.current.isDateInToday($0.date) }.sorted { $0.setIndex < $1.setIndex }
+    /// Today's sets, only this workout's while one is going: a second workout the same day starts from zero.
+    private func todaySets(for ex: Exercise, in session: Session? = nil) -> [SetEntry] {
+        let s = session ?? activeSession
+        return setsFor(ex).filter { Calendar.current.isDateInToday($0.date) && s?.includes($0) ?? true }
+            .sorted { $0.setIndex < $1.setIndex }
     }
 
     /// -1 when the set can't be compared (a different kind of weight), so it never wins.
@@ -1058,7 +1064,7 @@ struct WorkoutView: View {
     private func logSet(slot: Exercise, ex: Exercise, weight: Double, reps: Int) {
         guard let p = person, reps > 0 else { return }
         let s = activeSession ?? startSession(for: p)
-        let today = todaySets(for: ex)
+        let today = todaySets(for: ex, in: s)   // a workout just started isn't in the query yet
         let entry = SetEntry(personID: p.id, exerciseID: ex.id, setIndex: (today.map(\.setIndex).max() ?? 0) + 1,
                              weight: weight, reps: reps, loadKind: LoadKinds.shared.stamp(for: ex, person: p.id))
         let best = bestBeforeToday(for: ex)
@@ -1132,11 +1138,24 @@ struct WorkoutView: View {
             onNext: {
                 if let n = nextSlot { withAnimation(Design.spring) { focus = FocusTarget(slotID: n.id) } } else { focus = nil }
             },
+            onStartNext: { startAfterRest(from: slot, next: nextSlot) },
+            restLeadsHere: restKind == "next" && restNextID == slot.id,
             onClose: { focus = nil },
             onFinishWorkout: { completeAfterSheet() },
             personID: person?.id,
             onSetLoad: { changeLoad(ex, to: $0, past: $1) })
         return AnyView(view)
+    }
+
+    /// The rest timer's Start button in full screen: the exercise the rest named. If that's the one already open, stay.
+    private func startAfterRest(from slot: Exercise, next: Exercise?) {
+        let done = activeSession?.completedIDs ?? []
+        let named = slots.contains { $0.id == restNextID } ? restNextID : nil
+        guard let id = NextExercise.afterRest(open: slot.id, named: named, done: done, next: next?.id) else {
+            focus = nil
+            return
+        }
+        if id != slot.id { withAnimation(Design.spring) { focus = FocusTarget(slotID: id) } }
     }
 
     private func deleteSet(_ set: SetEntry, ex: Exercise) {
@@ -1428,6 +1447,15 @@ struct WorkoutView: View {
         } else {
             todays.filter { $0.load(in: ex) == ex.load }.forEach { context.delete($0) }
         }
+    }
+}
+
+/// Where the rest timer's Start button goes.
+enum NextExercise {
+    /// `open` is the exercise on screen, `named` the one the rest said was next, `next` the one after `open`.
+    static func afterRest(open: String, named: String?, done: [String], next: String?) -> String? {
+        if let named, !done.contains(named) { return named }
+        return done.contains(open) || named == nil ? next : open
     }
 }
 

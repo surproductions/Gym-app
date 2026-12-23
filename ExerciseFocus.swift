@@ -30,6 +30,10 @@ struct ExerciseFocusView: View {
     let onAddRest: () -> Void
     let onSkipRest: () -> Void
     let onNext: () -> Void
+    /// The rest timer's button: goes to the exercise it names, which can be the one already open.
+    var onStartNext: (() -> Void)? = nil
+    /// The rest is leading into this exercise (it was opened before the rest ended).
+    var restLeadsHere = false
     let onClose: () -> Void
     var onFinishWorkout: (() -> Void)? = nil
     /// Who's lifting (notes and warm-up ticks).
@@ -515,9 +519,9 @@ struct ExerciseFocusView: View {
             .card()
             HStack(spacing: 10) {
                 Button("+30s", action: onAddRest).buttonStyle(SecondaryButtonStyle(height: 54))
-                Button(nextIsNew ? "Start next exercise" : "Skip rest") {
+                Button(nextIsNew ? (restLeadsHere ? "Start now" : "Start next exercise") : "Skip rest") {
                     onSkipRest()
-                    if nextIsNew { onNext() }
+                    if nextIsNew { (onStartNext ?? onNext)() }
                 }
                 .buttonStyle(PrimaryButtonStyle(tint: tint, height: 54))
             }

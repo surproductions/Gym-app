@@ -175,6 +175,28 @@ enum TravelCatalog {
 
     static func exercise(_ id: String) -> Exercise? { all.first { $0.id == id } }
 
+    /// Every slot's travel version for a day. Pull-ups and rows both turn into a dumbbell row: the second one gets
+    /// another move for the same muscles when there is one, or its sets would already count as done.
+    static func plan(for slots: [Exercise], gear: TravelGear) -> [String: Exercise] {
+        let usual = Set(slots.compactMap { alternative(for: $0, gear: gear)?.id })
+        var used = Set<String>()
+        var out: [String: Exercise] = [:]
+        for slot in slots {
+            guard var e = alternative(for: slot, gear: gear) else { continue }
+            if used.contains(e.id), let main = slot.muscleGroups.first,
+               var other = all.first(where: {
+                   !used.contains($0.id) && !usual.contains($0.id) && $0.muscleGroups.first == main
+                       && (gear == .dumbbells || !$0.weighted)
+               }) {
+                other.sets = slot.sets
+                e = other
+            }
+            used.insert(e.id)
+            out[slot.id] = e
+        }
+        return out
+    }
+
     /// What to do instead of `slot` while traveling, or nil to keep it (already bodyweight-friendly).
     static func alternative(for slot: Exercise, gear: TravelGear) -> Exercise? {
         if slot.id.hasPrefix("t-") { return nil }
