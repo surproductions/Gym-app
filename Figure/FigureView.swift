@@ -349,7 +349,7 @@ struct FigureStyle: Equatable {
     func scene(_ stage: FigureStage, _ body: FigureBody, at time: Double, camera: FigCamera, middle: Vec, aspect: Float, pixels: Int) -> FigScene {
         let p = paint
         return FigScene(body, stage.move.state(body, at: time), gear: stage.gear, camera: camera, aspect: aspect, look: look,
-                        main: p.main, help: p.help, floor: Vec(middle.x, 190, middle.z), pixels: Float(pixels))
+                        main: p.main, help: p.help, floor: Vec(middle.x, 260, middle.z), pixels: Float(pixels))
     }
 }
 

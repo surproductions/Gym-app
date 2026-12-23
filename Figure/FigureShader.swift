@@ -240,7 +240,8 @@ enum FigureShader {
         return float4(c.x * fade, c.y * fade, c.z * fade, fade);
     }
 
-    // The floor is only a shadow: soft and dark where something stands on it, fading out.
+    // The floor is only a shadow: soft and dark where something stands on it, fading out toward its edge and toward the
+    // edges of the picture. (Without that, the long shadow of a bar held up high ends in a straight line.)
     vertex Paint figure_floor(uint id [[vertex_id]], constant Scene &s [[buffer(1)]]) {
         float r = s.info.z;
         float x = (id == 1u || id == 2u || id == 4u) ? r : -r;
@@ -258,6 +259,11 @@ enum FigureShader {
     }
 
     fragment float4 figure_floor_color(Paint in [[stage_in]], constant Scene &s [[buffer(1)]]) {
+        float x = (in.world.x - s.ground.w) / s.info.z, z = (in.world.z - s.eye.w) / s.info.z;
+        float near = 1.0 - smoothstep(0.5, 1.0, sqrt(x * x + z * z));
+        float4 at = s.clip * float4(in.world.x, 0.0, in.world.z, 1.0);
+        near *= (1.0 - smoothstep(0.72, 1.0, abs(at.x) / at.w)) * (1.0 - smoothstep(0.92, 1.0, -at.y / at.w));
+        if (near <= 0.0) { return float4(0.0); }
         float open = 1.0, sun = 1.0;
         int count = int(s.info.y);
         for (int c = 0; c < count; c++) {
@@ -265,7 +271,7 @@ enum FigureShader {
             sun *= 1.0 - blocks(in.world, s.key.xyz, s.shape[c * 2], s.shape[c * 2 + 1]);
         }
         float shade = (1.0 - open) * 0.75 + (1.0 - sun) * 0.38;
-        return float4(0.0, 0.0, 0.0, clamp(shade * s.info.w, 0.0, 0.85));
+        return float4(0.0, 0.0, 0.0, clamp(shade * s.info.w, 0.0, 0.85) * near);
     }
     """
 }

@@ -24,6 +24,13 @@ final class PhaseOneTests: XCTestCase {
         XCTAssertEqual(formatPounds(135), "135", "Text for Claude and spreadsheets stays in pounds")
     }
 
+    /// Targets in seconds ("45 s") are timed; reps, distances and longer words that start with an s aren't.
+    func testTimedTargets() {
+        func timed(_ reps: String) -> Bool { Exercise(id: "x", name: "x", sets: 3, reps: reps, weighted: false, rest: 60, step: 5).isTimed }
+        for reps in ["45 s", "45s", "30–60s", "30–45 s", "60 s / side", "3 x 30s", "20s hold"] { XCTAssertTrue(timed(reps), reps) }
+        for reps in ["8–12", "10 / leg", "max", "", "20 m", "3 sets", "30 sec", "5 steps", "12 S", "s"] { XCTAssertFalse(timed(reps), reps) }
+    }
+
     func testDayPickerFitsEveryDayOnScreen() {
         XCTAssertEqual(DayGridLayout.perRow(3), 3)
         XCTAssertEqual(DayGridLayout.perRow(5), 5, "Up to five share one row")
