@@ -56,6 +56,10 @@ struct WorkoutView: View {
     /// Which way the day card slides in when the day changes.
     @State private var slideForward = true
     @State private var foldedByHand: Set<String> = []
+    /// The workout card's clock has scrolled out of sight, so the small floating timer takes over.
+    @State private var clockHidden = false
+    /// Where the visible part of the list starts (just under the navigation bar), in screen coordinates.
+    @State private var listTop: CGFloat = 0
 
     /// Every exercise of today's workout is ticked off.
     private var allDoneNow: Bool {
@@ -229,19 +233,25 @@ struct WorkoutView: View {
             .navigationTitle(person.map { "\($0.name)'s workout" } ?? "Workout")
             .themedBackground()
             .scrollDismissesKeyboard(.immediately)
-            // While a workout is going: the day, a live clock, progress and Finish stay on screen.
-            .safeAreaInset(edge: .top, spacing: 0) {
-                // Not for a workout left open from an earlier day: its clock would read a day or more, and Finish
-                // there would save it that long. The Unfinished workout card (Finish & save / Resume) handles it.
-                if let s = activeSession, staleSession == nil {
-                    WorkoutLiveHeader(session: s, title: day.title, tint: day.color,
-                                      done: slots.filter { s.completedIDs.contains($0.id) }.count, total: slots.count) {
-                        finish(s)
+            // The clock and Finish are in the workout card. Once that has scrolled away, a small box with the same
+            // corners and margins floats in with them, so there's only ever one of each on screen.
+            .overlay(alignment: .top) {
+                VStack(spacing: 0) {
+                    Color.clear.frame(height: 0)
+                        .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { listTop = $0 }
+                    // Not for a workout left open from an earlier day: its clock would read a day or more, and Finish
+                    // there would save it that long. The Unfinished workout card (Finish & save / Resume) handles it.
+                    if clockHidden, let s = activeSession, staleSession == nil {
+                        LiveTimerBar(session: s, tint: day.color, done: doneCount(s), total: slots.count,
+                                     now: currentSlot(in: s).map { effective($0).name }) { finish(s) }
+                            .scenePadding(.horizontal)
+                            .padding(.top, 4)
+                            .transition(.move(edge: .top).combined(with: .opacity))
                     }
-                    .transition(.move(edge: .top).combined(with: .opacity))
                 }
+                .animation(Design.spring, value: clockHidden)
             }
-            .animation(Design.spring, value: activeSession == nil)
+            .onChange(of: activeSession == nil) { _, none in if none { clockHidden = false } }
             .safeAreaInset(edge: .bottom) {
                 VStack(spacing: 6) {
                     if focusedField != nil {
@@ -603,49 +613,61 @@ struct WorkoutView: View {
                                         : last.startedAt.formatted(.dateTime.month(.abbreviated).day()))
     }
 
-    /// During the workout: live timer, progress per exercise and a bento of today's numbers.
+    /// During the workout: the running clock with Finish beside it, progress per exercise and today's numbers, all in
+    /// one card (it takes the place of the day card and its Start button).
     private func progressCard(_ s: Session) -> some View {
-        let doneCount = min(s.completedIDs.count, slots.count)
+        let done = doneCount(s)
         let segments = slots.map { slot -> Double in
             if s.completedIDs.contains(slot.id) { return 1 }
             let ex = effective(slot)
             return min(1, Double(todaySets(for: ex).count) / Double(max(1, ex.sets)))
         }
-        return VStack(alignment: .leading, spacing: 14) {
-            HStack(alignment: .center, spacing: 10) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(day.title.uppercased())
-                        .font(.caption.weight(.heavy))
+        let top = listTop
+        return VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 10) {
+                    Text(day.title)
+                        .font(.subheadline.weight(.bold))
                         .foregroundStyle(day.color)
                         .lineLimit(1)
-                    Text(s.startedAt.formatted(.dateTime.weekday(.wide).month(.abbreviated).day()))
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.secondary)
+                    Spacer(minLength: 8)
+                    if let bpm = LiveHeart.shared.current {
+                        Label("\(bpm)", systemImage: "heart.fill")
+                            .font(.subheadline.weight(.bold).monospacedDigit())
+                            .foregroundStyle(.red)
+                            .symbolEffect(.pulse)
+                    }
+                    PulseBadge(tint: day.color)
                 }
-                Spacer()
-                if let bpm = LiveHeart.shared.current {
-                    Label("\(bpm)", systemImage: "heart.fill")
-                        .font(.subheadline.weight(.bold).monospacedDigit())
-                        .foregroundStyle(.red)
-                        .symbolEffect(.pulse)
+                HStack(alignment: .center, spacing: 12) {
+                    Text(s.startedAt, style: .timer)
+                        .font(.system(size: 48, weight: .bold, design: .rounded).monospacedDigit())
+                        .lineLimit(1)
+                        .minimumScaleFactor(0.6)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .accessibilityLabel("Workout time")
+                    FinishPill(done: done, total: slots.count, height: 44) { finish(s) }
                 }
-                PulseBadge(tint: day.color)
+                .onGeometryChange(for: Bool.self) { $0.frame(in: .global).maxY < top + 10 } action: { clockHidden = $0 }
             }
-            // The running clock is in the live header above, so it isn't shown twice.
             VStack(alignment: .leading, spacing: 8) {
-                HStack(alignment: .firstTextBaseline) {
-                    Text("Workout progress").font(.subheadline.weight(.semibold))
-                    Spacer()
-                    Text("\(doneCount) of \(slots.count) exercises")
-                        .font(.subheadline.monospacedDigit())
-                        .foregroundStyle(.secondary)
-                        .contentTransition(.numericText(value: Double(doneCount)))
-                        .animation(.snappy, value: doneCount)
-                }
                 SegmentedProgress(segments: segments, tint: day.color)
+                HStack(alignment: .firstTextBaseline, spacing: 12) {
+                    Text("\(done) of \(slots.count) exercises")
+                        .font(.footnote.weight(.semibold).monospacedDigit())
+                        .contentTransition(.numericText(value: Double(done)))
+                        .animation(.snappy, value: done)
+                    Spacer(minLength: 0)
+                    if let next = currentSlot(in: s) {
+                        Text("Now: \(effective(next).name)")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                    }
+                }
             }
             TimelineView(.periodic(from: .now, by: 30)) { ctx in
-                statsGrid(s, now: ctx.date)
+                statsRow(s, now: ctx.date)
             }
             HStack(spacing: 8) {
                 Text("Tools").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
@@ -656,7 +678,10 @@ struct WorkoutView: View {
         .padding(.vertical, 6)
     }
 
-    private func statsGrid(_ s: Session, now: Date) -> some View {
+    private func doneCount(_ s: Session) -> Int { slots.filter { s.completedIDs.contains($0.id) }.count }
+
+    /// Today's numbers, three across. The minutes are the clock above them.
+    private func statsRow(_ s: Session, now: Date) -> some View {
         let minutes = max(0, Int(now.timeIntervalSince(s.startedAt) / 60))
         let exercises = slots.map(effective)
         let setCount = exercises.reduce(0) { $0 + todaySets(for: $1).count }
@@ -664,23 +689,11 @@ struct WorkoutView: View {
             total + todaySets(for: ex).reduce(0.0) { $0 + $1.volume(in: ex) }
         }
         let kcal = s.activeCalories ?? estimatedCalories(minutes: minutes, personID: s.personID)
-        return Grid(horizontalSpacing: 10, verticalSpacing: 10) {
-            GridRow {
-                BentoStat(title: "Minutes", value: "\(minutes)", systemImage: "clock.fill", tint: day.color,
-                          numeric: Double(minutes))
-                    .staggeredAppear(0)
-                BentoStat(title: "Volume", value: "\(compactNumber(Units.show(volume))) \(Units.unit)", systemImage: "scalemass.fill",
-                          tint: day.color, numeric: volume)
-                    .staggeredAppear(1)
-            }
-            GridRow {
-                BentoStat(title: "Sets", value: "\(setCount)", systemImage: "checklist", tint: day.color,
-                          numeric: Double(setCount))
-                    .staggeredAppear(2)
-                BentoStat(title: "Calories", value: "≈ \(Int(kcal))", systemImage: "flame.fill", tint: .orange,
-                          numeric: kcal)
-                    .staggeredAppear(3)
-            }
+        return HStack(spacing: 10) {
+            MiniStat(title: "Sets", value: "\(setCount)", systemImage: "checklist", tint: day.color, numeric: Double(setCount))
+            MiniStat(title: "Volume", value: "\(compactNumber(Units.show(volume))) \(Units.unit)", systemImage: "scalemass.fill",
+                     tint: day.color, numeric: volume)
+            MiniStat(title: "Calories", value: "≈ \(Int(kcal))", systemImage: "flame.fill", tint: .orange, numeric: kcal)
         }
     }
 
@@ -2046,59 +2059,138 @@ struct ExerciseRow: View {
     }
 }
 
-// MARK: - Live header (Workout tab)
+// MARK: - Live timer (Workout tab)
 
-/// Stays at the top of the Workout tab during a workout: the day, the running clock, one segment per exercise
-/// (filled as they're done) and Finish.
-struct WorkoutLiveHeader: View {
-    let session: Session
-    let title: String
-    let tint: Color
+/// Finish, the same in the workout card and the floating timer. With exercises left it asks first.
+struct FinishPill: View {
     let done: Int
     let total: Int
+    var height: CGFloat = 36
     let onFinish: () -> Void
     @State private var confirmEarly = false
 
     var body: some View {
-        VStack(spacing: 8) {
-            HStack(alignment: .center) {
-                VStack(alignment: .leading, spacing: 0) {
-                    Text(title.uppercased()).font(.caption.weight(.heavy)).foregroundStyle(tint).lineLimit(1)
-                    Text(session.startedAt, style: .timer)
-                        .font(.system(size: 26, weight: .bold, design: .rounded).monospacedDigit())
-                        .lineLimit(1)
-                }
-                Spacer()
-                Text("\(done) of \(total)").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
-                // It's always on screen, so finishing with exercises left asks first.
-                Button {
-                    if done < total { confirmEarly = true } else { onFinish() }
-                } label: {
-                    Text("Finish").font(.subheadline.weight(.bold))
-                        .padding(.horizontal, 16).frame(height: 36)
-                        .background(done == 0 ? Color.secondary.opacity(0.25) : Color.green, in: Capsule())
-                        .foregroundStyle(done == 0 ? Color.secondary : Color.white)
-                }
-                .buttonStyle(PressableStyle())
-                .disabled(done == 0)
-                .accessibilityLabel("Finish workout")
-                .confirmationDialog("Finish this workout?", isPresented: $confirmEarly, titleVisibility: .visible) {
-                    Button("Finish workout", action: onFinish)
-                    Button("Keep going", role: .cancel) {}
-                } message: {
-                    Text("\(done) of \(total) exercises done. It saves to your calendar as a partial day.")
-                }
-            }
-            HStack(spacing: 4) {
-                ForEach(0..<max(total, 1), id: \.self) { i in
-                    Capsule().fill(i < done ? tint : tint.opacity(0.18)).frame(height: 5)
-                }
-            }
-            .animation(Design.spring, value: done)
+        Button {
+            if done < total { confirmEarly = true } else { onFinish() }
+        } label: {
+            Text("Finish")
+                .font(height > 40 ? Font.headline : Font.subheadline.weight(.bold))
+                .padding(.horizontal, height * 0.45)
+                .frame(height: height)
+                .background(done == 0 ? Color.secondary.opacity(0.2) : Color.green, in: Capsule())
+                .foregroundStyle(done == 0 ? Color.secondary : Color.white)
         }
-        .padding(.horizontal, 16).padding(.top, 6).padding(.bottom, 10)
-        // Only behind the header itself: reaching up into the navigation bar would cover the large title.
-        .background(.bar, ignoresSafeAreaEdges: [])
+        .buttonStyle(PressableStyle())
+        .disabled(done == 0)
+        .accessibilityLabel("Finish workout")
+        .confirmationDialog("Finish this workout?", isPresented: $confirmEarly, titleVisibility: .visible) {
+            Button("Finish workout", action: onFinish)
+            Button("Keep going", role: .cancel) {}
+        } message: {
+            Text("\(done) of \(total) exercises done. It saves to your calendar as a partial day.")
+        }
+    }
+}
+
+/// The workout card's clock and Finish in a small floating box, for when the card itself has scrolled away: a ring
+/// with the exercises done, the running clock and the exercise you're on. Same shape as the rest timer at the bottom.
+struct LiveTimerBar: View {
+    let session: Session
+    let tint: Color
+    let done: Int
+    let total: Int
+    /// The exercise you're on, or nil when they're all done.
+    let now: String?
+    let onFinish: () -> Void
+
+    var body: some View {
+        HStack(spacing: 12) {
+            ZStack {
+                Circle().stroke(tint.opacity(0.22), lineWidth: 4)
+                Circle()
+                    .trim(from: 0, to: CGFloat(done) / CGFloat(max(1, total)))
+                    .stroke(tint, style: StrokeStyle(lineWidth: 4, lineCap: .round))
+                    .rotationEffect(.degrees(-90))
+                Text("\(done)/\(total)")
+                    .font(.system(size: 12, weight: .heavy, design: .rounded).monospacedDigit())
+                    .minimumScaleFactor(0.7)
+                    .padding(.horizontal, 5)
+            }
+            .frame(width: 40, height: 40)
+            .animation(Design.spring, value: done)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("\(done) of \(total) exercises done")
+            VStack(alignment: .leading, spacing: 0) {
+                Text(session.startedAt, style: .timer)
+                    .font(.system(size: 21, weight: .bold, design: .rounded).monospacedDigit())
+                    .lineLimit(1)
+                Text(now ?? "All exercises done")
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+            Spacer(minLength: 8)
+            FinishPill(done: done, total: total, onFinish: onFinish)
+        }
+        .padding(.leading, 12).padding(.trailing, 14).padding(.vertical, 10)
+        .modifier(FloatingBox())
+    }
+}
+
+/// A box floating over a list with the cards' corners: Liquid Glass on iOS 26, frosted before that.
+struct FloatingBox: ViewModifier {
+    func body(content: Content) -> some View {
+        #if compiler(>=6.2)
+        if #available(iOS 26.0, *) {
+            content.glassEffect(.regular, in: .rect(cornerRadius: Design.cardCorner))
+        } else {
+            frosted(content)
+        }
+        #else
+        frosted(content)
+        #endif
+    }
+
+    private func frosted(_ content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: Design.cardCorner, style: .continuous)
+        return content
+            .background(.regularMaterial, in: shape)
+            .overlay(shape.strokeBorder(Color.primary.opacity(0.06)))
+            .shadow(color: .black.opacity(0.16), radius: 12, y: 5)
+    }
+}
+
+/// One small number tile, three to a row.
+struct MiniStat: View {
+    let title: String
+    let value: String
+    let systemImage: String
+    var tint: Color
+    var numeric: Double = 0
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            HStack(spacing: 5) {
+                Image(systemName: systemImage)
+                    .font(.system(size: 11, weight: .bold))
+                    .foregroundStyle(tint)
+                    .accessibilityHidden(true)
+                Text(title)
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+            Text(value)
+                .font(.title3.weight(.bold).monospacedDigit())
+                .lineLimit(1)
+                .minimumScaleFactor(0.6)
+                .contentTransition(.numericText(value: numeric))
+                .animation(.snappy, value: numeric)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(.horizontal, 12).padding(.vertical, 11)
+        .background(Design.tileFill, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .accessibilityElement(children: .combine)
     }
 }
 

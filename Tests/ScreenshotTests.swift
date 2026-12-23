@@ -243,7 +243,10 @@ final class ScreenshotTests: XCTestCase {
             }
         }
         try? ctx.save()
-        shoot("Workout live", Tabs(selected: .workout), dark: true)
-        shoot("Workout live, scrolled", Tabs(selected: .workout), dark: true, scroll: 640)
+        for dark in [true, false] {
+            shoot("Workout live", Tabs(selected: .workout), dark: dark)
+            shoot("Workout live, scrolled a little", Tabs(selected: .workout), dark: dark, scroll: 120)
+            shoot("Workout live, scrolled", Tabs(selected: .workout), dark: dark, scroll: 640)
+        }
     }
 }
