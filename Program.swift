@@ -30,8 +30,22 @@ struct Exercise: Identifiable, Codable, Hashable {
         return guess
     }
 
-    /// Time-based holds (plank, carries) log seconds instead of reps.
-    var isTimed: Bool { reps.range(of: #"\d\s*s\b"#, options: .regularExpression) != nil }
+    /// Time-based holds (plank, carries) log seconds instead of reps: a number with an "s" after it ("45 s", "30–60s").
+    /// It's asked for every set in the history when records are worked out, so it just reads through the letters;
+    /// with a regular expression, ticking off the last exercise held the app up.
+    var isTimed: Bool {
+        var found = 0   // 1 after a number (and spaces), 2 after the "s" that follows it
+        for c in reps.unicodeScalars {
+            let digit = c.isASCII ? ("0"..."9").contains(c) : c.properties.numericType == .decimal
+            if found == 2 {
+                // "45 sets" isn't a time: the "s" has to end the word.
+                if !digit && c != "_" && !c.properties.isAlphabetic { return true }
+                found = 0
+            }
+            if digit { found = 1 } else if found == 1, c == "s" { found = 2 } else if found == 1, c.properties.isWhitespace { continue } else { found = 0 }
+        }
+        return found == 2
+    }
 
     /// Highest rep number in the target ("6–8" → 8, "10 / leg" → 10). nil for timed or "max" targets.
     var repTop: Int? {

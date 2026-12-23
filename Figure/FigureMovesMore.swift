@@ -129,7 +129,7 @@ extension FigMoves {
 
     static let trapBarHold: FigMove = .hold(stand.with { p in
         p.hips = Vec(0, 95.2, 0); p.legs.at = Vec(11, 0, -2.5)
-        p.arms.mode = .grip; p.arms.at = Vec(29, 77.5, 1); p.arms.axis = Vec(0, 0, 1); p.arms.toward = Vec(0.4, 0, -1); p.arms.wrist = 2
+        p.arms.mode = .grip; p.arms.at = Vec(29, 77.5, 1); p.arms.axis = Vec(0, 0, 1); p.arms.toward = Vec(0.4, 0, -1); p.arms.wrist = 2; p.arms.straight = 1
     })
     .with(trapBar)
     .seen(-46, swing: 18, pitch: 11)
@@ -139,7 +139,7 @@ extension FigMoves {
             p.hips = mix3(Vec(0, 58, -22), Vec(0, 79, -20), Vec(0, 95.2, 0), u)
             p.lean = mix3(46, 42, 0, u); p.bend = 4 * (1 - u); p.chin = mix(-22, 0, u)
             p.legs.at = Vec(12, 0, -2.5); p.legs.toeOut = 10
-            p.arms.mode = .grip; p.arms.at = mix3(Vec(29, 22, 5), Vec(29, 51, 4), Vec(29, 77.5, 1), u); p.arms.axis = Vec(0, 0, 1); p.arms.toward = Vec(0.5, 0, -1); p.arms.wrist = 2
+            p.arms.mode = .grip; p.arms.at = mix3(Vec(29, 22, 5), Vec(29, 51, 4), Vec(29, 77.5, 1), u); p.arms.axis = Vec(0, 0, 1); p.arms.toward = Vec(0.5, 0, -1); p.arms.wrist = 2; p.arms.straight = 1
         }
     }
     .with(trapBar)
@@ -191,7 +191,7 @@ extension FigMoves {
         FigPose().with { p in
             p.hips = Vec(0, 57, -10); p.lean = mix(4, 8, u); p.bend = 2; p.chin = 2
             p.legs.at = Vec(16, 0, 28); p.legs.toeOut = 10
-            p.arms.mode = .grip; p.arms.at = mix3(Vec(29, 89, 1), Vec(29.5, 72, 7), Vec(28.5, 53, 5), u); p.arms.axis = Vec(0, 0.05, 1); p.arms.toward = Vec(0.45, 0.2, -1); p.arms.wrist = 8; p.arms.shrug = 5 * (1 - u) - 4 * u
+            p.arms.mode = .grip; p.arms.at = mix3(Vec(29, 89, 1), Vec(29.5, 72, 7), Vec(28.5, 53, 5), u); p.arms.axis = Vec(0, 0.05, 1); p.arms.toward = Vec(0.45, 0.2, -1); p.arms.wrist = 8; p.arms.shrug = 5 * (1 - u) - 4 * u; p.arms.straight = lock(1 - u)
         }
     }
     .with { g in
@@ -213,7 +213,7 @@ extension FigMoves {
         FigPose().with { p in
             p.hips = Vec(0, 57, -20); p.lean = 6; p.bend = mix(1.5, -1, u); p.chin = -2
             p.legs.at = Vec(24, 0, 8); p.legs.toeOut = 20; p.legs.knee = Vec(0.4, 0, 0)
-            p.arms.mode = .grip; p.arms.at = mix3(Vec(24, 95, 41), Vec(27, 89, 19), Vec(27, 86, -3), u); p.arms.axis = Vec(-0.25, 1, 0.15); p.arms.toward = mix(Vec(1, -0.75, -0.2), Vec(0.4, -0.3, -1), u); p.arms.wrist = 3; p.arms.reach = 9 * (1 - u) - 8 * u
+            p.arms.mode = .grip; p.arms.at = mix3(Vec(24, 95, 41), Vec(27, 89, 19), Vec(27, 86, -3), u); p.arms.axis = Vec(-0.25, 1, 0.15); p.arms.toward = mix(Vec(1, -0.75, -0.2), Vec(0.4, -0.3, -1), u); p.arms.wrist = 3; p.arms.reach = 9 * (1 - u) - 8 * u; p.arms.straight = lock(u)
         }
     }
     .with { g in
@@ -238,7 +238,7 @@ extension FigMoves {
                 p.legs.at = Vec(21, 0, -2.5); p.legs.toeOut = 14
                 let s = shoulder(hips, lean)
                 p.arms.mode = .grip; p.arms.at = mix3(Vec(6.5, s.y - 59.5, s.z + 3), Vec(6.5, s.y - 42, s.z + 3), Vec(6.5, s.y - 27, s.z), u)
-                p.arms.axis = Vec(-0.1, 0.25, 1); p.arms.toward = mix(Vec(1, 0.1, -0.8), Vec(0.7, 0, -1), u); p.arms.wrist = 3; p.arms.reach = 7 * (1 - u) - 6 * u
+                p.arms.axis = Vec(-0.1, 0.25, 1); p.arms.toward = mix(Vec(1, 0.1, -0.8), Vec(0.7, 0, -1), u); p.arms.wrist = 3; p.arms.reach = 7 * (1 - u) - 6 * u; p.arms.straight = lock(u)
             }
         }
         .with { g in
@@ -270,7 +270,7 @@ extension FigMoves {
                 p.legs.at = Vec(19, 0, 34); p.legs.toeOut = 12
                 let c = hips + u0 * 37
                 p.arms.mode = .grip; p.arms.at = mix3(c + n0 * 18 + Vec(34, 0, 0), c + n0 * 36 + u0 * 7 + Vec(31, 0, 0), c + n0 * 52 + u0 * 14 + Vec(25, 0, 0), u)
-                p.arms.axis = Vec(-1, 0.1, 0); p.arms.toward = Vec(1, -0.6, -0.5); p.arms.wrist = 6
+                p.arms.axis = Vec(-1, 0.1, 0); p.arms.toward = Vec(1, -0.6, -0.5); p.arms.wrist = 6; p.arms.straight = lock(1 - u)
             }
         }
         .with { g in seat(g, hips: hips, lean: lean); leverMachine(g, pivot: Vec(43, 138, -62), top: true) }
@@ -283,7 +283,7 @@ extension FigMoves {
         return FigMove.cycle(seconds: 4.4) { t in
             FigPose().with { p in
                 let l = ramp(t, 0.04, 0.2) * (1 - ramp(t, 0.27, 0.44)), r = ramp(t, 0.54, 0.7) * (1 - ramp(t, 0.77, 0.94)), k = l + r
-                let y = mix(50, 27, k), z = ankle.z + (130.9 * 130.9 - (y - ankle.y) * (y - ankle.y)).squareRoot()
+                let y = mix(54, 27, k), z = ankle.z + (130.9 * 130.9 - (y - ankle.y) * (y - ankle.y)).squareRoot()
                 (p.hips, p.lean) = plank(shoulderY: y, shoulderZ: z, ankle: ankle)
                 p.hips.x = 10 * (l - r); p.hips.z -= 1.7 * k; p.turn = 6.5 * (l - r); p.chin = -14; p.bend = 1
                 p.legs.at = Vec(14, 0, -13.7); p.legs.toeOut = 0; p.legs.heel = 74; p.legs.knee = Vec(0, -1, 0)

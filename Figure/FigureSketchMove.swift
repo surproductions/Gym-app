@@ -932,11 +932,28 @@ private struct SketchBody {
         default: p.chin = lean < -60 ? -6 : -min(24, max(0, lean - 12) * 0.32)
         }
         if lean > 130 { p.chin = -20 }
-        let up = FigMoves.spine(p.lean, p.bend), shoulder = P(up.z, up.y) + hip[i]
+        var give: Float = 0
+        if rest == .none {
+            // Hips fold and stretch only so far. Past that the lower back gives.
+            var round: Float = 0, arch: Float = 0
+            for k in 0..<2 {
+                let thigh = joints(k, i).knee - hip[i]
+                var fold = FigSketch.wrap(deg(atan2(thigh.x, -thigh.y)) + p.lean)
+                if fold < -110 { fold += 360 }
+                round = max(round, min(26, fold - 133)); arch = max(arch, min(12, -26 - fold))
+            }
+            give = arch - round
+            let before = FigMoves.spine(p.lean, p.bend)
+            p.lean += give; p.bend -= give * 1.9
+            // Hands that hold on keep the shoulders where they are.
+            if hands.contains(where: { ![.free, .head].contains($0) }) { p.hips += before - FigMoves.spine(p.lean, p.bend) }
+        }
+        let up = FigMoves.spine(p.lean, p.bend), shoulder = P(up.z, up.y) + P(p.hips.z, p.hips.y)
         for k in 0..<2 {
             var a = arm(k, i, shoulder, lean, way)
             if way.gear == .none && hands[k] == .free && !way.mine { a.fist = 0.35 }
-            let l = leg(k, i, way)
+            var l = leg(k, i, way)
+            if l.mode == .angles { l.hip += give }
             if k == 0 { p.armR = a; p.legR = l } else { p.armL = a; p.legL = l }
         }
         if hands.contains(.tap) {

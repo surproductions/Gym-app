@@ -32,6 +32,10 @@ enum FigMoves {
         p.arms.toward = elbows; p.arms.fist = 1; p.arms.wrist = wrist
     }
 
+    /// `straight` for hands that start a repetition on straight arms (u = 0) and come in: it lets go early, and in such
+    /// a way that they still move evenly.
+    static func lock(_ u: Float) -> Float { (1 - u) / (1 + 7 * u) }
+
     /// Holding a bar that lies across the upper back.
     static func barOnBack(_ p: inout FigPose) {
         p.arms.mode = .grip; p.arms.space = .chest; p.arms.at = Vec(37, 17.4, -4.6); p.arms.axis = Vec(-1, 0, 0)
@@ -61,6 +65,7 @@ enum FigMoves {
                     onBar(&p, 21, Vec(0, mix3(81.5, 69.5, 44, u), mix3(24.8, 25, 21, u)), elbows: Vec(0.6, 0, -1), wrist: 3)
                     p.arms.axis = Vec(-1, 0, -0.45)
                 }
+                p.arms.straight = 1
             }
         }
         .with { g in if held == .barbell { g.barbell() } else { g.dumbbells() } }
@@ -83,7 +88,7 @@ enum FigMoves {
             // The weights hang straight down from the shoulders.
             p.arms.mode = .grip; p.arms.at = Vec(mix(30, 23, u), s.y - mix(61.5, 60, u), s.z - mix(0.5, 1, u) + 9 * sin(.pi * u))
             p.armL.at.x += p.hips.x; p.armR.at.x -= p.hips.x
-            p.arms.axis = mix(Vec(0, 0, 1), Vec(-0.8, 0, 0.6), u); p.arms.toward = Vec(0.5, 0, -1); p.arms.wrist = 2
+            p.arms.axis = mix(Vec(0, 0, 1), Vec(-0.8, 0, 0.6), u); p.arms.toward = Vec(0.5, 0, -1); p.arms.wrist = 2; p.arms.straight = 1
             if held == .none { p.arms.fist = 0.35 }
         }
     }
@@ -91,10 +96,11 @@ enum FigMoves {
     static let deadlift: FigMove = .rep(out: 1.5, hold: 0.35, back: 1.4, rest: 0.45) { u in
         stand.with { p in
             // From the floor: the back angle holds while the knees open, then the hips drive through.
-            p.hips = mix3(Vec(0, 61, -27), Vec(0, 80, -25), Vec(0, 95.2, 0), u)
+            p.hips = mix3(Vec(0, 65.5, -29.4), Vec(0, 82, -25.5), Vec(0, 95.2, 0), u)
             p.lean = mix3(60, 54, 0, u); p.bend = 4 * (1 - u); p.chin = mix(-26, 0, u)
             p.legs.at = Vec(11, 0, -2.5); p.legs.toeOut = 12
-            onBar(&p, 25, mix3(Vec(0, 21, 10.6), Vec(0, 48.5, 11.9), Vec(0, 79.5, 17.2), u), elbows: Vec(0.6, 0, -1), wrist: 3)
+            onBar(&p, 25, mix3(Vec(0, 21, 10.6), Vec(0, 48.5, 11.9), Vec(0, 77, 17.2), u), elbows: Vec(0.6, 0, -1), wrist: 3)
+            p.arms.straight = 1
         }
     }
     .with { $0.barbell() }.seen(-44, swing: 14)
@@ -116,8 +122,8 @@ enum FigMoves {
             p.lean = 68 * v - 2; p.bend = 3 * v; p.chin = -14 * v
             p.legs.at = Vec(24, 0, -2.5); p.legs.toeOut = 18
             // Straight arms; the rope runs back between the legs.
-            p.arms.mode = .grip; p.arms.at = mix3(Vec(3.6, 84, 22.5), Vec(3.6, 69, 20), Vec(3.6, 42, 3), v)
-            p.arms.axis = mix(Vec(-0.1, 0.5, 0.85), Vec(-0.1, 0.27, 0.96), v); p.arms.toward = Vec(1, 0, -0.6); p.arms.wrist = 2
+            p.arms.mode = .grip; p.arms.at = mix3(Vec(3.6, 80, 26.5), Vec(3.6, 67, 21.5), Vec(3.6, 40, 3), v)
+            p.arms.axis = mix(Vec(-0.1, 0.5, 0.85), Vec(-0.1, 0.27, 0.96), v); p.arms.toward = Vec(1, 0, -0.6); p.arms.wrist = 2; p.arms.straight = 1
         }
     }
     .with { g in
@@ -162,7 +168,7 @@ enum FigMoves {
                     // The bar sits in the crease of the hips, a little further up the belly the more they fold.
                     p.arms.mode = .grip; p.arms.space = .pelvis; p.arms.at = mix3(Vec(31, 9.8, 22), Vec(31, 7.4, 21.4), Vec(31, 4.3, 19), u); p.arms.axis = Vec(-1, 0, 0); p.arms.toward = Vec(1, 0, -0.8); p.arms.wrist = 4
                 } else {
-                    p.arms.mode = .flat; p.arms.at = Vec(33, 0.3, 6); p.arms.axis = Vec(0.1, 0, 1); p.arms.palm = Vec(0, -1, 0); p.arms.toward = Vec(1, 0.1, 1); p.arms.fist = 0
+                    p.arms.mode = .flat; p.arms.at = Vec(30, 0.3, 11); p.arms.axis = Vec(0.1, 0, 1); p.arms.palm = Vec(0, -1, 0); p.arms.toward = Vec(1, 0.1, 1); p.arms.fist = 0
                 }
             }
         }

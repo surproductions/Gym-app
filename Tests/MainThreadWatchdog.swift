@@ -6,12 +6,14 @@ import Foundation
 ///
 /// A background thread pings the main thread every 50 ms. Once the main thread hasn't answered for 0.4 s, it stops
 /// the main thread for a few microseconds, copies its call stack, lets it go again, and repeats that every 0.2 s until
-/// the main thread answers. `samples(from:to:)` returns the stacks taken in a window of time, and `lines(_:)` turns
-/// one into readable lines.
+/// the main thread answers. `samples(from:to:)` returns the stacks taken in a window of time, `lines(_:)` turns one into
+/// readable lines, and `waitForDisk(_:)` adds up the time iOS spent waiting for the machine's disk.
 final class MainThreadWatchdog: @unchecked Sendable {
     struct Sample {
         let at: Date
         let frames: [UInt]
+        /// The main thread wasn't computing: the kernel held it until something was read from the disk.
+        let held: Bool
     }
 
     /// Starts watching. Call it on the main thread: the first call decides which thread is watched.
@@ -63,15 +65,16 @@ final class MainThreadWatchdog: @unchecked Sendable {
                 // A hang never reaches the test's own report, so say where the main thread is stuck from here.
                 if !reportedHang, now.timeIntervalSince(sent) > 20, let latest {
                     reportedHang = true
-                    print("STALL hang: the main thread hasn't responded for 20 s. It's here:")
-                    Self.lines(latest).forEach { print("STALL   \($0)") }
+                    print((["STALL hang: the main thread hasn't responded for 20 s. It's here:"]
+                           + Self.lines(latest).map { "STALL   \($0)" }).joined(separator: "\n"))
                 }
                 guard now.timeIntervalSince(sent) > 0.4, now.timeIntervalSince(lastSample) >= 0.2 else { continue }
                 lastSample = now
+                let held = Self.isHeld(port)
                 let n = Self.capture(port: port, low: stackLow, high: stackHigh, state: state, into: frames,
                                      capacity: capacity)
                 guard n > 0 else { continue }
-                let sample = Sample(at: now, frames: Array(UnsafeBufferPointer(start: frames, count: n)))
+                let sample = Sample(at: now, frames: Array(UnsafeBufferPointer(start: frames, count: n)), held: held)
                 latest = sample
                 lock.lock()
                 taken.append(sample)
@@ -123,9 +126,50 @@ final class MainThreadWatchdog: @unchecked Sendable {
         return n
     }
 
+    /// Whether the thread sits in a wait nothing can break off. In an app that's the disk: a read or write in progress,
+    /// or part of a file being brought into memory. (Waiting for a lock, another thread or a message doesn't count.)
+    private static func isHeld(_ port: mach_port_t) -> Bool {
+        var info = thread_basic_info()
+        var count = mach_msg_type_number_t(MemoryLayout<thread_basic_info>.size / MemoryLayout<integer_t>.size)
+        let result = withUnsafeMutablePointer(to: &info) { p in
+            p.withMemoryRebound(to: integer_t.self, capacity: Int(count)) {
+                thread_info(port, thread_flavor_t(THREAD_BASIC_INFO), $0, &count)
+            }
+        }
+        return result == KERN_SUCCESS && info.run_state == TH_STATE_UNINTERRUPTIBLE
+    }
+
+    /// How long iOS itself was waiting for the disk while the main thread didn't respond, for example for a symbol from
+    /// its own catalog. That's normally a few thousandths of a second; in one CI run the machine's disk took eight
+    /// seconds over it, on a screen that opens at once in every other run. When the app's code or its database is what
+    /// asked for the file, it isn't counted here: that is the app stalling.
+    static func waitForDisk(_ samples: [Sample]) -> TimeInterval {
+        var total: TimeInterval = 0
+        var last: Sample?
+        for s in samples {
+            let waits = s.held && !isOurs(s)
+            if waits, let last { total += min(0.3, s.at.timeIntervalSince(last.at)) }
+            last = waits ? s : nil
+        }
+        return total
+    }
+
+    /// Whether the app's own code or its database is at work in this sample (above the test that's running it).
+    private static func isOurs(_ s: Sample) -> Bool {
+        for (i, addr) in s.frames.enumerated() {
+            var info = Dl_info()
+            guard let p = UnsafeRawPointer(bitPattern: i == 0 ? addr : addr &- 1), dladdr(p, &info) != 0,
+                  let path = info.dli_fname else { continue }
+            let image = (String(cString: path) as NSString).lastPathComponent
+            if image == "GymLogTests" { return false }
+            if image.hasPrefix("GymLog") || ["SwiftData", "CoreData", "libsqlite3.dylib"].contains(image) { return true }
+        }
+        return false
+    }
+
     /// A sample as readable lines, innermost first: the first `top` frames, then only the app's and tests' own frames
     /// below them (SwiftUI stacks run hundreds deep), then the outermost few.
-    static func lines(_ s: Sample, top: Int = 40) -> [String] {
+    static func lines(_ s: Sample, top: Int = 26) -> [String] {
         var out: [String] = []
         for (i, addr) in s.frames.enumerated() {
             let name = symbol(i == 0 ? addr : addr &- 1)

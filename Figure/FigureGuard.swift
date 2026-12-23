@@ -5,7 +5,7 @@ import Foundation
 
 extension FigSketch {
     /// Goes up when sketches turn into different movements, so the ones already looked at are looked at again.
-    static let version = 3
+    static let version = 4
 }
 
 extension MoveSpec {

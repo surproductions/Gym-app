@@ -38,13 +38,17 @@ final class AllScreensTests: XCTestCase {
     // MARK: Helpers
 
     /// Runs the app for `seconds` and returns how much longer than asked that took, split into the part where the
-    /// whole test process was paused (the CI machine freezing the simulator, which says nothing about the app) and
-    /// the rest (the app's main thread busy: a real stall).
+    /// whole test process was paused (the CI machine freezing the simulator) or iOS waited for the machine's disk to
+    /// bring one of its own files, which say nothing about the app, and the rest (the app's main thread busy: a real
+    /// stall).
     private struct Measured {
         let extra: TimeInterval
         let paused: TimeInterval
+        let disk: TimeInterval
         let start: Date
         let end: Date
+
+        var stall: TimeInterval { extra - paused - disk }
     }
 
     private func runMeasured(_ seconds: TimeInterval) -> Measured {
@@ -54,14 +58,17 @@ final class AllScreensTests: XCTestCase {
         RunLoop.main.run(until: Date().addingTimeInterval(seconds))
         let paused = meter.stop()
         let end = Date()
-        return Measured(extra: end.timeIntervalSince(start) - seconds, paused: paused, start: start, end: end)
+        let disk = MainThreadWatchdog.waitForDisk(MainThreadWatchdog.samples(from: start, to: end))
+        return Measured(extra: end.timeIntervalSince(start) - seconds, paused: paused, disk: disk, start: start, end: end)
     }
 
     private func report(_ prefix: String, _ name: String, _ m: Measured) {
-        let note = m.paused > 0.3 ? " (\(String(format: "%.2f", m.paused)) s of it the whole machine was paused)" : ""
+        var note = ""
+        if m.paused > 0.3 { note += " (\(String(format: "%.2f", m.paused)) s of it the whole machine was paused)" }
+        if m.disk > 0.3 { note += " (\(String(format: "%.2f", m.disk)) s of it iOS waited for the disk)" }
         print("\(prefix) \(name): \(String(format: "%.2f", m.extra)) s over\(note)")
         if m.extra - m.paused > 1 { printStacks(name, m) }
-        XCTAssertLessThan(m.extra - m.paused, 3, "\(name) stalled the app")
+        XCTAssertLessThan(m.stall, 3, "\(name) stalled the app")
     }
 
     /// Where the main thread was while it was stuck: the first, middle and last of the watchdog's samples.
@@ -70,14 +77,17 @@ final class AllScreensTests: XCTestCase {
         let clock = DateFormatter()
         clock.dateFormat = "HH:mm:ss"
         clock.timeZone = TimeZone(identifier: "UTC")
-        print("STALL \(name): \(samples.count) samples of the main thread while it didn't respond, between "
-              + "\(clock.string(from: m.start)) and \(clock.string(from: m.end)) UTC")
-        guard let first = samples.first else { return }
-        let picks = samples.count < 3 ? samples : [first, samples[samples.count / 2], samples[samples.count - 1]]
-        for s in picks {
-            print("STALL \(name) at +\(String(format: "%.1f", s.at.timeIntervalSince(m.start))) s:")
-            MainThreadWatchdog.lines(s).forEach { print("STALL   \($0)") }
+        var out = ["STALL \(name): \(samples.count) samples of the main thread while it didn't respond (held by the disk in "
+                   + "\(samples.filter(\.held).count)), between \(clock.string(from: m.start)) and \(clock.string(from: m.end)) UTC"]
+        if let first = samples.first {
+            let picks = samples.count < 3 ? samples : [first, samples[samples.count / 2], samples[samples.count - 1]]
+            for s in picks {
+                out.append("STALL \(name) at +\(String(format: "%.1f", s.at.timeIntervalSince(m.start))) s\(s.held ? ", held by the disk" : ""):")
+                out += MainThreadWatchdog.lines(s).map { "STALL   \($0)" }
+            }
         }
+        // In one go: line by line, each waits its turn in CI's log and the report itself takes a minute.
+        print(out.joined(separator: "\n"))
     }
 
     /// Shows a view in its own window and runs the app for a moment. Returns how much longer than asked it took

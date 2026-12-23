@@ -32,6 +32,33 @@ final class FigureTests: XCTestCase {
         XCTAssertNil(FigLibrary.id(named: "Zercher carousel"), "An unknown exercise doesn't borrow another one's animation")
     }
 
+    /// Exercises people add themselves, the way they'd type them.
+    func testNamesPeopleType() {
+        let expected = [
+            "Shrugs": "dumbbell shrug", "DB Shrugs": "dumbbell shrug", "Barbell Shrug": "barbell shrug", "Trap bar shrug": "barbell shrug",
+            "Front raises": "front raise", "Plate front raise": "front raise", "Tricep kickbacks": "triceps kickback", "Dumbbell Kickback": "triceps kickback",
+            "Cable tricep kickback": "triceps kickback", "Glute kickbacks": "glute kickback", "Donkey kicks": "glute kickback", "Cable glute kickback": "cable kickback",
+            "Wrist curls": "wrist curl", "Reverse wrist curl": "wrist curl", "Reverse curls": "reverse curl", "EZ bar reverse curl": "reverse curl",
+            "Concentration curls": "concentration curl", "Nordic curls": "nordic curl", "Nordic hamstring curl": "nordic curl", "Glute-ham raise": "nordic curl",
+            "Straight arm pulldown": "straight-arm pulldown", "Straight-arm lat pulldown": "straight-arm pulldown", "Lat prayer": "straight-arm pulldown",
+            "Sumo deadlift": "sumo deadlift", "KB swings": "kettlebell swing", "Kettlebell swing": "kettlebell swing", "Thrusters": "thruster",
+            "Side lunges": "side lunge", "Lateral lunge": "side lunge", "Cossack squat": "side lunge", "Wall sit": "wall sit",
+            "Seated calf raise": "seated calf raise", "Calf raises": "calf raise", "Back extensions": "back extension", "Hyperextension": "back extension",
+            "Hip abduction machine": "hip abduction", "Hip adductor": "hip adduction", "Bird dogs": "bird dog", "Superman hold": "superman",
+            "Russian twists": "russian twist", "Bicycle crunches": "bicycle crunch", "Sit-ups": "sit-up", "Situps": "sit-up", "Decline sit-up": "decline sit-up",
+            "Crunches": "crunch", "V-ups": "v-up", "Mountain climbers": "mountain climber", "Wood chops": "cable woodchop", "Cable woodchopper": "cable woodchop",
+            "Knee push-ups": "knee push-up", "Kneeling pushup": "knee push-up", "Handstand push-ups": "handstand push-up", "HSPU": "handstand push-up",
+            "Wall handstand": "wall handstand", "Decline bench press": "decline bench press", "Decline DB press": "decline dumbbell press", "Decline push-up": "decline push-up",
+            "Jump squats": "jump squat", "Squat jumps": "jump squat", "Box jumps": "box jump", "Box squat": "barbell squat", "Burpees": "burpee",
+            "Jumping jacks": "jumping jack", "Jump rope": "jump rope", "Skipping": "jump rope", "Double unders": "jump rope", "High knees": "high knees",
+            "Stationary bike": "bike", "Assault bike": "bike", "Cycling": "bike", "Spin class": "bike", "Rower": "rowing machine", "Rowing machine": "rowing machine",
+            "Rowing": "rowing machine", "Row erg": "rowing machine", "Machine row": "machine row", "Seated row machine": "machine row", "Barbell row": "barbell row",
+            "Push press": "overhead press", "Dumbbell push press": "dumbbell shoulder press", "Elliptical": "walk", "Treadmill run": "run",
+        ]
+        for (name, id) in expected { XCTAssertEqual(FigLibrary.id(named: name), id, name) }
+        for name in ["Crab walk", "Lateral band walk", "Battle ropes", "Sled push"] { XCTAssertNil(FigLibrary.id(named: name), "\(name) isn't one of the library's movements") }
+    }
+
     func testMusclesWorked() {
         let expected: [String: [Muscle]] = [
             "Standing calf raise": [.calves], "Leg press": [.quads, .glutes], "Leg extension": [.quads], "Lying leg curl": [.hamstrings],
@@ -59,6 +86,8 @@ final class FigureTests: XCTestCase {
     /// Nothing goes through a bench, a bar, a cable or the body itself, hands and feet stay on what they hold or stand
     /// on, joints stay in their natural range and nothing jumps.
     func testEveryAnimationMovesLikeAPerson() throws {
+        // Unoptimized code takes a good half second for each.
+        executionTimeAllowance = 300
         let body = try XCTUnwrap(FigureBody.current, "The figure's body isn't in the app")
         let checks = FigureChecks(body), ids = FigLibrary.ids, lock = NSLock()
         var report: [String] = []
@@ -71,8 +100,33 @@ final class FigureTests: XCTestCase {
             lock.unlock()
         }
         report.sorted().forEach { print("FIGURE \($0)") }
-        XCTAssertGreaterThan(ids.count, 120)
+        XCTAssertGreaterThan(ids.count, 170)
         XCTAssertTrue(report.isEmpty, "Unnatural movement:\n" + report.sorted().joined(separator: "\n"))
+    }
+
+    /// Pressed out, hanging or holding a weight, arms get straight. Only where they hold something close do they stay
+    /// bent all through.
+    func testArmsGetStraight() throws {
+        let body = try XCTUnwrap(FigureBody.current, "The figure's body isn't in the app")
+        let bent: Set = [
+            "barbell squat", "front squat", "goblet squat", "hack squat", "leg press", "bodyweight lunge", "bodyweight split squat", "side lunge",
+            "wall sit", "leg extension", "seated leg curl", "lying leg curl", "hip abduction", "hip adduction", "seated calf raise", "hip thrust",
+            "good morning", "nordic curl", "back extension", "cable kickback", "machine lateral raise", "wrist curl", "captain's chair leg raise",
+            "crunch", "decline sit-up", "cable crunch", "bicycle crunch", "sit-up", "russian twist", "dragon flag", "plank", "side plank",
+            "jump rope", "high knees", "bike", "run",
+        ]
+        var never: [String] = []
+        for id in FigLibrary.ids where !bent.contains(id) {
+            guard let move = FigLibrary.move(id) else { continue }
+            var least: Float = 180
+            for k in 0..<24 {
+                let elbows = move.state(body, at: Double(move.seconds) * Double(k) / 24).flex
+                least = min(least, elbows[0], elbows[1])
+            }
+            if least > 32 { never.append("\(id) (\(Int(least))°)") }
+        }
+        XCTAssertTrue(never.isEmpty, "Elbows that never get straight: " + never.joined(separator: ", "))
+        XCTAssertTrue(bent.isSubset(of: FigLibrary.ids), "No longer in the library: \(bent.subtracting(FigLibrary.ids))")
     }
 
     // MARK: Pictures
@@ -94,9 +148,10 @@ final class FigureTests: XCTestCase {
 
     /// Colors never flash: 60 pictures a second with the camera turning like in the app, as small as in a list, and no
     /// spot shows for one picture what wasn't right beside it before and after. A few exercises all the way through, and
-    /// every other one at six moments.
+    /// every other one at six moments. Where something moves so fast that it isn't beside its old place a sixtieth of a
+    /// second later (a jump rope, a jump), the pictures are closer together: movement isn't flashing.
     func testColorsDoNotFlash() throws {
-        let artist = try XCTUnwrap(FigureArtist(), "The figure can't be drawn")
+        let artist = try XCTUnwrap(FigureArtist(), "The figure can't be drawn"), checks = FigureChecks(artist.body)
         let whole: Set = ["bench press", "lat pulldown", "cable fly", "seated cable row"], start = Date()
         var worst: [(share: Double, what: String)] = [], pictures = 0
         for id in FigLibrary.ids {
@@ -104,8 +159,10 @@ final class FigureTests: XCTestCase {
             let all = whole.contains(id), moments = all ? Int(move.seconds * 60) - 2 : 6
             let times = (0..<moments).flatMap { k -> [Double] in
                 if all { return k == 0 ? [0, 1 / 60, 2 / 60] : [Double(k + 2) / 60] }
-                let t = Double(move.seconds) * (Double(k) + 0.5) / Double(moments)
-                return [t - 1 / 60, t, t + 1 / 60]
+                let t = Double(move.seconds) * (Double(k) + 0.5) / Double(moments), gear = artist.stage(move).gear
+                let fast = max(checks.travel(move, gear, from: t - 1 / 60, to: t), checks.travel(move, gear, from: t, to: t + 1 / 60))
+                let gap = 1 / 60 * Double(min(1, 3 / max(0.01, fast)))
+                return [t - gap, t, t + gap]
             }
             let film = try XCTUnwrap(Film(move, artist, at: times, size: 126, turning: 12), id)
             var shares = [Double](repeating: 0, count: moments)

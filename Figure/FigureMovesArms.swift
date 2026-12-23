@@ -22,7 +22,7 @@ extension FigMoves {
                     // The elbows stay by the ribs while the bar swings up in an arc.
                     let a = mix(26, 134, u)
                     onBar(&p, 17.5, arc(Vec(0, 112.5, mix(3.2, 5, u)), 35, a), under: true, elbows: Vec(0.3, -0.2, -1), wrist: mix(4, -4, u))
-                    p.arms.axis = Vec(0.9, 0, 0) + palmUp(a) * 0.42
+                    p.arms.axis = Vec(0.9, 0, 0) + palmUp(a) * 0.42; p.arms.straight = lock(u)
                 } else {
                     p.arms.raise = mix(9, 16, u); p.arms.plane = mix(80, 30, u); p.arms.elbow = mix(8, 134, u); p.arms.toward = Vec(-0.05, 0, 1)
                     // The palm turns up on the way (a hammer curl keeps the thumb on top).
@@ -38,7 +38,7 @@ extension FigMoves {
     static let backpackCurl: FigMove = .rep(out: 1.1, hold: 0.3, back: 1.4, rest: 0.35) { u in
         stand.with { p in
             p.lean = -3 * u; p.legs.at = Vec(13, 0, -2.5)
-            onBar(&p, 13.6, arc(Vec(0, 112.5, 5), 35, mix(33, 118, u)), under: true, elbows: Vec(0.35, -0.2, -1), wrist: mix(4, -4, u))
+            onBar(&p, 13.6, arc(Vec(0, 112.5, 5), 35, mix(33, 118, u)), under: true, elbows: Vec(0.35, -0.2, -1), wrist: mix(4, -4, u)); p.arms.straight = lock(u)
         }
     }
     .with { g in
@@ -53,7 +53,7 @@ extension FigMoves {
     static let cableCurl: FigMove = .rep(out: 1.0, hold: 0.3, back: 1.4, rest: 0.35) { u in
         stand.with { p in
             p.hips.z = -4; p.lean = -3; p.legs.at = Vec(12, 0, -6.5)
-            onBar(&p, 18, arc(Vec(0, 112.5, 0), 35, mix(28, 132, u)), under: true, elbows: Vec(0.3, -0.2, -1), wrist: mix(4, -4, u))
+            onBar(&p, 18, arc(Vec(0, 112.5, 0), 35, mix(28, 132, u)), under: true, elbows: Vec(0.3, -0.2, -1), wrist: mix(4, -4, u)); p.arms.straight = lock(u)
         }
     }
     .with { g in
@@ -145,7 +145,7 @@ extension FigMoves {
             p.hips = Vec(0, 94.2, -7); p.lean = 10; p.chin = 2; p.legs.at = Vec(12, 0, -3); p.legs.knee = Vec(0, 0, 0)
             // The elbows stay by the ribs; only the forearms move, and the rope parts at the bottom.
             let a = mix(106, 20, u)
-            p.arms.mode = .grip; p.arms.at = arc(Vec(mix(6, 18, ramp(u, 0.35, 1)), 111, 4), 35, a); p.arms.axis = palmUp(a) + Vec(mix(-0.1, 0.25, u), 0, 0); p.arms.toward = Vec(0.4, -0.35, -1); p.arms.wrist = 2
+            p.arms.mode = .grip; p.arms.at = arc(Vec(mix(6, 18, ramp(u, 0.35, 1)), 111, 4), 35, a); p.arms.axis = palmUp(a) + Vec(mix(-0.1, 0.25, u), 0, 0); p.arms.toward = Vec(0.4, -0.35, -1); p.arms.wrist = 2; p.arms.straight = lock(1 - u)
         }
     }
     .with { g in
@@ -168,7 +168,7 @@ extension FigMoves {
                     // The elbows stay by the ears; the forearms fold back and the weight hangs behind the head.
                     let a = mix(3, 118, u), e = Vec(6.3, 171.5, mix(4, 7, u))
                     p.arms.mode = .flat; p.arms.at = e + Vec(0, cos(rad(a)), -sin(rad(a))) * mix(33, 30, u); p.arms.palm = Vec(0, 1, mix(0.12, -0.34, u)); p.arms.axis = Vec(-0.16, mix(0, -0.1, u), -1)
-                    p.arms.toward = Vec(0.75, 0.3, 1); p.arms.fist = 0.22; p.arms.shrug = 6
+                    p.arms.toward = Vec(0.75, 0.3, 1); p.arms.fist = 0.22; p.arms.shrug = 6; p.arms.straight = lock(u)
                 }
             }
         }
@@ -188,7 +188,7 @@ extension FigMoves {
             p.hips = Vec(0, 93.4, 1); p.lean = 14; p.bend = -4; p.chin = -8
             p.legL.at = Vec(11, 0, 22); p.legR.at = Vec(12, 0, -24); p.legR.heel = 16; p.legR.toeOut = 10
             let a = mix(112, 10, u), e = Vec(mix(5.5, 10, u), 167, 22)
-            p.arms.mode = .grip; p.arms.at = e + Vec(0, cos(rad(a)), -sin(rad(a))) * 35; p.arms.axis = Vec(-0.12, -sin(rad(a)), -cos(rad(a))); p.arms.toward = Vec(0.7, 0.4, 1); p.arms.wrist = 2; p.arms.shrug = 5
+            p.arms.mode = .grip; p.arms.at = e + Vec(0, cos(rad(a)), -sin(rad(a))) * 35; p.arms.axis = Vec(-0.12, -sin(rad(a)), -cos(rad(a))); p.arms.toward = Vec(0.7, 0.4, 1); p.arms.wrist = 2; p.arms.shrug = 5; p.arms.straight = lock(1 - u)
         }
     }
     .with { g in
@@ -203,7 +203,7 @@ extension FigMoves {
             // The upper arms stay still, tipped a little toward the head.
             let a = mix(6, 108, u), e = Vec(0, 84.5, -51.5)
             onBar(&p, 17, e + Vec(0, cos(rad(a)), -sin(rad(a))) * 35, elbows: Vec(0.35, -0.5, 1), wrist: mix(6, 2, u))
-            p.arms.axis = Vec(-0.9, 0, 0) + Vec(0, sin(rad(a)), cos(rad(a))) * -0.42
+            p.arms.axis = Vec(-0.9, 0, 0) + Vec(0, sin(rad(a)), cos(rad(a))) * -0.42; p.arms.straight = lock(u)
         }
     }
     .with { g in g.flatBench(top: benchTop, from: -82, to: 13); g.curlBar() }
@@ -289,7 +289,7 @@ extension FigMoves {
         stand.with { p in
             p.legs.at = Vec(12, 0, -2.5)
             // The bar slides up the body, led by the elbows.
-            onBar(&p, 15, Vec(0, mix(79.5, 127, u), mix3(17.5, 18.5, 20.5, u)), elbows: mix(Vec(1, 0, -0.3), Vec(1, 0.7, 0.1), u), wrist: mix(4, -14, u))
+            onBar(&p, 15, Vec(0, mix(79.5, 127, u), mix3(17.5, 18.5, 20.5, u)), elbows: mix(Vec(1, 0, -0.3), Vec(1, 0.7, 0.1), u), wrist: mix(4, -14, u)); p.arms.straight = lock(u)
         }
     }
     .with { $0.barbell(plate: 15) }
@@ -304,7 +304,7 @@ extension FigMoves {
                 p.hips = Vec(0, 93.4, low ? 2 : -2); p.lean = low ? 4 : 13; p.chin = low ? 0 : -8
                 p.legL.at = Vec(11, 0, 18); p.legR.at = Vec(12, 0, -24); p.legR.heel = 14; p.legR.toeOut = 10
                 // A wide arc, elbows softly bent, as if hugging a barrel.
-                p.arms.mode = .grip; p.arms.wrist = 4
+                p.arms.mode = .grip; p.arms.wrist = 4; p.arms.straight = 0.8
                 if low {
                     p.arms.at = mix3(Vec(55, 92, 3), Vec(44, 113, 42), Vec(6, 140, 56), u); p.arms.axis = mix(Vec(0.2, 0.1, 1), Vec(0.85, 0.35, 0.3), u); p.arms.toward = mix(Vec(0.4, -0.4, -1), Vec(1, -0.9, -0.2), u)
                 } else {

@@ -6,12 +6,13 @@ extension FigMoves {
     enum PullStyle { case regular, chinUp, slow, slowChin, scapular, hang, assisted, assistedChin, weighted, weightedChin }
 
     static func pullUp(_ style: PullStyle = .regular) -> FigMove {
-        let bar: Float = 218, under = [.chinUp, .slowChin, .assistedChin, .weightedChin].contains(style), wide: Float = under ? 19 : 33
+        let bar: Float = 226, under = [.chinUp, .slowChin, .assistedChin, .weightedChin].contains(style), wide: Float = under ? 19 : 33
         let helped = style == .assisted || style == .assistedChin, slow = style == .slow || style == .slowChin
         func body(_ u: Float) -> FigPose {
             FigPose().with { p in
-                let drop: Float = under ? 66.8 : 65
-                let up: Float = under ? 52 : 50
+                // From a dead hang on straight arms.
+                let drop: Float = under ? 74.8 : 73.6
+                let up: Float = under ? 60 : 58.6
                 p.hips = Vec(0, bar - 45 - drop + up * u, mix3(-1, -17, -19, u))
                 p.lean = mix3(0, -8, -9, u); p.bend = -5 * u; p.chin = mix3(-3, -16, -8, u)
                 p.legs.mode = .angles; p.legs.hip = mix(4, 10, u); p.legs.bend = mix(24, 52, u); p.legs.out = 2; p.legs.point = 26; p.legs.turn = 2
@@ -32,7 +33,7 @@ extension FigMoves {
         case .scapular:
             // Straight arms: only the shoulder blades pull down and let go.
             move = .rep(out: 0.8, hold: 0.5, back: 0.9, rest: 0.35) { u in
-                body(0).with { $0.hips.y += 5.5 * u; $0.arms.shrug = mix(14, -8, u); $0.lean = -5 * u; $0.bend = -4 * u }
+                body(0).with { $0.hips.y += 4.8 * u - 0.6; $0.arms.shrug = mix(14, -8, u); $0.lean = -5 * u; $0.bend = -4 * u }
             }
         default: move = .rep(out: 1.3, hold: 0.3, back: slow ? 3.4 : 1.6, rest: 0.4, body)
         }
@@ -48,7 +49,7 @@ extension FigMoves {
         FigPose().with { p in
             // A straight body hanging from a low bar, heels on the floor, chest to the bar.
             let bar = Vec(0, 92, -30), ankle = Vec(0, mix(9.8, 12.6, u), 78)
-            let sy = mix(34, 73.5, u), sz = ankle.z - (130.9 * 130.9 - (sy - ankle.y) * (sy - ankle.y)).squareRoot()
+            let sy = mix(29.8, 73.5, u), sz = ankle.z - (130.9 * 130.9 - (sy - ankle.y) * (sy - ankle.y)).squareRoot()
             let up = Vec(0, sy - ankle.y, sz - ankle.z).unit
             p.hips = ankle + up * 85.6; p.lean = deg(atan2(up.z, up.y)) - 3.2; p.chin = mix(6, -4, u); p.bend = 0
             p.legs.mode = .angles; p.legs.hip = -3.2; p.legs.bend = 1; p.legs.out = 3; p.legs.point = mix(-2, 10, u)
@@ -70,13 +71,13 @@ extension FigMoves {
                 p.hips = hips; p.lean = mix(-4, -17, u); p.bend = -3 * u; p.chin = mix(-8, 2, u)
                 p.legs.at = Vec(15, 0, 38); p.legs.toeOut = 8
                 if oneArm {
-                    p.lean = mix(-2, -8, u); p.side = mix(4, -5, u)
+                    p.lean = mix(-2, -8, u); p.side = mix(4, -5, u); p.armR.straight = lock(u)
                     p.armR.mode = .grip; p.armR.at = mix3(Vec(13, 163.5, 17), Vec(20, 138, 16), Vec(23, 111, 12), u); p.armR.axis = Vec(mix(-0.7, -0.1, u), 0, 1); p.armR.toward = Vec(0.7, -1, -0.2); p.armR.wrist = 4; p.armR.shrug = 12 * (1 - u)
                     p.armL.mode = .flat; p.armL.space = .world; p.armL.at = Vec(17, 79.9, 26); p.armL.axis = Vec(-0.25, 0, 1); p.armL.palm = Vec(0, -1, 0); p.armL.fist = 0.42; p.armL.toward = Vec(1, -0.8, -0.6)
                 } else {
                     onBar(&p, under ? 19 : 38, Vec(0, mix(under ? 165 : 161, 113.5, u), mix3(12, 14.5, under ? 11 : 9.5, u)), under: under,
                           elbows: under ? mix(Vec(0.35, -0.2, 1), Vec(0.3, -1, -0.2), u) : mix(Vec(1, -0.4, 0.2), Vec(0.8, -1, -0.25), u), wrist: 4)
-                    p.arms.shrug = 12 * (1 - u)
+                    p.arms.shrug = 12 * (1 - u); p.arms.straight = lock(u)
                 }
             }
         }
@@ -129,7 +130,7 @@ extension FigMoves {
                     p.arms.mode = .grip; p.arms.at = mix3(Vec(25, s.y - 60.5, s.z), Vec(29, s.y - 34, s.z - 7), Vec(29.5, belly.y + 5, belly.z - 7), u); p.arms.axis = mix(Vec(-0.6, 0, 1), Vec(-0.15, 0.25, 1), u)
                     p.arms.toward = Vec(0.5, -0.1, -1); p.arms.wrist = 3
                 }
-                p.arms.reach = 6 * (1 - u) - 5 * u
+                p.arms.reach = 6 * (1 - u) - 5 * u; p.arms.straight = lock(u)
             }
         }
         .with { g in if held == .barbell { g.barbell() } else { g.dumbbells() } }
@@ -139,12 +140,12 @@ extension FigMoves {
     static let dumbbellRow: FigMove = .rep(out: 1.0, hold: 0.35, back: 1.3, rest: 0.35) { u in
         FigPose().with { p in
             // Left knee and hand on the bench, right foot on the floor; the right elbow drives past the ribs.
-            p.hips = Vec(0, 90.5, -30); p.lean = 74; p.bend = 1; p.chin = -20; p.twist = mix(-4, 5, u)
+            p.hips = Vec(0, 90.5, -30); p.lean = mix(70.5, 73, u); p.bend = 1; p.chin = -20; p.twist = mix(-3, 3, u)
             p.legL.at = Vec(13, 58.6, -78); p.legL.tip = 180; p.legL.toeOut = 0; p.legL.knee = Vec(0, -1, 3)
             p.legR.at = Vec(19, 0, -24); p.legR.toeOut = 10
             let s = shoulder(p.hips, p.lean)
             p.armL.mode = .flat; p.armL.at = Vec(18, 44, s.z + 2); p.armL.axis = Vec(0.1, 0, 1); p.armL.palm = Vec(0, -1, 0); p.armL.fist = 0; p.armL.toward = Vec(0.6, 0, -1)
-            p.armR.mode = .grip; p.armR.at = mix3(Vec(22, s.y - 61.5, s.z - 1), Vec(26.5, s.y - 34, s.z - 7), Vec(27, s.y - 12.5, s.z - 23), u); p.armR.axis = Vec(-0.15, 0, 1); p.armR.toward = Vec(0.25, 0, -1); p.armR.wrist = 3; p.armR.reach = 8 * (1 - u) - 6 * u
+            p.armR.mode = .grip; p.armR.at = mix3(Vec(22, s.y - 61.5, s.z - 1), Vec(26.5, s.y - 34, s.z - 7), Vec(27, s.y - 12.5, s.z - 23), u); p.armR.axis = Vec(-0.15, 0, 1); p.armR.toward = Vec(0.25, 0, -1); p.armR.wrist = 3; p.armR.reach = 8 * (1 - u) - 6 * u; p.armR.straight = lock(u)
         }
     }
     .with { g in
@@ -161,7 +162,7 @@ extension FigMoves {
             p.hips = Vec(0, 47, -24); p.lean = mix(15, -5, u); p.bend = mix(6, -2, u); p.chin = -5
             p.legs.at = Vec(14, 25.5, 60.5); p.legs.tip = -66; p.legs.toeOut = 6; p.legs.knee = Vec(0.35, 1, 0)
             p.arms.mode = .grip; p.arms.at = mix3(Vec(5, 82.5, 52), Vec(5.4, 80, 25), Vec(5.8, 78.5, 1), u); p.arms.axis = Vec(-0.14, 1, 0.12); p.arms.toward = mix(Vec(1, -0.75, -0.1), Vec(0.45, -0.4, -1), u); p.arms.wrist = 4
-            p.arms.reach = 9 * (1 - u) - 8 * u
+            p.arms.reach = 9 * (1 - u) - 8 * u; p.arms.straight = lock(u)
         }
     }
     .with { g in
@@ -197,7 +198,7 @@ extension FigMoves {
                 p.legs.at = Vec(15, 0, -52); p.legs.heel = 34; p.legs.toeOut = 6
                 let s = shoulder(hips, lean)
                 p.arms.mode = .grip; p.arms.at = mix3(Vec(24, s.y - 61, s.z - 1), Vec(29, s.y - 34, s.z - 7), Vec(31, s.y - 13, s.z - 19), u); p.arms.axis = mix(Vec(-0.5, 0, 1), Vec(-0.1, 0.3, 1), u); p.arms.toward = Vec(0.6, 0, -1); p.arms.wrist = 3
-                p.arms.reach = 8 * (1 - u) - 7 * u
+                p.arms.reach = 8 * (1 - u) - 7 * u; p.arms.straight = lock(u)
             }
         }
         .with { g in
@@ -248,7 +249,7 @@ extension FigMoves {
             p.hips = Vec(0, 94.4, -6); p.lean = mix(1, -5, u); p.chin = 1
             p.legL.at = Vec(12, 0, 7); p.legR.at = Vec(12, 0, -20); p.legR.heel = 8
             // From straight arms to hands beside the ears, elbows high and wide.
-            p.arms.mode = .grip; p.arms.at = mix3(Vec(5.5, 150, 58), Vec(13, 153, 34), Vec(23, 157, 12), u); p.arms.axis = mix(Vec(-0.2, 0.9, -0.35), Vec(-0.25, 0.75, -0.6), u); p.arms.toward = Vec(1, 0.15, -0.55); p.arms.wrist = 4; p.arms.reach = 8 * (1 - u) - 6 * u
+            p.arms.mode = .grip; p.arms.at = mix3(Vec(5.5, 150, 58), Vec(13, 153, 34), Vec(23, 157, 12), u); p.arms.axis = mix(Vec(-0.2, 0.9, -0.35), Vec(-0.25, 0.75, -0.6), u); p.arms.toward = Vec(1, 0.15, -0.55); p.arms.wrist = 4; p.arms.reach = 8 * (1 - u) - 6 * u; p.arms.straight = lock(u)
         }
     }
     .with { g in

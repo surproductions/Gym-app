@@ -35,6 +35,9 @@ struct FigArm {
     var toward = Vec(0, 0, 1)
     /// Bend at the wrist: + back, − toward the palm.
     var wrist: Float = 8
+    /// .grip/.flat: 1 holds the arm nearly straight whatever the distance: the hand moves on along the arm's own line,
+    /// keeping its distance from the middle of the body. 0 puts it exactly at `at`.
+    var straight: Float = 0
     /// Fingers: 1 closed around a bar, 0.5 relaxed, 0 flat.
     var fist: Float = 1
     /// Extra shoulder movement on top of what the arm's own position brings: up (shrug) and forward (reach).
@@ -44,13 +47,13 @@ struct FigArm {
     static func + (a: FigArm, b: FigArm) -> FigArm {
         var r = a
         r.raise += b.raise; r.plane += b.plane; r.elbow += b.elbow; r.turn += b.turn; r.at += b.at; r.axis += b.axis
-        r.palm += b.palm; r.toward += b.toward; r.wrist += b.wrist; r.fist += b.fist; r.shrug += b.shrug; r.reach += b.reach
+        r.palm += b.palm; r.toward += b.toward; r.straight += b.straight; r.wrist += b.wrist; r.fist += b.fist; r.shrug += b.shrug; r.reach += b.reach
         return r
     }
     static func * (a: FigArm, k: Float) -> FigArm {
         var r = a
         r.raise *= k; r.plane *= k; r.elbow *= k; r.turn *= k; r.at *= k; r.axis *= k
-        r.palm *= k; r.toward *= k; r.wrist *= k; r.fist *= k; r.shrug *= k; r.reach *= k
+        r.palm *= k; r.toward *= k; r.straight *= k; r.wrist *= k; r.fist *= k; r.shrug *= k; r.reach *= k
         return r
     }
 }
@@ -243,6 +246,8 @@ extension FigureBody {
             return Quat.frame(m.thumb, m.fingers, to: k, d1)
         }
         let pole = (chest * (a.toward * flip)).unit
+        /// From the shoulder to the wrist with the elbow bent by only 7°.
+        let open = (m.upperLength * m.upperLength + m.foreLength * m.foreLength + 2 * m.upperLength * m.foreLength * cos(rad(7))).squareRoot()
         if a.mode == .angles {
             let r = rad(a.raise), q = rad(a.plane)
             dir = Vec(sin(r) * sin(q), -cos(r), sin(r) * cos(q))
@@ -275,6 +280,11 @@ extension FigureBody {
                     let n = direction(a.palm * flip, a.space, st).unit
                     hand = Quat.frame(m.palm, m.fingers, to: n, k)
                     wrist = target - hand * m.heel
+                }
+                if a.straight > 0 {
+                    let v = wrist - shoulder, on = Vec(0, v.y, v.z)
+                    let full = max(1, open * open - v.x * v.x).squareRoot()
+                    wrist = shoulder + Vec(v.x, 0, 0) + on * mix(1, full / max(1, on.length), min(1, a.straight))
                 }
                 let (e, gap) = Self.reach(shoulder, wrist, m.upperLength, m.foreLength, toward: pole)
                 elbow = e; st.short[s] = gap

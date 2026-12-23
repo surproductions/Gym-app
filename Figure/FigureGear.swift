@@ -100,7 +100,8 @@ final class FigGear {
     func with(_ m: Material, _ build: () -> Void) { let was = paint; paint = m; build(); paint = was }
     /// Things that may run out of the picture.
     func behind(_ build: () -> Void) { let was = backdrop; backdrop = true; build(); backdrop = was }
-    private func unsolid(_ build: () -> Void) { let was = quiet; quiet = true; build(); quiet = was }
+    /// Things worn on the body, which the checks shouldn't report as touching it.
+    func unsolid(_ build: () -> Void) { let was = quiet; quiet = true; build(); quiet = was }
 
     private func add(_ p: [Vec], _ n: [Vec], _ tris: [Int]) {
         let base = UInt32(vertices.count), tag = UInt32(part) | UInt32(paint.rawValue) << 8 | UInt32(min(thin, 9) * 100) << 16
@@ -345,6 +346,13 @@ final class FigGear {
                 tube([Vec(-5.4, -8.2, 0), Vec(-7.0, -2.2, 0), Vec(-4.4, 0, 0), Vec(4.4, 0, 0), Vec(7.0, -2.2, 0), Vec(5.4, -8.2, 0)], 1.6, bend: 3)
             }
             solids.append(Solid(shape: .rod(Vec(0, -14.5, 0), Vec(0, -14.4, 0), 8.6), center: Vec(0, -14.5, 0), part: part, material: .rubber))
+        }
+    }
+
+    func ball(_ c: Vec, _ r: Float) {
+        with(.rubber) {
+            lathe((0...18).map { i in let a = Float(i) / 18 * .pi; return (max(0, sin(a)) * r, -cos(a) * r) }, at: c, along: Vec(1, 0, 0), sides: 34)
+            solids.append(Solid(shape: .rod(c, c + Vec(0.1, 0, 0), r), center: c, part: part, material: .rubber))
         }
     }
 

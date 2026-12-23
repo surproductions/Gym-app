@@ -20,7 +20,7 @@ extension FigMoves {
 
     static let matted = FigPose().with { $0.hips = Vec(0, 8.6, 0); $0.lean = -90; $0.chin = -13 }
     private static func handsOnFloor(_ p: inout FigPose) {
-        p.arms.mode = .flat; p.arms.at = Vec(31, 0.9, 6); p.arms.axis = Vec(0.1, 0, 1); p.arms.palm = Vec(0, -1, 0); p.arms.toward = Vec(1, 0.1, 1); p.arms.fist = 0
+        p.arms.mode = .flat; p.arms.at = Vec(29, 0.9, 11); p.arms.axis = Vec(0.1, 0, 1); p.arms.palm = Vec(0, -1, 0); p.arms.toward = Vec(1, 0.1, 1); p.arms.fist = 0
     }
 
     // MARK: Hanging
@@ -28,13 +28,13 @@ extension FigMoves {
     enum HangRaise { case knees, legs, toes }
 
     static func hangingRaise(_ kind: HangRaise) -> FigMove {
-        let bar: Float = 218
+        let bar: Float = 226
         return FigMove.rep(out: kind == .toes ? 1.3 : 1.1, hold: 0.3, back: 1.6, rest: 0.35) { u in
             FigPose().with { p in
                 // The legs come up first, then the hips curl under; the shoulders move back to keep the balance.
                 let curl = ramp(u, 0.25, 1), tuck: Float = kind == .toes ? 72 : (kind == .knees ? 34 : 26)
                 p.lean = -tuck * curl - 3 * u; p.bend = (kind == .toes ? 34 : 18) * curl; p.chin = mix(-3, 6, u)
-                p.hips = Vec(0, bar - 65 + (kind == .toes ? 6 : 1) * curl, (kind == .toes ? -27 : -8) * u) - spine(p.lean, p.bend)
+                p.hips = Vec(0, bar - 74.2 + (kind == .toes ? 11.6 : 2.6) * curl, (kind == .toes ? -28.6 : -8.9) * u) - spine(p.lean, p.bend)
                 p.legs.mode = .angles; p.legs.out = 2; p.legs.turn = 2
                 switch kind {
                 case .knees: p.legs.hip = mix(4, 84, u); p.legs.bend = mix(16, 104, ramp(u, 0, 0.9)); p.legs.point = 18
@@ -74,7 +74,7 @@ extension FigMoves {
 
     static func lSit(_ kind: SitHold) -> FigMove {
         .hold(FigPose().with { p in
-            p.hips = Vec(0, 39, -9); p.lean = 3; p.bend = 5; p.chin = 0
+            p.hips = Vec(0, 41.1, -9); p.lean = 3; p.bend = 5; p.chin = 0
             p.legs.mode = .angles; p.legs.hip = 88; p.legs.bend = 3; p.legs.out = 1.5; p.legs.point = 32; p.legs.turn = 0
             if kind != .both { p.legR.hip = 126; p.legR.bend = 140; p.legR.point = -14; p.legR.out = 3 }
             if kind == .tuck { p.legL = p.legR }
@@ -202,7 +202,9 @@ extension FigMoves {
             p.hips = knee + Vec(0, cos(rad(tilt)), sin(rad(tilt))) * 42; p.lean = mix(46, 86, u); p.bend = mix(16, 4, u); p.chin = mix(-6, -12, u)
             kneel(&p.legL, x: 9.5, z: -44.2); p.legR = p.legL
             let s = p.hips + spine(p.lean, p.bend), drop = s.y - 9
-            onBar(&p, 11, Vec(0, 9, s.z + (62 * 62 - min(61, drop) * min(61, drop)).squareRoot()), elbows: Vec(0.6, 0, -1), wrist: 4)
+            // On straight arms.
+            let arm = mix(66, 70.6, u)
+            onBar(&p, 11, Vec(0, 9, s.z + (arm * arm - min(61, drop) * min(61, drop)).squareRoot()), elbows: Vec(0.6, 0, -1), wrist: 4)
         }
     }
     .with { g in
@@ -245,7 +247,7 @@ extension FigMoves {
     .seen(12, swing: 20, pitch: 9)
 
     static let shoulderTaps: FigMove = {
-        let ankle = toes(74), y: Float = 55.5
+        let ankle = toes(74), y: Float = 58.6
         let z = ankle.z + (130.9 * 130.9 - (y - ankle.y) * (y - ankle.y)).squareRoot()
         return FigMove.cycle(seconds: 2.8) { t in
             FigPose().with { p in
@@ -255,7 +257,7 @@ extension FigMoves {
                 p.hips.x = 3.5 * (r - l); p.chin = -12; p.bend = 1
                 p.legs.at = Vec(17, 0, -13.7); p.legs.toeOut = 0; p.legs.heel = 74; p.legs.knee = Vec(0, -1, 0)
                 func tap(_ a: inout FigArm, _ k: Float) {
-                    a.mode = .flat; a.fist = 0.12 * k; a.at = mix3(Vec(22, 0, z + 4), Vec(9, 25, z + 7), Vec(-11.5, 44, z + 3), k)
+                    a.mode = .flat; a.fist = 0.12 * k; a.at = mix3(Vec(22, 0, z + 4), Vec(9, 26, z + 8), Vec(-10.5, 47.6, z + 5), k)
                     a.palm = Vec(-sin(.pi * k), -cos(.pi * k), 0); a.axis = mix(Vec(0.12, 0, 1), Vec(-1, 0.1, 0.35), k); a.toward = mix(Vec(0.75, -0.9, -0.6), Vec(1, -0.7, 0.8), k)
                 }
                 tap(&p.armL, l); tap(&p.armR, r)
@@ -270,7 +272,7 @@ extension FigMoves {
     private static func inverted(_ tilt: Float) -> FigPose {
         FigPose().with { p in
             p.lean = 180 - tilt; p.bend = 0; p.chin = -22
-            p.hips = Vec(0, 63.5, 0) - spine(p.lean, 0)
+            p.hips = Vec(0, 66.1, 0) - spine(p.lean, 0)
             p.legs.mode = .angles; p.legs.hip = 1; p.legs.bend = 2; p.legs.out = -2; p.legs.point = 42; p.legs.turn = 2
             p.arms.mode = .flat; p.arms.at = Vec(21, 0, 0); p.arms.axis = Vec(0.12, 0, 1); p.arms.palm = Vec(0, -1, 0); p.arms.toward = Vec(1, 0, 0.4); p.arms.fist = 0; p.arms.shrug = 6
         }
@@ -283,7 +285,7 @@ extension FigMoves {
             move = .cycle(seconds: 3.6) { t in
                 body.with { p in
                     let l = ramp(t, 0.03, 0.19) * (1 - ramp(t, 0.29, 0.46)), r = ramp(t, 0.53, 0.69) * (1 - ramp(t, 0.79, 0.96))
-                    p.hips.x = 6 * (r - l); p.tilt = 2.5 * (l - r)
+                    p.hips.x = 6 * (r - l); p.hips.y -= 1.2 * (l + r); p.tilt = 2.5 * (l - r)
                     func tap(_ a: inout FigArm, _ k: Float) {
                         // The hand turns over on its way to the shoulder.
                         a.at = mix3(Vec(21, 0, 0), Vec(30, 14, -8), Vec(27, 35, -10), k)
@@ -306,11 +308,20 @@ extension FigMoves {
             .seen(wall ? -70 : -58, swing: wall ? 16 : 20, pitch: 6)
     }
 
+    /// Head down to a mat and back up, heels sliding along the wall.
+    static let handstandPushUp: FigMove = .rep(out: 1.4, hold: 0.2, back: 1.2, rest: 0.4) { u in
+        inverted(5).with { p in
+            p.hips.y -= 18.1 * u; p.hips.z += 1.5 * u; p.chin = mix(-22, -8, u); p.arms.shrug = 6 - 6 * u; p.arms.at = Vec(26, 0, 0); p.arms.toward = Vec(1, 0, 0.9)
+        }
+    }
+    .with { g in g.behind { g.wall(z: -25.2, height: 222, wide: 130) } }
+    .seen(-66, swing: 16, pitch: 6)
+
     /// From one foot on the floor up into a handstand and back.
     static let kickUp: FigMove = FigMove.rep(out: 1.6, hold: 0.9, back: 1.6, rest: 0.5) { u in
         inverted(0).with { p in
-            p.lean = mix(133, 180, u); p.chin = mix(-30, -22, u)
-            p.hips = Vec(0, mix(60.5, 63.5, u), mix(-5, 0, u)) - spine(p.lean, 0)
+            p.lean = mix(116, 180, u); p.bend = mix(31, 0, u); p.chin = mix(-30, -22, u)
+            p.hips = Vec(0, mix(63.6, 66.1, u), mix(-5, 0, u)) - spine(p.lean, p.bend)
             // Each leg swings up around its hip; the back one goes first.
             func leg(_ l: inout FigLeg, _ from: Float, _ reach: Float, _ k: Float) {
                 let a = rad(mix(from, 180, k)), r = mix(reach, 85.4, ramp(k, 0, 0.35)), hip = p.hips.y, z = p.hips.z
@@ -320,14 +331,14 @@ extension FigMoves {
             let k = ramp(u, 0.14, 1), off = ramp(k, 0, 0.22)
             leg(&p.legR, 52, 85.4, ramp(u, 0, 0.82)); leg(&p.legL, 24, 82, k)
             // The other foot pushes off the floor, up onto its toes, and follows.
-            p.legL.at = mix(Vec(10, 0, -55), p.legL.at, off); p.legL.tip *= off; p.legL.heel = 40 * ramp(u, 0, 0.16) * (1 - off)
+            p.legL.at = mix(Vec(10, 0, -45), p.legL.at, off); p.legL.tip *= off; p.legL.heel = 40 * ramp(u, 0, 0.16) * (1 - off)
         }
     }
     .seen(-74, swing: 16, pitch: 7)
 
     /// Hips stacked over the hands with the feet up on a box.
     static let pikeHold: FigMove = .hold(FigPose().with { p in
-        p.lean = 171; p.bend = 0; p.chin = -20; p.hips = Vec(0, 63, 0) - spine(171, 0)
+        p.lean = 171; p.bend = 0; p.chin = -20; p.hips = Vec(0, 66.1, 0) - spine(171, 0)
         p.legs.at = Vec(8, 50, -84); p.legs.heel = 44; p.legs.toeOut = 0
         p.arms.mode = .flat; p.arms.at = Vec(22, 0, 1); p.arms.axis = Vec(0.05, 0, 1); p.arms.palm = Vec(0, -1, 0); p.arms.toward = Vec(1, 0, -0.4); p.arms.fist = 0; p.arms.shrug = 6
     })
@@ -340,7 +351,7 @@ extension FigMoves {
         stand.with { p in
             p.hips = Vec(0, 92.4, -4); p.legs.at = Vec(18, 0, -2.5); p.legs.toeOut = 12; p.lean = 4
             // Both hands on one handle, pressed straight out without letting the cable turn the body.
-            let at = mix3(Vec(1.6, 122, 24), Vec(1.6, 125, 44), Vec(1.6, 126, 61), u)
+            let at = mix3(Vec(1.6, 122, 24), Vec(1.6, 125, 45), Vec(1.6, 126, 62.7), u)
             p.arms.mode = .grip; p.arms.axis = Vec(0, 1, 0.1); p.arms.toward = Vec(1, -0.9, -0.2); p.arms.wrist = 4
             p.armL.at = at + Vec(0, 4.7, 0); p.armR.at = at - Vec(0, 4.7, 0)
         }

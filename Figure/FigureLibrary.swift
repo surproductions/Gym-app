@@ -49,6 +49,18 @@ enum FigLibrary {
         add("bodyweight single-leg deadlift", [.hamstrings, .glutes], FigMoves.singleLegDeadlift(.none))
         add("good morning", [.hamstrings, .glutes, .back], FigMoves.goodMorning)
         add("cable pull-through", [.glutes, .hamstrings], FigMoves.pullThrough)
+        add("sumo deadlift", [.glutes, .quads, .back], FigMoves.sumoDeadlift)
+        add("kettlebell swing", [.glutes, .hamstrings, .back], FigMoves.kettlebellSwing)
+        add("thruster", [.quads, .glutes, .shoulders], FigMoves.thruster)
+        add("side lunge", [.quads, .glutes], FigMoves.sideLunge)
+        add("wall sit", [.quads, .glutes], FigMoves.wallSit)
+        add("seated calf raise", [.calves], FigMoves.seatedCalfRaise)
+        add("nordic curl", [.hamstrings], FigMoves.nordicCurl)
+        add("back extension", [.back, .glutes, .hamstrings], FigMoves.backExtension)
+        add("glute kickback", [.glutes], FigMoves.gluteKickback)
+        add("cable kickback", [.glutes, .hamstrings], FigMoves.cableKickback)
+        add("hip abduction", [.glutes], FigMoves.hipMachine(open: true))
+        add("hip adduction", [.quads], FigMoves.hipMachine(open: false))
 
         // Pressing
         add("bench press", [.chest, .triceps, .shoulders], FigMoves.benchPress())
@@ -113,12 +125,16 @@ enum FigLibrary {
         add("face pull", [.shoulders, .back], FigMoves.facePull)
         add("band pull-apart", [.shoulders, .back], FigMoves.pullApart)
         add("upright row", [.shoulders, .back], FigMoves.uprightRow)
+        add("straight-arm pulldown", [.back], FigMoves.straightArmPulldown)
+        add("dumbbell shrug", [.back, .forearms], FigMoves.shrug())
+        add("barbell shrug", [.back, .forearms], FigMoves.shrug(.barbell))
 
         // Shoulders and arms
         add("lateral raise", [.shoulders], FigMoves.lateralRaise())
         add("cable lateral raise", [.shoulders], FigMoves.lateralRaise(cable: true))
         add("lean-away lateral raise", [.shoulders], FigMoves.leanAwayRaise)
         add("machine lateral raise", [.shoulders], FigMoves.machineLateralRaise)
+        add("front raise", [.shoulders], FigMoves.frontRaise)
         add("dumbbell curl", [.biceps], FigMoves.curl())
         add("hammer curl", [.biceps, .forearms], FigMoves.curl(.dumbbells, hammer: true))
         add("barbell curl", [.biceps], FigMoves.curl(.barbell))
@@ -129,11 +145,15 @@ enum FigLibrary {
         add("incline dumbbell curl", [.biceps], FigMoves.inclineCurl)
         add("bayesian cable curl", [.biceps], FigMoves.bayesianCurl)
         add("backpack curl", [.biceps], FigMoves.backpackCurl)
+        add("concentration curl", [.biceps], FigMoves.concentrationCurl)
+        add("reverse curl", [.forearms, .biceps], FigMoves.reverseCurl)
+        add("wrist curl", [.forearms], FigMoves.wristCurl)
         add("triceps pushdown", [.triceps], FigMoves.pushdown)
         add("overhead triceps extension", [.triceps], FigMoves.overheadExtension())
         add("single-arm overhead triceps extension", [.triceps], FigMoves.overheadExtension(oneArm: true))
         add("cable overhead triceps extension", [.triceps], FigMoves.overheadExtension(cable: true))
         add("skull crusher", [.triceps], FigMoves.skullCrusher)
+        add("triceps kickback", [.triceps], FigMoves.kickback)
 
         // Core
         add("hanging knee raise", [.core], FigMoves.hangingRaise(.knees))
@@ -157,6 +177,26 @@ enum FigLibrary {
         add("plank shoulder taps", [.core, .shoulders], FigMoves.shoulderTaps)
         add("pallof press", [.core], FigMoves.pallofPress)
         add("side bend", [.core], FigMoves.sideBend)
+        add("cable woodchop", [.core, .shoulders], FigMoves.woodchop)
+        add("russian twist", [.core], FigMoves.russianTwist)
+        add("bicycle crunch", [.core], FigMoves.bicycleCrunch)
+        add("sit-up", [.core], FigMoves.sitUp)
+        add("v-up", [.core], FigMoves.vUp)
+        add("mountain climber", [.core, .shoulders, .quads], FigMoves.mountainClimber)
+        add("bird dog", [.core, .glutes, .back], FigMoves.birdDog)
+        add("superman", [.back, .glutes], FigMoves.superman)
+        add("handstand push-up", [.shoulders, .triceps], FigMoves.handstandPushUp)
+        add("knee push-up", [.chest, .triceps, .shoulders], FigMoves.kneePushUp)
+        add("decline bench press", [.chest, .triceps, .shoulders], FigMoves.declineBench())
+        add("decline dumbbell press", [.chest, .triceps, .shoulders], FigMoves.declineBench(.dumbbells))
+        add("jump squat", [.quads, .glutes, .calves], FigMoves.jumpSquat)
+        add("box jump", [.quads, .glutes, .calves], FigMoves.boxJump)
+        add("burpee", [.quads, .chest, .core], FigMoves.burpee)
+        add("jumping jack", [.calves, .shoulders], FigMoves.jumpingJack)
+        add("jump rope", [.calves, .forearms], FigMoves.jumpRope)
+        add("high knees", [.quads, .core], FigMoves.highKnees)
+        add("bike", [.quads, .glutes, .calves], FigMoves.bike)
+        add("rowing machine", [.back, .quads, .glutes], FigMoves.rower)
 
         // Handstands, carries, holds and cardio
         add("wall handstand", [.shoulders, .core, .triceps], FigMoves.handstand(wall: true))
@@ -237,7 +277,23 @@ enum FigLibrary {
         let slow = has("negative", "eccentric")
         let pushUp = has("push-up", "push up", "pushup", "press-up", "press up")
 
+        // Conditioning
+        if has("burpee") { return "burpee" }
+        if has("jumping jack", "star jump") { return "jumping jack" }
+        if has("box jump", "depth jump") { return "box jump" }
+        if has("jump rope", "jumping rope", "skip rope", "skipping", "rope skip", "double under", "single under") { return "jump rope" }
+        if has("high knee") { return "high knees" }
+        if has("mountain climb") { return "mountain climber" }
+        if has("swing") && (has("kettlebell", "russian", "american") || words.contains("kb") || db) { return "kettlebell swing" }
+        if has("thruster", "wall ball") { return "thruster" }
+        if has("bicycle") { return has("crunch", "kick", "bicycles", "sit") ? "bicycle crunch" : "bike" }
+        if !words.isDisjoint(with: ["bike", "biking", "airbike", "cycling", "cycle", "spin", "spinning", "peloton"]) { return "bike" }
+        if !words.isDisjoint(with: ["rower", "erg", "ergometer"]) || has("rowing machine", "indoor row", "concept2", "concept 2") { return "rowing machine" }
+        if words.contains("rowing") && !bar && !db && !cable && !has("bent", "seated", "chest", "landmine") { return "rowing machine" }
+
         // Skills on the hands
+        if has("wall sit", "wall squat hold") { return "wall sit" }
+        if has("handstand") && pushUp || words.contains("hspu") { return "handstand push-up" }
         if has("handstand") { return has("tap") ? "wall handstand shoulder taps" : has("kick") ? "handstand kick-up" : has("wall") ? "wall handstand" : "handstand" }
         if has("kick-up", "kick up") { return "handstand kick-up" }
         if has("pike hold") { return "pike hold" }
@@ -248,21 +304,37 @@ enum FigLibrary {
         if has("dead hang", "bar hang") { return "dead hang" }
         if has("scap") && !pushUp { return "scapular pull-up" }
 
+        // Named after a joint or a direction, so before the rules that go by the equipment
+        if has("shrug") { return bar || has("trap bar", "trap-bar", "hex") ? "barbell shrug" : "dumbbell shrug" }
+        if has("lat prayer") || (has("straight-arm", "straight arm", "stiff-arm", "stiff arm") && has("pull", "push")) { return "straight-arm pulldown" }
+        if has("superman", "reverse hyper") { return "superman" }
+        if has("back extension", "hyperextension", "hyper extension") || (has("roman chair") && !has("sit", "raise", "crunch")) { return "back extension" }
+        if has("bird dog", "bird-dog", "birddog") { return "bird dog" }
+        if has("kickback", "kick back", "kick-back", "donkey kick") {
+            if has("tricep") || db || !has("glute", "donkey", "leg", "hip", "cable") { return "triceps kickback" }
+            return cable || machine ? "cable kickback" : "glute kickback"
+        }
+        if has("front raise") { return "front raise" }
+        if has("nordic", "glute-ham", "glute ham", "ghd raise") || words.contains("ghr") { return "nordic curl" }
+        if has("abduct", "outer thigh") { return "hip abduction" }
+        if has("adduct", "inner thigh") { return "hip adduction" }
         // Legs
         if has("pistol") { return has("box", "bench", "chair") ? "box pistol squat" : help ? "assisted pistol squat" : "pistol squat" }
         if has("bulgarian", "split squat") { return "bulgarian split squat" }
         if has("step-up", "step up", "stepup") { return "step-up" }
+        if has("side lunge", "lateral lunge", "side-lunge", "cossack") { return "side lunge" }
         if has("lunge") { return has("bodyweight", "body weight", "jump") ? "bodyweight lunge" : "dumbbell lunge" }
         if has("leg press") { return "leg press" }
         if has("hack squat") { return "hack squat" }
         if has("goblet") { return "goblet squat" }
+        if has("tuck jump") || (has("squat") && has("jump")) { return "jump squat" }
         if has("squat") {
-            if has("bodyweight", "body weight", "air squat", "jump") { return "bodyweight squat" }
+            if has("bodyweight", "body weight", "air squat", "sissy") { return "bodyweight squat" }
             return has("front") ? "front squat" : db || has("kettlebell") ? "goblet squat" : "barbell squat"
         }
         if has("leg curl", "hamstring curl") { return has("seated") && !has("lying") ? "seated leg curl" : "lying leg curl" }
         if has("leg extension", "leg ext", "knee extension", "quad extension") { return "leg extension" }
-        if has("calf", "calves") { return "calf raise" }
+        if has("calf", "calves") { return has("seated") ? "seated calf raise" : "calf raise" }
         if has("hip thrust") { return "hip thrust" }
         if has("bridge") { return "glute bridge" }
         if has("good morning") { return "good morning" }
@@ -271,6 +343,7 @@ enum FigLibrary {
             return oneLeg ? "single-leg romanian deadlift" : db ? "dumbbell romanian deadlift" : "romanian deadlift"
         }
         if has("trap bar", "trap-bar", "hex bar") { return has("hold", "carry", "walk") ? "trap bar hold" : "trap bar deadlift" }
+        if has("sumo") && has("deadlift") { return "sumo deadlift" }
         if has("deadlift", "rack pull") { return db ? "dumbbell romanian deadlift" : "deadlift" }
 
         // Pressing
@@ -280,7 +353,7 @@ enum FigLibrary {
             if has("diamond", "close", "narrow", "triangle") { return "close-grip push-up" }
             if has("archer") { return "archer push-up" }
             if has("planche") { return "pseudo-planche push-up" }
-            return "push-up"
+            return has("knee", "modified") ? "knee push-up" : "push-up"
         }
         if words.contains("dip") || words.contains("dips") {
             if has("bench dip", "chair dip") { return "bench dip" }
@@ -303,6 +376,7 @@ enum FigLibrary {
         if has("incline") && has("press", "bench", "chest") && !row {
             return machine ? "incline machine press" : bar || (has("bench press") && !db) ? "incline barbell press" : "incline dumbbell press"
         }
+        if has("decline") && has("press", "bench", "chest") && !row { return db ? "decline dumbbell press" : "decline bench press" }
         if has("close-grip", "close grip", "narrow") && has("bench", "press") { return "close-grip bench press" }
         if has("chest press") { return db ? "dumbbell bench press" : bar ? "bench press" : "machine chest press" }
         if has("bench press") || (words.contains("bench") && (words.count < 3 || has("press")) && !row) { return db ? "dumbbell bench press" : "bench press" }
@@ -335,7 +409,7 @@ enum FigLibrary {
         }
 
         // Shoulders
-        if has("lateral", "lat raise", "side raise") {
+        if has("lateral", "lat raise", "side raise") && !has("walk", "shuffle", "hop", "jump", "step") {
             return has("lean") ? "lean-away lateral raise" : cable ? "cable lateral raise" : machine ? "machine lateral raise" : "lateral raise"
         }
         if has("arnold") { return "arnold press" }
@@ -352,6 +426,9 @@ enum FigLibrary {
             if has("incline") { return "incline dumbbell curl" }
             if has("bayesian") { return "bayesian cable curl" }
             if has("backpack", "bag") { return "backpack curl" }
+            if has("wrist") { return "wrist curl" }
+            if has("reverse", "overhand", "pronated") { return "reverse curl" }
+            if has("concentration") { return "concentration curl" }
             if cable { return "cable curl" }
             if has("hammer") { return "hammer curl" }
             return bar ? "barbell curl" : "dumbbell curl"
@@ -362,7 +439,12 @@ enum FigLibrary {
             return has("extension") && !cable && !machine ? "overhead triceps extension" : "triceps pushdown"
         }
 
+        if has("push press", "push jerk") { return db ? "dumbbell shoulder press" : "overhead press" }
+
         // Core
+        if has("russian twist") { return "russian twist" }
+        if has("woodchop", "wood chop", "wood-chop") { return "cable woodchop" }
+        if has("v-up", "v up", "jackknife", "jack knife") { return "v-up" }
         if has("side plank", "side-plank") { return "side plank" }
         if has("plank") { return "plank" }
         if has("dead bug", "deadbug") { return "dead bug" }
@@ -379,7 +461,7 @@ enum FigLibrary {
         if has("crunch", "sit-up", "situp", "sit up") {
             if cable || has("kneeling") { return "cable crunch" }
             if has("reverse") { return "reverse crunch" }
-            return has("decline") ? "decline sit-up" : "crunch"
+            return has("decline") ? "decline sit-up" : has("crunch") ? "crunch" : "sit-up"
         }
 
         // Carries, holds and cardio
@@ -388,7 +470,7 @@ enum FigLibrary {
         if has("pinch") { return "plate pinch hold" }
         if words.contains("hold") || words.contains("holds") { return "standing hold" }
         if !words.isDisjoint(with: ["run", "running", "runs", "jog", "jogging", "sprint", "sprints", "treadmill"]) && !has("walk") { return "run" }
-        if has("walk", "hike", "hiking", "stair") { return "walk" }
+        if has("walk", "hike", "hiking", "stair", "elliptical") && !has("crab", "duck", "bear", "monster", "band", "lateral", "side", "wall", "hand") { return "walk" }
         return nil
     }
 }

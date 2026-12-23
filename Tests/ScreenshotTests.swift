@@ -42,7 +42,7 @@ final class ScreenshotTests: XCTestCase {
         }
     }
 
-    private func shoot<V: View>(_ name: String, _ view: V, dark: Bool, scroll: CGFloat = 0) {
+    private func shoot<V: View>(_ name: String, _ view: V, dark: Bool, scroll: CGFloat = 0, after wait: TimeInterval = 2.5) {
         let host = UIHostingController(rootView: view.modelContainer(container))
         // A window on the app's own screen, so it's really drawn (one without a scene stays blank).
         let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
@@ -51,7 +51,7 @@ final class ScreenshotTests: XCTestCase {
         window.overrideUserInterfaceStyle = dark ? .dark : .light
         window.rootViewController = host
         window.makeKeyAndVisible()
-        RunLoop.main.run(until: Date().addingTimeInterval(2.5))
+        RunLoop.main.run(until: Date().addingTimeInterval(wait))
         if scroll > 0, let sv = firstScrollView(in: host.view) {
             sv.setContentOffset(CGPoint(x: 0, y: scroll), animated: false)
             RunLoop.main.run(until: Date().addingTimeInterval(1))
@@ -102,6 +102,18 @@ final class ScreenshotTests: XCTestCase {
         }
         shoot("Settings", NavigationStack { AppSettingsView() }, dark: false)
         XCTAssertGreaterThan(page, 0)
+    }
+
+    /// Screens with the 3D figure on them. It takes a moment to get ready.
+    func testFigureScreens() throws {
+        page = 200
+        FigureArtist.warmUp()
+        for (name, dark) in [("Bench press", true), ("Lat pulldown", false), ("Barbell squat", true)] {
+            shoot("Form tips: \(name)", SheetHost(content: FormTipsSheet(exercise: .custom(name: name))), dark: dark, after: 5)
+        }
+        let welcome = try XCTUnwrap(OnboardingView.Step.allCases.first)
+        for dark in [true, false] { shoot("Welcome", OnboardingView(start: welcome, onFinish: {}), dark: dark, after: 5) }
+        UserDefaults.standard.removeObject(forKey: Onboarding.inProgressKey)
     }
 
     /// The calorie balance tiles with numbers from one digit to six, to check each stays centered under its icon.

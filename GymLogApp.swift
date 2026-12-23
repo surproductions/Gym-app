@@ -20,10 +20,27 @@ struct GymLogApp: App {
 
     var body: some Scene {
         WindowGroup {
-            ContentView()
+            if Self.hostsUnitTests {
+                Color(.systemBackground)
+            } else {
+                ContentView()
+            }
         }
         .modelContainer(AppModel.container)
     }
+
+    /// Unit tests run inside the app and open the screens they check themselves. The app's own window stays empty then:
+    /// its first-launch screens would play behind every test and take time from what's being measured.
+    /// UI tests start the app on its own (with "dbgReset"), so they get the real thing.
+    private static let hostsUnitTests: Bool = {
+        #if DEBUG
+        let process = ProcessInfo.processInfo
+        if process.arguments.contains("-dbgReset") { return false }
+        return ["XCTestBundlePath", "XCTestConfigurationFilePath"].contains { process.environment[$0] != nil }
+        #else
+        return false
+        #endif
+    }()
 }
 
 struct ContentView: View {
