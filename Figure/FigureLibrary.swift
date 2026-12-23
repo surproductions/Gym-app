@@ -189,6 +189,17 @@ enum FigLibrary {
     /// The animation for an exercise: from its name, or from its id when the name leaves it open. Nil when the library
     /// has nothing like it.
     static func id(exercise id: String, name: String) -> String? {
+        let key = (id + "|" + name) as NSString
+        if let hit = found.object(forKey: key) { return hit.length == 0 ? nil : hit as String }
+        let out = look(id, name)
+        found.setObject((out ?? "") as NSString, forKey: key)
+        return out
+    }
+
+    /// Names already looked up ("" for one the library doesn't have): lists ask again every time they're drawn.
+    private static let found = NSCache<NSString, NSString>()
+
+    private static func look(_ id: String, _ name: String) -> String? {
         // "Bench press (or DB press)" is a bench press.
         let n = tidy(name)
         if let cut = n.range(of: " (or ") ?? n.range(of: " or "), let first = match(String(n[..<cut.lowerBound]) + " ") { return first }

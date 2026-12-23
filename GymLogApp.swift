@@ -116,6 +116,8 @@ struct ContentView: View {
                 }
             }
         let started = opened
+            // The 3D figure gets ready in the background, so the first exercise shows it right away.
+            .task { FigureArtist.warmUp() }
             .task {
                 #if DEBUG
                 // UI tests start from an empty app.

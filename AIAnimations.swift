@@ -3,161 +3,8 @@ import Observation
 import SwiftUI
 
 // Animations Claude makes for exercises the built-in library doesn't know (anything that would otherwise get a
-// generic stand-in). Claude writes a few key poses as numbers; the phone checks them, saves them and draws them
-// with the same renderer as the built-in moves.
-
-// MARK: - A move written as plain numbers
-
-struct MoveSpec: Codable, Hashable {
-    struct Limb: Codable, Hashable {
-        /// Point the hand or foot reaches, [x, y].
-        var reach: [Double]? = nil
-        /// Offset from the shoulder or hip that the elbow or knee leans toward, [dx, dy].
-        var bend: [Double]? = nil
-        /// Fixed angles of the two segments, [upper, lower] in degrees (0 down, 90 forward, 180 up).
-        var angles: [Double]? = nil
-    }
-
-    struct PoseSpec: Codable, Hashable {
-        var hip: [Double]
-        var lean: Double
-        var arm: Limb
-        var farArm: Limb? = nil
-        var leg: Limb
-        var farLeg: Limb? = nil
-        var gear: String? = nil
-    }
-
-    struct FrontSpec: Codable, Hashable {
-        var abduct: Double
-        var elbow: Double? = nil
-        var side: Double? = nil
-        var gear: String? = nil
-        var oneArm: Bool? = nil
-    }
-
-    struct PropSpec: Codable, Hashable {
-        var type: String
-        var points: [Double]
-    }
-
-    var view: String? = nil
-    var frames: [PoseSpec]? = nil
-    var front: [FrontSpec]? = nil
-    var props: [PropSpec]? = nil
-    var cable: [Double]? = nil
-    var landmine: [Double]? = nil
-    var seconds: Double? = nil
-    var cycle: Bool? = nil
-    var slowDown: Bool? = nil
-    /// Muscles the exercise works, main one first ("Chest", "Triceps", …).
-    var muscles: [String]? = nil
-
-    /// The muscles as the app's muscle groups (unknown names are skipped).
-    var muscleGroups: [Muscle] {
-        (muscles ?? []).compactMap { name in
-            Muscle.allCases.first { $0.rawValue.caseInsensitiveCompare(name.trimmingCharacters(in: .whitespaces)) == .orderedSame }
-        }
-    }
-
-    /// The drawable move, or nil if the numbers don't make a usable animation.
-    func move() -> Move? {
-        moveUnrepaired().map(ExerciseMoves.repaired)
-    }
-
-    /// The move exactly as written (used to check it before repairs).
-    func moveUnrepaired() -> Move? {
-        var m = Move()
-        m.seconds = Self.clamp(seconds ?? 2.6, 0.8, 6)
-        m.cycle = cycle ?? false
-        m.slowDown = slowDown ?? false
-        let sideFrames = (frames ?? []).prefix(8).compactMap { $0.pose() }
-        if view?.lowercased() == "front" || sideFrames.count < 2 {
-            let fronts = (front ?? []).prefix(6).map { f in
-                FrontPose(abduct: Self.clamp(f.abduct, -10, 180),
-                          elbow: Self.clamp(f.elbow ?? 8, -90, 180),
-                          side: Self.clamp(f.side ?? 0, -45, 45),
-                          gear: Gear(name: f.gear) ?? .dumbbells,
-                          oneArm: f.oneArm ?? false)
-            }
-            guard fronts.count >= 2 else { return nil }
-            m.front = Array(fronts)
-        } else {
-            m.frames = Array(sideFrames)
-        }
-        m.props = (props ?? []).prefix(4).compactMap { $0.prop() }
-        if let c = cable, c.count >= 2 { m.cable = Self.point(c[0], c[1]) }
-        if let l = landmine, l.count >= 2 { m.landmine = Self.point(l[0], l[1]) }
-        return m
-    }
-
-    static func clamp(_ v: Double, _ lo: Double, _ hi: Double) -> Double {
-        v.isFinite ? min(hi, max(lo, v)) : lo
-    }
-
-    /// Keeps points on (or just around) the canvas.
-    static func point(_ x: Double, _ y: Double) -> CGPoint {
-        CGPoint(x: clamp(x, -20, 140), y: clamp(y, -20, 110))
-    }
-}
-
-extension MoveSpec.Limb {
-    func spec() -> LimbSpec? {
-        if let r = reach, r.count >= 2 {
-            let b = (bend?.count ?? 0) >= 2 ? (bend ?? [0, 10]) : [0, 10]
-            return .ik(MoveSpec.point(r[0], r[1]),
-                       CGVector(dx: MoveSpec.clamp(b[0], -40, 40), dy: MoveSpec.clamp(b[1], -40, 40)))
-        }
-        if let a = angles, a.count >= 2 {
-            return .fk(MoveSpec.clamp(a[0], -360, 360), MoveSpec.clamp(a[1], -360, 360))
-        }
-        return nil
-    }
-}
-
-extension MoveSpec.PoseSpec {
-    func pose() -> Pose? {
-        guard hip.count >= 2, let na = arm.spec(), let nl = leg.spec() else { return nil }
-        let fa = farArm?.spec() ?? ExerciseMoves.far(na)
-        let fl = farLeg?.spec() ?? ExerciseMoves.far(nl)
-        return Pose(hip: MoveSpec.point(hip[0], hip[1]), lean: MoveSpec.clamp(lean, -360, 360),
-                    na: na, fa: fa, nl: nl, fl: fl, gear: Gear(name: gear) ?? Gear.none)
-    }
-}
-
-extension MoveSpec.PropSpec {
-    func prop() -> Prop? {
-        let p = points.map { CGFloat(MoveSpec.clamp($0, -20, 140)) }
-        switch type.lowercased() {
-        case "bench" where p.count >= 3: return .bench(p[0], p[1], p[2])
-        case "incline" where p.count >= 4: return .incline(CGPoint(x: p[0], y: p[1]), CGPoint(x: p[2], y: p[3]))
-        case "pad" where p.count >= 4: return .pad(CGPoint(x: p[0], y: p[1]), CGPoint(x: p[2], y: p[3]))
-        case "pullbar" where p.count >= 2: return .pullBar(CGPoint(x: p[0], y: p[1]))
-        case "dipbar" where p.count >= 2: return .dipBar(CGPoint(x: p[0], y: p[1]))
-        case "box" where p.count >= 4: return .box(CGRect(x: p[0], y: p[1], width: max(2, p[2]), height: max(2, p[3])))
-        case "wall" where p.count >= 1: return .wall(p[0])
-        default: return nil
-        }
-    }
-}
-
-extension Gear {
-    init?(name: String?) {
-        guard let raw = name else { return nil }
-        switch raw.lowercased().replacingOccurrences(of: "_", with: "") {
-        case "none": self = Gear.none
-        case "barbell": self = .barbell
-        case "dumbbells": self = .dumbbells
-        case "dumbbell": self = .dumbbell
-        case "kettle", "kettlebell": self = .kettle
-        case "backbar": self = .backBar
-        case "hipbar": self = .hipBar
-        case "wheel": self = .wheel
-        case "handle", "cable", "rope": self = .handle
-        default: return nil
-        }
-    }
-}
+// general stand-in). Claude names the library's movement that looks the same, or writes a few key poses as numbers; the
+// phone checks them, saves them and moves the same figure with them (Figure/FigureSketch.swift).
 
 // MARK: - Saved animations
 
@@ -180,7 +27,8 @@ final class AIMoves {
     private(set) var specs: [String: MoveSpec] = [:]
     private(set) var working: Set<String> = []
     @ObservationIgnored private var failed: [String: Date] = [:]
-    @ObservationIgnored private var cache: [String: Move] = [:]
+    /// Movements already worked out; nil for one that wouldn't look right.
+    @ObservationIgnored private var cache: [String: FigMove?] = [:]
     @ObservationIgnored private var autoRunning = false
     @ObservationIgnored private var rerun = false
     @ObservationIgnored private var autoMade = 0
@@ -202,17 +50,18 @@ final class AIMoves {
         if let data = try? JSONEncoder().encode(specs) { UserDefaults.standard.set(data, forKey: Self.storeKey) }
     }
 
-    /// The saved AI animation for this exercise name, if there is one.
-    func move(named name: String) -> Move? {
+    /// The saved AI animation for this exercise name, if there is one that moves like a person.
+    func move(named name: String) -> FigMove? {
         let k = Self.key(name)
         guard let spec = specs[k] else { return nil }
         if let m = cache[k] { return m }
-        guard let m = spec.move() else { return nil }
-        cache[k] = m
+        let m = spec.move(id: "ai \(k) \(spec.hashValue)")
+        cache[k] = .some(m)
         return m
     }
 
-    func has(_ name: String) -> Bool { specs[Self.key(name)] != nil }
+    /// Whether there is one that can be shown.
+    func has(_ name: String) -> Bool { move(named: name) != nil }
 
     /// Muscles Claude listed with this exercise's animation, if any.
     func muscles(named name: String) -> [Muscle]? {
@@ -227,7 +76,7 @@ final class AIMoves {
         var added = 0
         for (name, spec) in incoming {
             let k = Self.key(name)
-            guard !k.isEmpty, specs[k] == nil, spec.move() != nil else { continue }
+            guard !k.isEmpty, specs[k] == nil, spec.isReadable else { continue }
             specs[k] = spec
             added += 1
         }
@@ -297,7 +146,7 @@ enum AIAnimator {
     /// asks once more with the problems listed. Keeps whichever answer has fewer problems.
     static func generate(for ex: Exercise) async throws -> MoveSpec {
         let first = try await ask(prompt(for: ex))
-        let problems = check(first)
+        let problems = first.problems
         guard !problems.isEmpty else { return first }
         let retry = prompt(for: ex) + """
 
@@ -307,7 +156,7 @@ enum AIAnimator {
         Fix every one of them and reply with ONLY the corrected JSON.
         """
         guard let second = try? await ask(retry) else { return first }
-        return check(second).count <= problems.count ? second : first
+        return second.problems.count <= problems.count ? second : first
     }
 
     private static func ask(_ prompt: String) async throws -> MoveSpec {
@@ -315,23 +164,22 @@ enum AIAnimator {
         guard let start = text.firstIndex(of: "{"), let end = text.lastIndex(of: "}"),
               let data = String(text[start...end]).data(using: .utf8),
               let spec = try? JSONDecoder().decode(MoveSpec.self, from: data),
-              spec.move() != nil else { throw AIAnimationError.unreadable }
+              spec.isReadable else { throw AIAnimationError.unreadable }
         return spec
-    }
-
-    /// Problems in the move as Claude wrote it (before the app's automatic joint repair).
-    static func check(_ spec: MoveSpec) -> [String] {
-        guard let m = spec.moveUnrepaired() else { return ["the move couldn't be read"] }
-        return MoveCheck.issues(m)
     }
 
     static func prompt(for ex: Exercise) -> String {
         let muscles = ex.muscleGroups.map(\.rawValue).joined(separator: ", ")
         let kind = ex.isTimed ? "a timed hold" : (ex.weighted ? "done with added weight" : "a bodyweight move")
         return """
-        You animate the small stick figure a gym app shows for each exercise. Make one for "\(ex.name)" (\(kind)\(muscles.isEmpty ? "" : ", works \(muscles)")).
+        A gym app shows a 3D person doing each exercise. Pick or make the animation for "\(ex.name)" (\(kind)\(muscles.isEmpty ? "" : ", works \(muscles)")).
 
-        THE FIGURE (side view, facing right):
+        FIRST CHOICE, one of the app's own animations. If one of these looks the same (the same body position, the same joints moving, the same kind of equipment; only the grip, tempo, brand or name differs), reply with just {"like":"<name from this list>","muscles":[…]}:
+        \(FigLibrary.ids.joined(separator: ", ")).
+
+        OTHERWISE describe the movement as key poses of a stick figure. The app puts its joint angles on the 3D person.
+
+        THE STICK FIGURE (side view, facing right):
         - Canvas: x 0 to 120 (left to right), y -14 to 100 (y grows DOWNWARD). The floor is y = 92.
         - "hip" is the hip point [x, y]. "lean" tilts the torso: 0 = upright, 90 = torso horizontal with the head toward +x (bent over or lying face down), -90 = lying with the head toward -x (on your back on a bench), 180 = upside down.
         - Torso length 26 (shoulder = hip + 26 along the lean), head 10.5 past the shoulder.
@@ -360,9 +208,10 @@ enum AIAnimator {
         - Moves where the elbows flare out to the sides (face pulls, rear-delt flyes standing upright, upright rows, external rotations) read best from the FRONT view.
         - Joints move smoothly between frames; add a middle frame when a limb travels in an arc (like the bar path in a pull-up or a squat).
 
-        MUSCLES: "muscles" lists the muscles it works, the main one first, using only these names: Chest, Back, Shoulders, Biceps, Triceps, Quads, Hamstrings, Glutes, Core, Forearms. The app highlights them on the figure.
+        MUSCLES: "muscles" lists the muscles it works, the main one first, using only these names: \(Muscle.allCases.map(\.rawValue).joined(separator: ", ")). The app highlights them on the figure.
 
         EXAMPLES (copy this format exactly):
+        Paused barbell bench press: {"like":"bench press","muscles":["Chest","Triceps","Shoulders"]}
         Back squat: {"muscles":["Quads","Glutes","Hamstrings","Core"],"seconds":2.8,"frames":[{"hip":[60,54],"lean":6,"arm":{"reach":[59.7,28.1],"bend":[-8,6]},"leg":{"reach":[64,92],"bend":[14,-2]},"gear":"backBar"},{"hip":[49,73],"lean":38,"arm":{"reach":[62,52.5],"bend":[-8,6]},"leg":{"reach":[64,92],"bend":[14,-2]},"gear":"backBar"}]}
         Bench press: {"muscles":["Chest","Triceps","Shoulders"],"seconds":2.6,"props":[{"type":"bench","points":[26,82,68]}],"frames":[{"hip":[70,64],"lean":-90,"arm":{"reach":[45,38],"bend":[2,14]},"leg":{"reach":[90,92],"bend":[2,-12]},"gear":"barbell"},{"hip":[70,64],"lean":-90,"arm":{"reach":[49,56],"bend":[2,14]},"leg":{"reach":[90,92],"bend":[2,-12]},"gear":"barbell"}]}
         Dumbbell curl: {"muscles":["Biceps","Forearms"],"seconds":2.2,"frames":[{"hip":[60,54],"lean":0,"arm":{"angles":[2,6]},"leg":{"reach":[62,92],"bend":[10,0]},"gear":"dumbbells"},{"hip":[60,54],"lean":0,"arm":{"angles":[8,150]},"leg":{"reach":[62,92],"bend":[10,0]},"gear":"dumbbells"}]}

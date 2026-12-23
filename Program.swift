@@ -46,44 +46,6 @@ struct Exercise: Identifiable, Codable, Hashable {
     }
 }
 
-enum Muscle: String, CaseIterable, Codable, Identifiable {
-    case chest = "Chest", back = "Back", shoulders = "Shoulders", biceps = "Biceps", triceps = "Triceps"
-    case quads = "Quads", hamstrings = "Hamstrings", glutes = "Glutes", core = "Core", forearms = "Forearms"
-    var id: String { rawValue }
-
-    /// Built-in program exercises, then keywords for anything custom.
-    static func guess(id: String, name: String) -> [Muscle] {
-        let known: [String: [Muscle]] = [
-            "bench": [.chest, .triceps, .shoulders], "ohp": [.shoulders, .triceps], "incdb": [.chest, .shoulders],
-            "pushdown": [.triceps], "hang": [.core], "pullup": [.back, .biceps], "row": [.back, .biceps],
-            "facepull": [.shoulders, .back], "curl": [.biceps], "plank": [.core], "squat": [.quads, .glutes],
-            "rdl": [.hamstrings, .glutes], "lunge": [.quads, .glutes], "abwheel": [.core], "sideplank": [.core],
-            "dips": [.triceps, .chest], "chin": [.back, .biceps], "dbohp": [.shoulders, .triceps],
-            "dbrow": [.back, .biceps], "lateral": [.shoulders], "carry": [.forearms, .core],
-            "seatedpress": [.shoulders, .triceps], "cablelat": [.shoulders], "ezcurl": [.biceps],
-            "cgpush": [.triceps, .chest], "inclinecurl": [.biceps], "ohext": [.triceps],
-            "legraise5": [.core], "crunch5": [.core],
-        ]
-        if let m = known[id] { return m }
-        let n = name.lowercased()
-        let rules: [(String, [Muscle])] = [
-            ("bench", [.chest, .triceps]), ("chest", [.chest]), ("fly", [.chest]), ("push-up", [.chest, .triceps]),
-            ("pushup", [.chest, .triceps]), ("dip", [.triceps, .chest]), ("pull", [.back, .biceps]),
-            ("chin", [.back, .biceps]), ("row", [.back, .biceps]), ("lat", [.back]), ("shoulder", [.shoulders]),
-            ("press", [.shoulders, .triceps]), ("raise", [.shoulders]), ("rear delt", [.shoulders]),
-            ("curl", [.biceps]), ("tricep", [.triceps]), ("extension", [.triceps]), ("skull", [.triceps]),
-            ("squat", [.quads, .glutes]), ("leg press", [.quads, .glutes]), ("lunge", [.quads, .glutes]),
-            ("split", [.quads, .glutes]), ("step-up", [.quads, .glutes]), ("deadlift", [.hamstrings, .glutes, .back]),
-            ("rdl", [.hamstrings, .glutes]), ("leg curl", [.hamstrings]), ("hip thrust", [.glutes]),
-            ("glute", [.glutes]), ("calf", [.quads]), ("plank", [.core]), ("crunch", [.core]), ("ab", [.core]),
-            ("leg raise", [.core]), ("l-sit", [.core]), ("hollow", [.core]), ("carry", [.forearms, .core]),
-        ]
-        var out: [Muscle] = []
-        for (key, ms) in rules where n.contains(key) { for m in ms where !out.contains(m) { out.append(m) } }
-        return out
-    }
-}
-
 struct WorkoutDay: Identifiable, Codable, Hashable {
     var id: String
     var short: String

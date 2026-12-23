@@ -36,7 +36,7 @@ struct VolumeSection: View {
         }
         return Muscle.allCases.compactMap { m in
             let v = totals[m] ?? 0
-            return (m == .forearms && v == 0) ? nil : Row(muscle: m, sets: v)
+            return ((m == .forearms || m == .calves) && v == 0) ? nil : Row(muscle: m, sets: v)
         }
     }
 

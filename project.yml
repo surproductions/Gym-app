@@ -32,6 +32,12 @@ targets:
           - "Watch/**"
           - "Tests/**"
           - "UITests/**"
+      # The 3D figure: its body (made by Tools/figure/build_body.py), movements, equipment and drawing.
+      - path: Figure
+        excludes:
+          - "*.bin"
+      - path: Figure/FigureBody.bin
+        buildPhase: resources
       - path: Watch/WatchShared.swift
       - Assets.xcassets
     dependencies:

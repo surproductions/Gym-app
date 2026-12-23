@@ -171,7 +171,7 @@ struct FormTipsSheet: View {
 
     private var showsAnimationControls: Bool {
         let ai = AIMoves.shared
-        return ai.isWorking(exercise.name) || ai.has(exercise.name) || !ExerciseMoves.hasOwnMove(exercise)
+        return ai.isWorking(exercise.name) || !ExerciseMoves.hasOwnMove(exercise)
     }
 
     @ViewBuilder
@@ -197,11 +197,9 @@ struct FormTipsSheet: View {
                 Label("Use the standard animation", systemImage: "arrow.uturn.backward")
             }
         } else {
-            if !ExerciseMoves.hasOwnMove(exercise) {
-                Text("This exercise uses a general animation for its muscle group.")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-            }
+            Text("This exercise uses a general animation for its muscle group.")
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
             Button {
                 makeAnimation()
             } label: {

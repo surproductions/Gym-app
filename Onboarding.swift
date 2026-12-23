@@ -893,10 +893,7 @@ private struct WelcomeFigures: View {
     @State private var index = 0
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
-    private static let moves: [Move] = [
-        ExerciseMoves.squat(.backBar), ExerciseMoves.benchPress(.barbell),
-        ExerciseMoves.pullUp(), ExerciseMoves.curl(.dumbbells),
-    ]
+    private static let moves = ["barbell squat", "bench press", "pull-up", "dumbbell curl"].map(ExerciseMoves.library)
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 56, style: .continuous)
@@ -1063,7 +1060,7 @@ private struct LiftArt: View {
 
     var body: some View {
         VStack(spacing: 10) {
-            ExerciseFigure(move: ExerciseMoves.benchPress(.barbell), interactive: false)
+            ExerciseFigure(move: ExerciseMoves.library("bench press"), interactive: false)
                 .frame(width: 140, height: 120)
             VStack(spacing: 6) {
                 ForEach(0..<2, id: \.self) { i in
