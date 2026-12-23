@@ -56,17 +56,17 @@ struct FigLook {
     var gear: [SIMD4<Float>] {
         let l = Self.lin
         let a = Self.paint(accent, 0.3)
-        // frame, chrome, rubber, pad, accent, wood, cable, hub, wall, mat, light, belt
+        // frame, chrome, rubber, pad, accent, wood, cable, hub, wall, mat, light, belt, rail (quiet: there are many side by side)
         return dark ? [l(0.38, 0.39, 0.42, 0.35), l(0.78, 0.79, 0.81, 0.9), l(0.25, 0.26, 0.28, 0.25), l(0.29, 0.30, 0.34, 0.3), a, l(0.72, 0.56, 0.40, 0.1), l(0.66, 0.67, 0.70, 0.3), l(0.58, 0.59, 0.62, 0.6),
-                       l(0.30, 0.31, 0.33, 0.0), l(0.24, 0.27, 0.33, 0.0), l(0.8, 0.8, 0.82, 0.2), l(0.20, 0.20, 0.22, 0.1), l(1, 1, 1, 0), l(1, 1, 1, 0), l(1, 1, 1, 0), l(1, 1, 1, 0)]
+                       l(0.30, 0.31, 0.33, 0.0), l(0.24, 0.27, 0.33, 0.0), l(0.8, 0.8, 0.82, 0.2), l(0.20, 0.20, 0.22, 0.1), l(0.36, 0.37, 0.40, 0.1), l(1, 1, 1, 0), l(1, 1, 1, 0), l(1, 1, 1, 0)]
                     : [l(0.40, 0.41, 0.44, 0.35), l(0.72, 0.73, 0.76, 0.9), l(0.20, 0.21, 0.23, 0.25), l(0.22, 0.23, 0.27, 0.3), a, l(0.80, 0.65, 0.48, 0.1), l(0.32, 0.33, 0.36, 0.3), l(0.62, 0.63, 0.66, 0.6),
-                       l(0.86, 0.86, 0.88, 0.0), l(0.62, 0.67, 0.76, 0.0), l(0.9, 0.9, 0.92, 0.2), l(0.24, 0.24, 0.26, 0.1), l(1, 1, 1, 0), l(1, 1, 1, 0), l(1, 1, 1, 0), l(1, 1, 1, 0)]
+                       l(0.86, 0.86, 0.88, 0.0), l(0.62, 0.67, 0.76, 0.0), l(0.9, 0.9, 0.92, 0.2), l(0.24, 0.24, 0.26, 0.1), l(0.62, 0.63, 0.66, 0.1), l(1, 1, 1, 0), l(1, 1, 1, 0), l(1, 1, 1, 0)]
     }
 }
 
 struct FigScene {
     static let shapeLimit = 48
-    static let uniformCount = 4 + 6 + 12 + 8 + 16 + shapeLimit * 2
+    static let uniformCount = 4 + 6 + 12 + 8 + 16 + shapeLimit * 2 + 1
 
     var uniforms = [SIMD4<Float>](repeating: SIMD4(repeating: 0), count: uniformCount)
     var bones: [SIMD4<Float>] = []
@@ -79,7 +79,8 @@ struct FigScene {
     /// - Parameters:
     ///   - main: how strongly each muscle shows as the main one, in the order they are stored in the body.
     ///   - help: the same for the muscles that help.
-    init(_ body: FigureBody, _ st: FigState, gear: FigGear, camera: FigCamera, aspect: Float, look: FigLook, main: [Float], help: [Float], floor: Vec) {
+    ///   - pixels: how many the picture is high.
+    init(_ body: FigureBody, _ st: FigState, gear: FigGear, camera: FigCamera, aspect: Float, look: FigLook, main: [Float], help: [Float], floor: Vec, pixels: Float) {
         // Bones as turn + shift pairs (dual quaternions).
         bones.reserveCapacity(Bone.count * 2)
         for b in 0..<Bone.count {
@@ -130,6 +131,9 @@ struct FigScene {
         for (i, c) in look.cloth.enumerated() { uniforms[22 + i] = c }
         for (i, c) in look.gear.enumerated() { uniforms[30 + i] = c }
         for (i, c) in shapes.enumerated() { uniforms[46 + i] = c }
+        // How big a pixel is one centimeter in front of the camera.
+        let zoom = Vec(m.x.y, m.y.y, m.z.y).length
+        uniforms[Self.uniformCount - 1] = SIMD4(2 / max(1, pixels * zoom), 0, 0, 0)
 
         // A weight plate that would hide the body goes see-through, only as long as it does.
         for side in 0..<2 where !gear.plates[side].isEmpty {

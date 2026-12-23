@@ -111,7 +111,7 @@ extension FigMoves {
                 p.legs.at = Vec(18, 0, 40); p.legs.toeOut = 12; p.legs.knee = Vec(0.2, 0.4, 0)
                 // The upper arms hang straight down behind the body the whole time.
                 let s = shoulder(hips, lean), a = mix(4, 128, u)
-                p.arms.mode = .grip; p.arms.at = arc(Vec(26 + 9 * sin(.pi * min(1, u * 0.8)), s.y - 28.5, s.z - 3), 35, a); p.arms.axis = Vec(1, 0, 0) + palmUp(a) * 0.12; p.arms.toward = Vec(0.25, 0.6, -0.8); p.arms.wrist = mix(4, -4, u)
+                p.arms.mode = .grip; p.arms.at = arc(Vec(26 + 10.4 * sin(.pi * min(1, u * 0.8)), s.y - 28.5, s.z - 3), 35, a); p.arms.axis = Vec(1, 0, 0) + palmUp(a) * 0.12; p.arms.toward = Vec(0.25, 0.6, -0.8); p.arms.wrist = mix(4, -4, u)
             }
         }
         .with { g in
@@ -274,11 +274,11 @@ extension FigMoves {
                 return Mat4(x, z.cross(x), z, at: e)
             }
             g.moving(arm) {
-                g.with(.pad) { g.rod(Vec(-4, 9.6 * f, 1), Vec(-4, 9.6 * f, 20), 4.6, sides: 24) }
+                g.with(.pad) { g.rod(Vec(-4, 8.6 * f, 1), Vec(-4, 8.6 * f, 20), 4.6, sides: 24) }
                 g.with(.accent) { g.rod(Vec(-1, -2, 30) * Vec(1, 0, 1), Vec(-1, 0, 32), 1.2) }
-                g.rod(Vec(-4, 9.6 * f, -20), Vec(-4, 9.6 * f, 1), 1.6)
+                g.rod(Vec(-4, 8.6 * f, -20), Vec(-4, 8.6 * f, 1), 1.6)
             }
-            g.moving({ st in let m = arm(st); return .span(hub, m.point(Vec(-4, 9.6 * f, -20))) }) { g.rod(Vec(0, 0, 0), Vec(1, 0, 0), 2, sides: 16) }
+            g.moving({ st in let m = arm(st); return .span(hub, m.point(Vec(-4, 8.6 * f, -20))) }) { g.rod(Vec(0, 0, 0), Vec(1, 0, 0), 2, sides: 16) }
             g.with(.hub) { g.rod(hub - Vec(0, 0, 4), hub + Vec(0, 0, 3), 4.6, sides: 26) }
         }
         g.post(Vec(0, 102, -36), Vec(52, 6, 6)); g.post(Vec(0, 52, -36), Vec(8, 100, 7))

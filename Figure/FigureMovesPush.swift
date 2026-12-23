@@ -68,7 +68,7 @@ extension FigMoves {
 
     static let floorPress: FigMove = .rep(out: 1.3, hold: 0.3, back: 1.0) { u in
         FigPose().with { p in
-            p.hips = Vec(0, 8.4, 0); p.lean = -90; p.chin = -9
+            p.hips = Vec(0, 8.4, 0); p.lean = -90; p.chin = -13
             p.legs.at = Vec(17, 0, 36); p.legs.toeOut = 10; p.legs.knee = Vec(0.1, 0.9, 0)
             onBar(&p, 31, Vec(0, mix(72, 37, u), mix3(-43, -40, -36, u)), elbows: Vec(1, -0.8, -0.3), wrist: 4)
         }

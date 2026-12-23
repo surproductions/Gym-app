@@ -83,8 +83,8 @@ extension FigMoves {
         .with { g in
             // The seat, the pad over the thighs and the frame in front.
             g.plainPad(Vec(0, 43.6, 2), Vec(36, 7, 40)); g.post(Vec(0, 21, 4), Vec(9, 40, 9)); g.post(Vec(0, 2.5, 24), Vec(8, 5, 92)); g.post(Vec(0, 2.5, -8), Vec(52, 5, 8))
-            g.roller(Vec(0, 74.5, 27), half: 24, 5.2)
-            g.strut(Vec(0, 74.5, 27), Vec(0, 74.5, 62), 5)
+            g.roller(Vec(0, 72.3, 27), half: 24, 5.2)
+            g.strut(Vec(0, 72.3, 27), Vec(0, 72.3, 62), 5)
             g.behind {
                 g.post(Vec(0, 112, 64), Vec(9, 224, 9)); g.post(Vec(0, 224, 40), Vec(8, 7, 58)); g.post(Vec(0, 2.5, 66), Vec(64, 5, 9))
                 for s in [Float(-1), 1] { g.with(.chrome) { g.rod(Vec(s * 9, 8, 78), Vec(s * 9, 216, 78), 0.9, sides: 12) } }
@@ -166,10 +166,10 @@ extension FigMoves {
     }
     .with { g in
         let from = Vec(0, 80, 100)
-        g.plainPad(Vec(0, 33.4, -30), Vec(34, 7, 52)); g.post(Vec(0, 15, -36), Vec(8, 30, 8)); g.post(Vec(0, 2.5, -36), Vec(50, 5, 8)); g.post(Vec(0, 27, 20), Vec(8, 6, 104)); g.post(Vec(0, 2.5, 74), Vec(56, 5, 8)); g.post(Vec(0, 14, 72), Vec(8, 24, 8))
-        // Foot plates.
-        for s in [Float(-1), 1] { g.with(.frame) { g.box(Vec(s * 14.5, 29.5, 71.2), Vec(18, 34, 2.6), round: 1, turn: Quat(24, about: Vec(1, 0, 0))) } }
-        g.post(Vec(0, 26, 73), Vec(40, 4, 4))
+        g.plainPad(Vec(0, 34.4, -30), Vec(34, 7, 52)); g.post(Vec(0, 15.5, -36), Vec(8, 31, 8)); g.post(Vec(0, 2.5, -36), Vec(50, 5, 8)); g.post(Vec(0, 27, 20), Vec(8, 6, 104)); g.post(Vec(0, 2.5, 74), Vec(56, 5, 8)); g.post(Vec(0, 14, 72), Vec(8, 24, 8))
+        // Foot plates, flat against the soles.
+        for s in [Float(-1), 1] { g.with(.frame) { g.box(Vec(s * 14.5, 32, 65.5), Vec(18, 34, 2.6), round: 1, turn: Quat(24, about: Vec(1, 0, 0))) } }
+        g.post(Vec(0, 28, 69), Vec(40, 4, 6))
         g.behind { g.tower(at: Vec(0, 0, 116), height: 150, arm: from, pulled: { st in max(0, 50 - (st.grip[0].z + st.grip[1].z) / 2) }, facing: Vec(0, 0, -1)) }
         closeHandle(g)
         g.cable(from: from, to: { st in let m = (st.grip[0] + st.grip[1]) / 2; return m + (from - m).unit * 14 })

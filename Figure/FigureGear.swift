@@ -36,7 +36,22 @@ struct Mat4 {
 }
 
 final class FigGear {
-    enum Material: Int { case frame, chrome, rubber, pad, accent, wood, cable, hub, wall, mat, light, belt }
+    enum Material: Int { case frame, chrome, rubber, pad, accent, wood, cable, hub, wall, mat, light, belt, rail
+        var plain: String {
+            switch self {
+            case .chrome: "bar"
+            case .rubber: "weight"
+            case .pad: "bench or pad"
+            case .accent: "handle"
+            case .wood: "box"
+            case .cable: "cable"
+            case .wall: "wall"
+            case .mat: "mat"
+            case .belt: "strap"
+            case .frame, .hub, .light, .rail: "equipment"
+            }
+        }
+    }
 
     struct Vertex { var px, py, pz, nx, ny, nz: Float; var tag: UInt32 }
 
@@ -65,6 +80,8 @@ final class FigGear {
     private var plateSide: Int?
     private var quiet = false
     private var backdrop = false
+    /// How thick a round bar or cable is while it's being added; 0 for everything else.
+    private var thin: Float = 0
 
     // MARK: Building
 
@@ -86,7 +103,7 @@ final class FigGear {
     private func unsolid(_ build: () -> Void) { let was = quiet; quiet = true; build(); quiet = was }
 
     private func add(_ p: [Vec], _ n: [Vec], _ tris: [Int]) {
-        let base = UInt32(vertices.count), tag = UInt32(part) | UInt32(paint.rawValue) << 8
+        let base = UInt32(vertices.count), tag = UInt32(part) | UInt32(paint.rawValue) << 8 | UInt32(min(thin, 9) * 100) << 16
         for i in p.indices { vertices.append(Vertex(px: p[i].x, py: p[i].y, pz: p[i].z, nx: n[i].x, ny: n[i].y, nz: n[i].z, tag: tag)) }
         let from = indices.count
         indices += tris.map { base + UInt32($0) }
@@ -161,6 +178,7 @@ final class FigGear {
     /// A round bar with softened ends.
     func rod(_ a: Vec, _ b: Vec, _ r: Float, sides: Int = 18) {
         let l = (b - a).length, e = min(r * 0.35, l * 0.3)
+        thin = r; defer { thin = 0 }
         lathe([(0, 0), (r - e, 0), (r - e * 0.3, e * 0.3), (r, e), (r, l - e), (r - e * 0.3, l - e * 0.3), (r - e, l), (0, l)], at: a, along: b - a, sides: sides)
         if !quiet { solids.append(Solid(shape: .rod(a, b, r), center: (a + b) / 2, part: part, material: paint, framed: !backdrop)) }
     }
@@ -168,6 +186,7 @@ final class FigGear {
     /// A bent bar through several points, with rounded corners.
     func tube(_ pts: [Vec], _ r: Float, bend: Float = 5, sides: Int = 14) {
         guard pts.count > 1 else { return }
+        thin = r; defer { thin = 0 }
         var path: [Vec] = [pts[0]]
         for i in 1..<(pts.count - 1) {
             let a = pts[i - 1], b = pts[i], c = pts[i + 1]
@@ -355,18 +374,18 @@ final class FigGear {
         }
         box(base + Vec(0, height - 3, 0), Vec(wide + 5, 6, 8), round: 1.4, turn: q)
         box(base + Vec(0, 5, 0), Vec(wide, 5, 8), round: 1.4, turn: q)
-        with(.chrome) {
-            for s in [Float(-1), 1] { rod(base + side * (s * 9) + Vec(0, 7, 0), base + side * (s * 9) + Vec(0, height - 6, 0), 0.9, sides: 12) }
+        with(.rail) {
+            for s in [Float(-1), 1] { rod(base + side * (s * 9) + Vec(0, 7, 0), base + side * (s * 9) + Vec(0, height - 6, 0), 1.1, sides: 14) }
         }
         let rest = 6, lifted = 4
         for k in 0..<rest { with(.rubber) { box(base + Vec(0, 10.2 + Float(k) * 4.4, 0), Vec(wide - 8, 4.0, 9.5), round: 0.8, turn: q) } }
         moving({ st in .move(Vec(0, max(0, min(height - 70, pulled(st))), 0)) }) {
             for k in 0..<lifted { with(.rubber) { box(base + Vec(0, 10.2 + Float(rest + k) * 4.4, 0), Vec(wide - 8, 4.0, 9.5), round: 0.8, turn: q) } }
             with(.accent) { box(base + f * 5.4 + Vec(0, 10.2 + Float(rest) * 4.4, 0), Vec(3.2, 1.6, 2.2), round: 0.6, turn: q) }
-            with(.cable) { rod(base + Vec(0, 10.2 + Float(rest + lifted) * 4.4, 0), base + Vec(0, 12.2 + Float(rest + lifted) * 4.4, 0), 0.9) }
+            with(.rail) { rod(base + Vec(0, 10.2 + Float(rest + lifted) * 4.4, 0), base + Vec(0, 12.2 + Float(rest + lifted) * 4.4, 0), 0.9) }
         }
         moving({ st in .span(base + Vec(0, 56 + max(0, min(height - 70, pulled(st))), 0), base + Vec(0, height - 8, 0)) }) {
-            with(.cable) { rod(Vec(0, 0, 0), Vec(1, 0, 0), 0.35, sides: 8) }
+            with(.rail) { rod(Vec(0, 0, 0), Vec(1, 0, 0), 0.4, sides: 8) }
         }
         // The arm that carries the pulley toward the person.
         let hub = base + Vec(0, arm.y, 0)
@@ -473,7 +492,10 @@ final class FigGear {
     func wall(z: Float, height: Float = 205, wide: Float = 150) { with(.wall) { box(Vec(0, height / 2, z), Vec(wide, height, 5), round: 0.8) } }
     func floorMat(from z0: Float, to z1: Float, wide: Float = 64) { with(.mat) { unsolid { box(Vec(0, 0.45, (z0 + z1) / 2), Vec(wide, 0.9, z1 - z0), round: 0.4) } } }
     /// A thin line on the floor.
-    func mark(_ size: Vec) { unsolid { box(Vec(), size, round: 0.1) } }
+    func mark(_ size: Vec) {
+        thin = min(size.y, size.z) / 2; defer { thin = 0 }
+        unsolid { box(Vec(), size, round: 0.1) }
+    }
     func plainPad(_ c: Vec, _ size: Vec, turn: Quat = .none) { pad(c, size, turn: turn) }
     func post(_ c: Vec, _ size: Vec, turn: Quat = .none) { box(c, size, round: 1.2, turn: turn) }
 

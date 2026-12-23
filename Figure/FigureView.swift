@@ -345,10 +345,11 @@ struct FigureStyle: Equatable {
         return muscles.map { String($0.channel) }.joined(separator: ".") + (dark ? "d" : "l") + a
     }
 
-    func scene(_ stage: FigureStage, _ body: FigureBody, at time: Double, camera: FigCamera, middle: Vec, aspect: Float) -> FigScene {
+    /// - Parameter pixels: how many the picture is high.
+    func scene(_ stage: FigureStage, _ body: FigureBody, at time: Double, camera: FigCamera, middle: Vec, aspect: Float, pixels: Int) -> FigScene {
         let p = paint
         return FigScene(body, stage.move.state(body, at: time), gear: stage.gear, camera: camera, aspect: aspect, look: look,
-                        main: p.main, help: p.help, floor: Vec(middle.x, 190, middle.z))
+                        main: p.main, help: p.help, floor: Vec(middle.x, 190, middle.z), pixels: Float(pixels))
     }
 }
 
@@ -599,7 +600,7 @@ final class FigureCanvas: UIView {
         guard w > 0, h > 0 else { return }
         if surfaces?.width != w || surfaces?.height != h { surfaces = artist.surfaces(width: w, height: h) }
         guard let surfaces else { return }
-        let scene = style.scene(stage, artist.body, at: time, camera: orbit.camera(yaw: angle), middle: orbit.middle, aspect: Float(w) / Float(h))
+        let scene = style.scene(stage, artist.body, at: time, camera: orbit.camera(yaw: angle), middle: orbit.middle, aspect: Float(w) / Float(h), pixels: h)
         guard artist.draw(stage, scene, on: metal, surfaces) else { return }
         last = (angle, time, style)
         if !drawn {
@@ -662,7 +663,7 @@ final class FigureClip {
             order = (0..<count).map { $0 }
         }
         let camera = view.camera(yaw: move.yaw)
-        let scenes = moments.map { style.scene(stage, artist.body, at: Double($0), camera: camera, middle: view.middle, aspect: 1) }
+        let scenes = moments.map { style.scene(stage, artist.body, at: Double($0), camera: camera, middle: view.middle, aspect: 1, pixels: pixels) }
         let columns = min(scenes.count, 5), rows = (scenes.count + columns - 1) / columns
         guard let image = artist.sheet(stage, scenes, width: pixels, height: pixels, columns: columns) else { return nil }
         let cw = 1 / CGFloat(columns), ch = 1 / CGFloat(rows)

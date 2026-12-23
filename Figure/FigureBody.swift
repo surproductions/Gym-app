@@ -222,6 +222,36 @@ final class FigureBody {
         limbs = l
     }
 
+    /// The outermost points of the skin around each bone at rest, enough to tell how far the body reaches in any pose.
+    /// Worked out the first time it's needed, on whichever thread that is.
+    var outline: [(bone: Int, at: Vec)] {
+        outlineLock.lock(); defer { outlineLock.unlock() }
+        if let outlined { return outlined }
+        let l = farthest()
+        outlined = l
+        return l
+    }
+    private var outlined: [(bone: Int, at: Vec)]?
+    private let outlineLock = NSLock()
+
+    private func farthest() -> [(bone: Int, at: Vec)] {
+        var ways: [Vec] = []
+        for x in -1...1 { for y in -1...1 { for z in -1...1 where x != 0 || y != 0 || z != 0 { ways.append(Vec(Float(x), Float(y), Float(z)).unit) } } }
+        var far = [Float](repeating: -.infinity, count: Bone.count * ways.count), spot = [Vec](repeating: Vec(), count: Bone.count * ways.count)
+        vertices.withUnsafeBytes { d in
+            for i in 0..<vertexCount {
+                let o = i * Self.vertexSize, b = Int(d[o + 16])
+                func s16(_ k: Int) -> Float { Float(d.loadUnaligned(fromByteOffset: o + k, as: Int16.self)) }
+                let v = Vec(s16(0), s16(2), s16(4)) * (Self.scale / 32767) + Self.middle
+                for (w, way) in ways.enumerated() {
+                    let e = v.dot(way), k = b * ways.count + w
+                    if e > far[k] { far[k] = e; spot[k] = v }
+                }
+            }
+        }
+        return spot.indices.filter { far[$0] > -.infinity }.map { ($0 / ways.count, spot[$0]) }
+    }
+
     /// For each bone, the limbs it belongs to or joins (a limb doesn't shade its own skin).
     static let kin: [UInt32] = {
         var k = [UInt32](repeating: 0, count: Bone.count)

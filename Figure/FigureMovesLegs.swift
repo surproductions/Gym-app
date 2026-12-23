@@ -152,8 +152,9 @@ enum FigMoves {
                     p.hips = blades - Quat(p.lean, about: Vec(1, 0, 0)) * Vec(0, 36, 0)
                     p.legs.at = Vec(15, 0, 33)
                 } else {
-                    p.lean = mix(-90, -118, u); p.bend = mix(0, 17, u); p.chin = mix(-9, 3, u)
-                    p.hips = Vec(0, mix(8.4, 27.5, u), mix(0, -2.5, u))
+                    // The shoulder blades and the head stay on the mat; the spine rolls up from the hips.
+                    p.lean = mix(-90, -128, u); p.bend = mix(0, 24, u); p.chin = mix(-13, 26, u)
+                    p.hips = Vec(0, mix3(8.4, 17.3, 25.4, u), mix3(0, -1.3, -4.7, u))
                     p.legs.at = Vec(14, 0, 31)
                 }
                 p.legs.toeOut = 10; p.legs.knee = Vec(0.15, 0.6, 0)
@@ -338,7 +339,7 @@ enum FigMoves {
             // The seat and back rest.
             let u = Vec(0, cos(rad(back)), sin(rad(back))), n = Vec(0, -sin(rad(back)), cos(rad(back)))
             g.plainPad(hips + u * 26 - n * 12.0, Vec(46, 7, 84), turn: Quat(90 + back, about: Vec(1, 0, 0)))
-            g.plainPad(hips - n * 11.6 - u * 14 + d * 3, Vec(42, 7, 26), turn: Quat(-14, about: Vec(1, 0, 0)))
+            g.plainPad(hips - n * 11.6 - u * 14 + d * 3 + Vec(0, 4.1, -1), Vec(42, 7, 26), turn: Quat(-14, about: Vec(1, 0, 0)))
             g.strut(Vec(0, 3, -98), hips + u * 52 - n * 18, 6)
             g.post(Vec(0, 3, -44), Vec(52, 6, 112))
             for s in [Float(-1), 1] {
@@ -389,8 +390,8 @@ enum FigMoves {
     .with { g in
         legChair(g)
         // The pad that holds the thighs down.
-        g.roller(Vec(0, 78.5, 13), half: 21, 5)
-        for s in [Float(-1), 1] { g.strut(Vec(s * 24, 40, 8), Vec(s * 24, 78.5, 13), 4) }
+        g.roller(Vec(0, 76, 13), half: 21, 5)
+        for s in [Float(-1), 1] { g.strut(Vec(s * 24, 40, 8), Vec(s * 24, 76, 13), 4) }
         kneeLever(g, front: false)
     }
     .seen(-58, swing: 18)
@@ -414,8 +415,8 @@ enum FigMoves {
             return Mat4(Vec(1, 0, 0), y, Vec(1, 0, 0).cross(y), at: k)
         }
         g.moving(shin) {
-            g.roller(Vec(0, -37, front ? 9.6 : -9.4), half: 21, 4.6)
-            g.strut(Vec(27, 0, 0), Vec(27, -37, front ? 9.6 : -9.4), 4.5)
+            g.roller(Vec(0, -37, front ? 8.5 : -9.4), half: 21, 4.6)
+            g.strut(Vec(27, 0, 0), Vec(27, -37, front ? 8.5 : -9.4), 4.5)
             g.with(.hub) { g.rod(Vec(24, 0, 0), Vec(30, 0, 0), 5.2, sides: 24) }
             g.with(.chrome) { g.rod(Vec(20, -37, front ? 9.6 : -9.4), Vec(28, -37, front ? 9.6 : -9.4), 1.6) }
         }

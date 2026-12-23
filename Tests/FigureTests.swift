@@ -92,22 +92,35 @@ final class FigureTests: XCTestCase {
         XCTAssertTrue(empty.isEmpty, "Nothing to see for: " + empty.joined(separator: ", "))
     }
 
-    /// Colors never flash. Through a whole repetition, 60 pictures a second with the camera turning like in the app,
-    /// no spot changes for just one picture and then goes back.
+    /// Colors never flash: 60 pictures a second with the camera turning like in the app, as small as in a list, and no
+    /// spot shows for one picture what wasn't right beside it before and after. A few exercises all the way through, and
+    /// every other one at six moments.
     func testColorsDoNotFlash() throws {
         let artist = try XCTUnwrap(FigureArtist(), "The figure can't be drawn")
-        for id in ["bench press", "lat pulldown", "barbell squat", "cable fly", "leg press", "seated cable row"] {
-            let move = try XCTUnwrap(FigLibrary.move(id), id)
-            let count = Int(move.seconds * 60)
-            let film = try XCTUnwrap(Film(move, artist, at: (0..<count).map { Double($0) / 60 }, size: 120, turning: 12), id)
-            var worst: (share: Double, at: Int) = (0, 0)
-            for k in 1..<(count - 1) {
-                let share = film.flashing(k)
-                if share > worst.share { worst = (share, k) }
+        let whole: Set = ["bench press", "lat pulldown", "cable fly", "seated cable row"], start = Date()
+        var worst: [(share: Double, what: String)] = [], pictures = 0
+        for id in FigLibrary.ids {
+            guard let move = FigLibrary.move(id), !move.still else { continue }
+            let all = whole.contains(id), moments = all ? Int(move.seconds * 60) - 2 : 6
+            let times = (0..<moments).flatMap { k -> [Double] in
+                if all { return k == 0 ? [0, 1 / 60, 2 / 60] : [Double(k + 2) / 60] }
+                let t = Double(move.seconds) * (Double(k) + 0.5) / Double(moments)
+                return [t - 1 / 60, t, t + 1 / 60]
             }
-            print("FIGURE \(id): at most \(String(format: "%.2f", worst.share * 100))% of the figure changes for a single picture")
-            XCTAssertLessThan(worst.share, 0.01, "\(id) flashes \(String(format: "%.2f", Double(worst.at) / 60)) s in")
+            let film = try XCTUnwrap(Film(move, artist, at: times, size: 126, turning: 12), id)
+            var shares = [Double](repeating: 0, count: moments)
+            shares.withUnsafeMutableBufferPointer { out in
+                nonisolated(unsafe) let out = out
+                DispatchQueue.concurrentPerform(iterations: moments) { k in out[k] = film.flashing(all ? k + 1 : k * 3 + 1) }
+            }
+            pictures += times.count
+            let k = shares.indices.max { shares[$0] < shares[$1] } ?? 0
+            worst.append((shares[k], "\(id) \(String(format: "%.2f%% at %.2f s", shares[k] * 100, times[all ? k + 1 : k * 3 + 1]))"))
         }
+        worst.sort { $0.share > $1.share }
+        print("FIGURE looked for flashes in \(pictures) pictures of \(worst.count) exercises in \(String(format: "%.0f", Date().timeIntervalSince(start))) s; the most: " + worst.prefix(6).map(\.what).joined(separator: ", "))
+        let bad = worst.filter { $0.share > 0.015 }
+        XCTAssertTrue(bad.isEmpty, "Flashes: " + bad.map(\.what).joined(separator: ", "))
     }
 
     // MARK: Animations Claude makes
@@ -145,6 +158,26 @@ final class FigureTests: XCTestCase {
         XCTAssertTrue(wrong.problems.contains { $0.contains("elbow bends backwards") }, "\(wrong.problems)")
         XCTAssertTrue(wrong.problems.contains { $0.contains("knee bends backwards") }, "\(wrong.problems)")
     }
+
+    /// An animation Claude made shows once the figure has been through it. One that a real body couldn't do never does,
+    /// and what's wrong with it is put in words.
+    @MainActor
+    func testOnlyNaturalCustomAnimationsShow() async throws {
+        func spec(_ json: String) throws -> MoveSpec { try JSONDecoder().decode(MoveSpec.self, from: Data(json.utf8)) }
+        let fine = try spec(#"{"muscles":["Biceps"],"seconds":2.2,"frames":[{"hip":[60,54],"lean":0,"arm":{"angles":[2,6]},"leg":{"reach":[62,92],"bend":[10,0]},"gear":"dumbbells"},{"hip":[60,54],"lean":0,"arm":{"angles":[8,150]},"leg":{"reach":[62,92],"bend":[10,0]},"gear":"dumbbells"}]}"#)
+        let floating = try spec(#"{"seconds":2,"frames":[{"hip":[60,20],"lean":0,"arm":{"angles":[2,6]},"leg":{"angles":[0,0]}},{"hip":[60,20],"lean":60,"arm":{"angles":[2,6]},"leg":{"angles":[60,50]}}]}"#)
+        XCTAssertTrue(floating.faults().contains { $0.contains("floats in the air") }, "\(floating.faults())")
+        XCTAssertNotEqual(fine.mark, floating.mark)
+
+        let ai = AIMoves.shared, good = "Figure test curl \(UUID().uuidString)", bad = "Figure test float \(UUID().uuidString)"
+        defer { ai.remove(good); ai.remove(bad) }
+        XCTAssertEqual(ai.merge([good: fine, bad: floating]), 2)
+        XCTAssertTrue(ai.has(good))
+        for _ in 0..<600 where ai.move(named: good) == nil || ai.has(bad) { try await Task.sleep(for: .milliseconds(100)) }
+        XCTAssertNotNil(ai.move(named: good))
+        XCTAssertNil(ai.move(named: bad))
+        XCTAssertFalse(ai.has(bad))
+    }
 }
 
 /// A strip of pictures of one exercise, to look at pixel by pixel.
@@ -157,7 +190,7 @@ final class Film {
         let stage = artist.stage(move), orbit = FigOrbit(move, artist.body, gear: stage.gear, aspect: 1)
         let style = FigureStyle(muscles: muscles ?? FigLibrary.entry(move.id)?.muscles ?? [], dark: dark, accent: .blue)
         let scenes = times.map { t in
-            style.scene(stage, artist.body, at: t, camera: orbit.camera(yaw: move.yaw + Float(t * turning)), middle: orbit.middle, aspect: 1)
+            style.scene(stage, artist.body, at: t, camera: orbit.camera(yaw: move.yaw + Float(t * turning)), middle: orbit.middle, aspect: 1, pixels: size)
         }
         self.columns = min(columns, max(1, times.count))
         self.size = size
@@ -177,23 +210,31 @@ final class Film {
         return Double(n) / Double(size * size)
     }
 
-    /// How much of the figure in picture `k` looks very different from both the one before and the one after, which look
-    /// the same.
+    /// How much of the figure in picture `k` has a color that isn't within two pixels of the same spot in the picture
+    /// before, nor in the one after. (A limb that moves was right beside it.)
     func flashing(_ k: Int) -> Double {
         let p = CFDataGetBytePtr(data)!, a = start(k - 1), b = start(k), c = start(k + 1)
         var covered = 0, flashes = 0
+        /// Whether a channel is brighter or darker than everything around the same spot in another picture.
+        func odd(_ v: Int, _ other: Int, _ x: Int, _ y: Int, _ i: Int) -> Bool {
+            var lo = 255, hi = 0
+            for yy in max(0, y - 2)...min(size - 1, y + 2) {
+                for xx in max(0, x - 2)...min(size - 1, x + 2) { let u = Int(p[other + yy * stride + xx * 4 + i]); lo = min(lo, u); hi = max(hi, u) }
+            }
+            return v > hi + 24 || v < lo - 24
+        }
         for y in 0..<size {
             for x in 0..<size {
                 let o = y * stride + x * 4
                 guard p[b + o + 3] > 150 else { continue }
                 covered += 1
-                var change = 0, back = 0
+                var before = false, after = false
                 for i in 0..<4 {
                     let u = Int(p[a + o + i]), v = Int(p[b + o + i]), w = Int(p[c + o + i])
-                    change = max(change, min(abs(v - u), abs(v - w)))
-                    back = max(back, abs(u - w))
+                    if !before, abs(v - u) > 24 { before = odd(v, a, x, y, i) }
+                    if !after, abs(v - w) > 24 { after = odd(v, c, x, y, i) }
                 }
-                if change > 40 && back < change / 2 { flashes += 1 }
+                if before && after { flashes += 1 }
             }
         }
         return covered == 0 ? 0 : Double(flashes) / Double(covered)

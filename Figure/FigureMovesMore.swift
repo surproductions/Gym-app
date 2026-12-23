@@ -161,7 +161,7 @@ extension FigMoves {
         .with { g in
             let q = Quat(slope - 90, about: Vec(1, 0, 0))
             // The foot plate.
-            g.with(.frame) { g.box(Vec(0, 13.5, 31) + Quat(-20, about: Vec(1, 0, 0)) * Vec(0, -1.8, 0), Vec(66, 3.4, 44), round: 1.2, turn: Quat(-20, about: Vec(1, 0, 0))) }
+            g.with(.frame) { g.box(Vec(0, 13.5, 31) + Quat(-20, about: Vec(1, 0, 0)) * Vec(0, -0.7, 0), Vec(66, 3.4, 44), round: 1.2, turn: Quat(-20, about: Vec(1, 0, 0))) }
             g.post(Vec(0, 7, 44), Vec(54, 14, 7)); g.post(Vec(0, 3, 6), Vec(8, 6, 84)); g.post(Vec(0, 3, 48), Vec(66, 6, 8))
             for s in [Float(-1), 1] {
                 let a = base - n * 24 - d * 44, b = base - n * 24 + d * 112
@@ -211,14 +211,14 @@ extension FigMoves {
     /// Sitting with the chest on a pad, pulling two handles to the ribs.
     static let machineRow: FigMove = .rep(out: 1.0, hold: 0.35, back: 1.4, rest: 0.3) { u in
         FigPose().with { p in
-            p.hips = Vec(0, 57, -20); p.lean = 6; p.bend = mix(3, -3, u); p.chin = -2
+            p.hips = Vec(0, 57, -20); p.lean = 6; p.bend = mix(1.5, -1, u); p.chin = -2
             p.legs.at = Vec(24, 0, 8); p.legs.toeOut = 20; p.legs.knee = Vec(0.4, 0, 0)
             p.arms.mode = .grip; p.arms.at = mix3(Vec(24, 95, 41), Vec(27, 89, 19), Vec(27, 86, -3), u); p.arms.axis = Vec(-0.25, 1, 0.15); p.arms.toward = mix(Vec(1, -0.75, -0.2), Vec(0.4, -0.3, -1), u); p.arms.wrist = 3; p.arms.reach = 9 * (1 - u) - 8 * u
         }
     }
     .with { g in
         g.plainPad(Vec(0, 43.8, -18), Vec(34, 7, 38)); g.post(Vec(0, 20, -20), Vec(9, 40, 9)); g.post(Vec(0, 2.5, -20), Vec(50, 5, 8)); g.post(Vec(0, 2.5, 16), Vec(9, 5, 80))
-        g.plainPad(Vec(0, 95, 7.6), Vec(24, 30, 7), turn: Quat(6, about: Vec(1, 0, 0))); g.post(Vec(0, 92, 21), Vec(6, 6, 24)); g.post(Vec(0, 70, 34), Vec(9, 140, 8)); g.post(Vec(0, 2.5, 54), Vec(64, 5, 8)); g.post(Vec(0, 138, 34), Vec(68, 6, 6))
+        g.plainPad(Vec(0, 95, 4.4), Vec(24, 30, 7), turn: Quat(6, about: Vec(1, 0, 0))); g.post(Vec(0, 92, 21), Vec(6, 6, 24)); g.post(Vec(0, 70, 34), Vec(9, 140, 8)); g.post(Vec(0, 2.5, 54), Vec(64, 5, 8)); g.post(Vec(0, 138, 34), Vec(68, 6, 6))
         for s in 0..<2 {
             // The levers hang from the top of the frame.
             let f: Float = s == 0 ? 1 : -1, hub = Vec(36 * f, 138, 34)
@@ -302,10 +302,10 @@ extension FigMoves {
             return Vec(0, k.y, k.z)
         }
         g.moving({ st in .move(knee(st)) }) {
-            g.plainPad(Vec(0, -9.6, -13), Vec(42, 7, 40)); g.post(Vec(0, -15, -15), Vec(36, 4, 34))
+            g.plainPad(Vec(0, -7.7, -13), Vec(42, 7, 40)); g.post(Vec(0, -13.1, -15), Vec(36, 4, 34))
         }
         let hub = Vec(0, 34, back + 5)
-        g.moving({ st in .span(hub, knee(st) + Vec(0, -17, -22)) }) { g.rod(Vec(0, 0, 0), Vec(1, 0, 0), 2.6, sides: 18) }
+        g.moving({ st in .span(hub, knee(st) + Vec(0, -15.1, -22)) }) { g.rod(Vec(0, 0, 0), Vec(1, 0, 0), 2.6, sides: 18) }
         g.with(.hub) { g.rod(hub - Vec(6, 0, 0), hub + Vec(6, 0, 0), 5, sides: 26) }
         g.post(Vec(0, 26, back), Vec(8, 52, 8)); g.post(Vec(0, 2.4, back), Vec(64, 4.8, 8))
     }

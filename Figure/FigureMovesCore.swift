@@ -18,7 +18,7 @@ extension FigMoves {
     /// Kneeling: the top of the foot on the floor, `z` under the ankle.
     static func kneel(_ l: inout FigLeg, x: Float, z: Float) { l.at = Vec(x, 14.6, z); l.tip = 180; l.toeOut = 0; l.knee = Vec(0, -1, 3) }
 
-    static let matted = FigPose().with { $0.hips = Vec(0, 8.6, 0); $0.lean = -90; $0.chin = -9 }
+    static let matted = FigPose().with { $0.hips = Vec(0, 8.6, 0); $0.lean = -90; $0.chin = -13 }
     private static func handsOnFloor(_ p: inout FigPose) {
         p.arms.mode = .flat; p.arms.at = Vec(31, 0.9, 6); p.arms.axis = Vec(0.1, 0, 1); p.arms.palm = Vec(0, -1, 0); p.arms.toward = Vec(1, 0.1, 1); p.arms.fist = 0
     }
@@ -110,7 +110,7 @@ extension FigMoves {
 
     static let crunch: FigMove = .rep(out: 0.9, hold: 0.35, back: 1.2, rest: 0.25) { u in
         matted.with { p in
-            p.bend = 42 * u; p.chin = mix(-8, 12, u)
+            p.bend = 42 * u; p.chin = mix(-12, 12, u)
             p.legs.at = Vec(13, 0.9, 35); p.legs.toeOut = 6; p.legs.knee = Vec(0.1, 0.9, 0)
             handsByHead(&p)
         }
@@ -154,27 +154,28 @@ extension FigMoves {
     .seen(-62, swing: 16, pitch: 10)
 
     /// Feet locked under rollers on a bench that slopes down to the head.
-    static let declineSitUp: FigMove = {
-        let slope: Float = 20, hips = Vec(0, 60, -4)
+    static let declineSitUp: FigMove = .rep(out: 1.2, hold: 0.25, back: 1.5, rest: 0.25) { u in
+        FigPose().with { p in
+            p.hips = Vec(0, 60 + 0.56 * u, -4 - 0.21 * u); p.lean = mix(-110, -42, ramp(u, 0.12, 1)); p.bend = mix(0, 34, ramp(u, 0, 0.6)); p.chin = mix(-8, 8, u)
+            p.legs.at = Vec(9, 36, 46); p.legs.tip = 16; p.legs.toeOut = 4; p.legs.knee = Vec(0.1, 1, 0)
+            handsByHead(&p)
+        }
+    }
+    .with(declineBoard)
+    .seen(-60, swing: 18, pitch: 9)
+
+    /// The bench for it: hips at (60, −4), 20° down toward the head.
+    static func declineBoard(_ g: FigGear) {
+        let slope: Float = 20, hips = Vec(0, 60, -4), tilt = Quat(-slope, about: Vec(1, 0, 0))
         let along = Vec(0, sin(rad(slope)), cos(rad(slope))), up = Vec(0, cos(rad(slope)), -sin(rad(slope)))
-        return FigMove.rep(out: 1.2, hold: 0.25, back: 1.5, rest: 0.25) { u in
-            FigPose().with { p in
-                p.hips = hips + up * 0.6 * u; p.lean = mix(-90 - slope, -42, ramp(u, 0.12, 1)); p.bend = mix(0, 34, ramp(u, 0, 0.6)); p.chin = mix(-8, 8, u)
-                p.legs.at = Vec(9, 36, 46); p.legs.tip = 16; p.legs.toeOut = 4; p.legs.knee = Vec(0.1, 1, 0)
-                handsByHead(&p)
-            }
-        }
-        .with { g in
-            g.plainPad(hips + along * -34 - up * 12.0, Vec(30, 7, 104), turn: Quat(-slope, about: Vec(1, 0, 0)))
-            g.post(hips + along * -32 - up * 18, Vec(8, 5, 96), turn: Quat(-slope, about: Vec(1, 0, 0)))
-            // One roller under the knees, one over the feet.
-            let foot = Vec(0, 36, 46) + Quat(16, about: Vec(1, 0, 0)) * Vec(0, 19.5, 5.6)
-            g.roller(Vec(0, 67.6, 25.2), half: 24, 4.4); g.roller(foot, half: 22, 4)
-            g.strut(Vec(0, 46, 20), Vec(0, 67.6, 25.2), 5); g.strut(Vec(0, 67.6, 25.2), Vec(0, foot.y, foot.z), 4)
-            g.post(Vec(0, 26, 20), Vec(8, 48, 8)); g.post(Vec(0, 2.4, 20), Vec(54, 4.8, 8)); g.post(Vec(0, 2.4, -34), Vec(8, 4.8, 112)); g.post(Vec(0, 10, -80), Vec(7, 18, 7)); g.post(Vec(0, 2.4, -88), Vec(48, 4.8, 8))
-        }
-        .seen(-60, swing: 18, pitch: 9)
-    }()
+        g.plainPad(hips + along * -34 - up * 12.0, Vec(30, 7, 104), turn: tilt)
+        g.post(hips + along * -32 - up * 18, Vec(8, 5, 96), turn: tilt)
+        // One roller under the knees, one over the feet.
+        let foot = Vec(0, 36, 46) + Quat(16, about: Vec(1, 0, 0)) * Vec(0, 18.6, 4.2)
+        g.roller(Vec(0, 67.6, 25.2), half: 24, 4.4); g.roller(foot, half: 22, 4)
+        g.strut(Vec(0, 46, 20), Vec(0, 67.6, 25.2), 5); g.strut(Vec(0, 67.6, 25.2), Vec(0, foot.y, foot.z), 4)
+        g.post(Vec(0, 26, 20), Vec(8, 48, 8)); g.post(Vec(0, 2.4, 20), Vec(54, 4.8, 8)); g.post(Vec(0, 2.4, -34), Vec(8, 4.8, 112)); g.post(Vec(0, 10, -80), Vec(7, 18, 7)); g.post(Vec(0, 2.4, -88), Vec(48, 4.8, 8))
+    }
 
     // MARK: Kneeling
 
@@ -301,14 +302,14 @@ extension FigMoves {
                 }
             }
         }
-        return move.with { g in if wall { g.behind { g.wall(z: -28.5, height: 222, wide: 130) } } }
+        return move.with { g in if wall { g.behind { g.wall(z: -25.2, height: 222, wide: 130) } } }
             .seen(wall ? -70 : -58, swing: wall ? 16 : 20, pitch: 6)
     }
 
     /// From one foot on the floor up into a handstand and back.
-    static let kickUp: FigMove = FigMove.rep(out: 1.3, hold: 0.9, back: 1.3, rest: 0.5) { u in
+    static let kickUp: FigMove = FigMove.rep(out: 1.6, hold: 0.9, back: 1.6, rest: 0.5) { u in
         inverted(0).with { p in
-            p.lean = mix(141, 180, u); p.chin = mix(-30, -22, u)
+            p.lean = mix(133, 180, u); p.chin = mix(-30, -22, u)
             p.hips = Vec(0, mix(60.5, 63.5, u), mix(-5, 0, u)) - spine(p.lean, 0)
             // Each leg swings up around its hip; the back one goes first.
             func leg(_ l: inout FigLeg, _ from: Float, _ reach: Float, _ k: Float) {
@@ -316,7 +317,10 @@ extension FigMoves {
                 let ankle = Vec(mix(10, 8, k), hip - cos(a) * r, z - sin(a) * r), tip = mix(0, 180, k) + mix(8, 38, k) * ramp(k, 0, 0.15)
                 l = FigLeg(); l.toeOut = 0; l.tip = tip; l.at = ankle - Quat(tip, about: Vec(1, 0, 0)) * Vec(0, 9.55, 0); l.knee = Vec(0, 0, 0)
             }
-            leg(&p.legR, 52, 85.4, ramp(u, 0, 0.82)); leg(&p.legL, 17, 79, ramp(u, 0.14, 1))
+            let k = ramp(u, 0.14, 1), off = ramp(k, 0, 0.22)
+            leg(&p.legR, 52, 85.4, ramp(u, 0, 0.82)); leg(&p.legL, 24, 82, k)
+            // The other foot pushes off the floor, up onto its toes, and follows.
+            p.legL.at = mix(Vec(10, 0, -55), p.legL.at, off); p.legL.tip *= off; p.legL.heel = 40 * ramp(u, 0, 0.16) * (1 - off)
         }
     }
     .seen(-74, swing: 16, pitch: 7)

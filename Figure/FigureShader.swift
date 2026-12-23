@@ -19,7 +19,7 @@ enum FigureShader {
     struct GearVertex {
         float p[3];
         float n[3];
-        uint tag;        // moving part, and material << 8
+        uint tag;        // moving part, material << 8, and how thick a round bar or cable is << 16 (in tenths of a millimeter)
     };
 
     // Matches FigureScene.uniforms in FigureGear.swift.
@@ -36,17 +36,19 @@ enum FigureShader {
         float4 cloth[8];      // skin, shorts, shoe, sole, hair, eye, sock
         float4 gear[16];
         float4 shape[96];     // shadow shapes: end a and radius, end b
+        float4 grain;         // how big a pixel is one centimeter away
     };
 
+    // `centroid`: at the edge of a shape the color is taken where the shape really is, not from beside it.
     struct Paint {
         float4 position [[position]];
-        float3 world;
-        float3 normal;
-        float4 color;         // and gloss
-        float open;           // how much light gets in here (0 = tucked away)
-        float main;           // how much this is the main muscle, a helping one
-        float help;
-        float hollow;
+        float3 world [[centroid_perspective]];
+        float3 normal [[centroid_perspective]];
+        float4 color [[centroid_perspective]];      // and gloss
+        float open [[centroid_perspective]];        // how much light gets in here (0 = tucked away)
+        float main [[centroid_perspective]];        // how much this is the main muscle, a helping one
+        float help [[centroid_perspective]];
+        float hollow [[centroid_perspective]];
     };
 
     static float3 spin(float4 q, float3 v) {
@@ -163,11 +165,25 @@ enum FigureShader {
         int part = int(v.tag & 255u), material = int((v.tag >> 8u) & 255u);
         float4 w = parts[part] * float4(v.p[0], v.p[1], v.p[2], 1.0);
         float4 n = parts[part] * float4(v.n[0], v.n[1], v.n[2], 0.0);
+        float3 normal = normalize(n.xyz);
+        float4 color = s.gear[material];
+        // A bar or cable about as thin as a pixel would shimmer as it moves. From far away it's drawn a little thicker, and
+        // in one even shade.
+        float thin = float(v.tag >> 16u) / 100.0;
+        if (thin > 0.0) {
+            float4 there = s.clip * w;
+            float grain = there.w * s.grain.x;
+            w = w + float4(normal.x, normal.y, normal.z, 0.0) * max(0.0, grain - thin);
+            float even = 1.0 - smoothstep(0.8, 2.2, thin / grain);
+            float3 out = normalize(s.eye.xyz - w.xyz);
+            normal = normalize(mix(normal, out, even * 0.9));
+            color.w = color.w * (1.0 - even);
+        }
         Paint o;
         o.position = s.clip * w;
         o.world = w.xyz;
-        o.normal = normalize(n.xyz);
-        o.color = s.gear[material];
+        o.normal = normal;
+        o.color = color;
         o.open = 1.0;
         o.main = 0.0;
         o.help = 0.0;

@@ -9,9 +9,12 @@ import SwiftUI
 // MARK: - Saved animations
 
 enum AIAnimationError: LocalizedError {
-    case unreadable
+    case unreadable, unnatural
     var errorDescription: String? {
-        "Couldn't turn Claude's answer into an animation. Try again."
+        switch self {
+        case .unreadable: "Couldn't turn Claude's answer into an animation. Try again."
+        case .unnatural: "Claude's animation didn't move like a real person, so the general one stays. You can try again."
+        }
     }
 }
 
@@ -20,15 +23,24 @@ final class AIMoves {
     static let shared = AIMoves()
     /// Workout options toggle: make animations automatically for new exercises.
     static let autoKey = "aiAnimationsAuto"
-    private static let storeKey = "aiMovesV1"
+    private static let storeKey = "aiMovesV1", verdictKey = "aiMovesCheckedV1", gaveUpKey = "aiMovesGaveUpV1"
     /// At most this many automatic ones per app launch, to keep costs predictable.
     private static let autoLimit = 8
 
     private(set) var specs: [String: MoveSpec] = [:]
     private(set) var working: Set<String> = []
     @ObservationIgnored private var failed: [String: Date] = [:]
+    /// Exercises Claude couldn't draw a natural animation for, and when: the automatic option leaves them alone for a while.
+    @ObservationIgnored private var gaveUp: [String: Date] = [:]
     /// Movements already worked out; nil for one that wouldn't look right.
     @ObservationIgnored private var cache: [String: FigMove?] = [:]
+    /// Whether an animation moves like a person on the real figure, and which numbers that was about.
+    private struct Verdict: Codable, Equatable { var mark: String; var fine: Bool }
+    @ObservationIgnored private var verdicts: [String: Verdict] = [:]
+    @ObservationIgnored private var looking: Set<String> = []
+    /// Goes up when one has been looked at, so whatever waits for it shows it.
+    private(set) var looks = 0
+    private static let desk = DispatchQueue(label: "a look at custom animations", qos: .userInitiated)
     @ObservationIgnored private var autoRunning = false
     @ObservationIgnored private var rerun = false
     @ObservationIgnored private var autoMade = 0
@@ -44,24 +56,77 @@ final class AIMoves {
            let saved = try? JSONDecoder().decode([String: MoveSpec].self, from: data) {
             specs = saved
         }
+        if let data = UserDefaults.standard.data(forKey: Self.verdictKey), let saved = try? JSONDecoder().decode([String: Verdict].self, from: data) { verdicts = saved }
+        gaveUp = UserDefaults.standard.dictionary(forKey: Self.gaveUpKey) as? [String: Date] ?? [:]
     }
 
     private func save() {
         if let data = try? JSONEncoder().encode(specs) { UserDefaults.standard.set(data, forKey: Self.storeKey) }
+        saveVerdicts()
     }
 
-    /// The saved AI animation for this exercise name, if there is one that moves like a person.
+    private func saveVerdicts() {
+        verdicts = verdicts.filter { specs[$0.key] != nil }
+        if let data = try? JSONEncoder().encode(verdicts) { UserDefaults.standard.set(data, forKey: Self.verdictKey) }
+        UserDefaults.standard.set(gaveUp, forKey: Self.gaveUpKey)
+    }
+
+    /// The saved AI animation for this exercise name, once it's known to move like a person. The first time that takes a
+    /// moment in the background; until then there is none.
     func move(named name: String) -> FigMove? {
         let k = Self.key(name)
         guard let spec = specs[k] else { return nil }
+        _ = looks
         if let m = cache[k] { return m }
-        let m = spec.move(id: "ai \(k) \(spec.hashValue)")
-        cache[k] = .some(m)
-        return m
+        let mark = spec.mark, m = spec.move(id: "ai \(k) \(mark)")
+        // One of the app's own needs no look.
+        if m == nil || spec.likeEntry != nil || verdicts[k]?.mark == mark {
+            let shown = spec.likeEntry != nil || verdicts[k]?.fine == true ? m : nil
+            cache[k] = .some(shown)
+            return shown
+        }
+        Task { @MainActor in await self.look(at: k) }
+        return nil
     }
 
-    /// Whether there is one that can be shown.
-    func has(_ name: String) -> Bool { move(named: name) != nil }
+    /// Whether there is one that can be shown (one that's still being looked at counts).
+    func has(_ name: String) -> Bool {
+        let k = Self.key(name)
+        if move(named: name) != nil { return true }
+        if cache[k] != nil { return false }
+        return specs[k]?.isReadable ?? false
+    }
+
+    /// Goes through a saved animation with the real figure, unless that's been done, and keeps the outcome.
+    /// Returns whether it moves like a person.
+    @MainActor
+    @discardableResult
+    private func look(at k: String) async -> Bool {
+        guard let spec = specs[k] else { return false }
+        if spec.likeEntry != nil { return true }
+        let mark = spec.mark
+        if let v = verdicts[k], v.mark == mark { return v.fine }
+        guard looking.insert(k).inserted else { return true }
+        let fine = await Self.inspect(spec).isEmpty
+        looking.remove(k)
+        // Replaced by a new one in the meantime: that one gets its own look.
+        guard specs[k]?.mark == mark else { return true }
+        settle(k, mark, fine)
+        return fine
+    }
+
+    @MainActor
+    private func settle(_ k: String, _ mark: String, _ fine: Bool) {
+        verdicts[k] = Verdict(mark: mark, fine: fine)
+        cache[k] = nil
+        saveVerdicts()
+        looks += 1
+    }
+
+    /// What a real body couldn't do in it. One at a time, in the background.
+    static func inspect(_ spec: MoveSpec) async -> [String] {
+        await withCheckedContinuation { done in desk.async { done.resume(returning: spec.faults()) } }
+    }
 
     /// Muscles Claude listed with this exercise's animation, if any.
     func muscles(named name: String) -> [Muscle]? {
@@ -100,20 +165,27 @@ final class AIMoves {
         working.insert(k)
         defer { working.remove(k) }
         do {
+            // It comes back only when it moves like a person.
             let spec = try await AIAnimator.generate(for: ex)
-            cache[k] = nil
             specs[k] = spec
             failed[k] = nil
+            gaveUp[k] = nil
+            settle(k, spec.mark, true)
             save()
         } catch {
             let cancelled = error is CancellationError || (error as? URLError)?.code == .cancelled
             if !cancelled { failed[k] = .now }
+            if case AIAnimationError.unnatural = error {
+                gaveUp[k] = .now
+                saveVerdicts()
+            }
             throw error
         }
     }
 
-    /// Makes animations, one at a time, for exercises that only have a general stand-in.
-    /// Runs when the option is on and a Claude key is saved; a failed one waits a day before trying again.
+    /// Makes animations, one at a time, for exercises that only have a general stand-in (also when an older one doesn't
+    /// look right on today's figure). Runs when the option is on and a Claude key is saved; a failed one waits a day
+    /// before trying again, one Claude can't draw a month.
     @MainActor
     func autoCreate() {
         guard Self.autoOn, !(Keychain.get(Keychain.claudeAccount) ?? "").isEmpty else { return }
@@ -124,8 +196,10 @@ final class AIMoves {
                 rerun = false
                 for ex in Program.allExercises where autoMade < Self.autoLimit && Self.autoOn {
                     let k = Self.key(ex.name)
-                    guard !k.isEmpty, specs[k] == nil, !working.contains(k), !ExerciseMoves.hasOwnMove(ex) else { continue }
+                    guard !k.isEmpty, !working.contains(k), !ExerciseMoves.hasOwnMove(ex) else { continue }
                     if let f = failed[k], Date.now.timeIntervalSince(f) < 86_400 { continue }
+                    if let g = gaveUp[k], Date.now.timeIntervalSince(g) < 30 * 86_400 { continue }
+                    if specs[k] != nil, await look(at: k) { continue }
                     do {
                         try await create(for: ex)
                         autoMade += 1
@@ -142,11 +216,12 @@ final class AIMoves {
 // MARK: - Asking Claude
 
 enum AIAnimator {
-    /// Asks Claude for the move, checks it for unnatural joints, reach and floor problems, and if there are any,
-    /// asks once more with the problems listed. Keeps whichever answer has fewer problems.
+    /// Asks Claude for the move and goes through it: the numbers for joints, reach and floor, then the real figure for
+    /// anything going through the body, a bench or a cable. If something's wrong, it asks once more with the problems
+    /// listed. Only an animation that moves like a person comes back.
     static func generate(for ex: Exercise) async throws -> MoveSpec {
         let first = try await ask(prompt(for: ex))
-        let problems = first.problems
+        let faults = await AIMoves.inspect(first), problems = first.problems + faults
         guard !problems.isEmpty else { return first }
         let retry = prompt(for: ex) + """
 
@@ -155,8 +230,12 @@ enum AIAnimator {
         \(problems.prefix(8).map { "- " + $0 }.joined(separator: "\n"))
         Fix every one of them and reply with ONLY the corrected JSON.
         """
-        guard let second = try? await ask(retry) else { return first }
-        return second.problems.count <= problems.count ? second : first
+        // The app evens out small mistakes in the numbers; what the figure can't do is what counts.
+        if let second = try? await ask(retry), await AIMoves.inspect(second).isEmpty {
+            return second.problems.count <= first.problems.count || !faults.isEmpty ? second : first
+        }
+        guard faults.isEmpty else { throw AIAnimationError.unnatural }
+        return first
     }
 
     private static func ask(_ prompt: String) async throws -> MoveSpec {
@@ -215,7 +294,7 @@ enum AIAnimator {
         Back squat: {"muscles":["Quads","Glutes","Hamstrings","Core"],"seconds":2.8,"frames":[{"hip":[60,54],"lean":6,"arm":{"reach":[59.7,28.1],"bend":[-8,6]},"leg":{"reach":[64,92],"bend":[14,-2]},"gear":"backBar"},{"hip":[49,73],"lean":38,"arm":{"reach":[62,52.5],"bend":[-8,6]},"leg":{"reach":[64,92],"bend":[14,-2]},"gear":"backBar"}]}
         Bench press: {"muscles":["Chest","Triceps","Shoulders"],"seconds":2.6,"props":[{"type":"bench","points":[26,82,68]}],"frames":[{"hip":[70,64],"lean":-90,"arm":{"reach":[45,38],"bend":[2,14]},"leg":{"reach":[90,92],"bend":[2,-12]},"gear":"barbell"},{"hip":[70,64],"lean":-90,"arm":{"reach":[49,56],"bend":[2,14]},"leg":{"reach":[90,92],"bend":[2,-12]},"gear":"barbell"}]}
         Dumbbell curl: {"muscles":["Biceps","Forearms"],"seconds":2.2,"frames":[{"hip":[60,54],"lean":0,"arm":{"angles":[2,6]},"leg":{"reach":[62,92],"bend":[10,0]},"gear":"dumbbells"},{"hip":[60,54],"lean":0,"arm":{"angles":[8,150]},"leg":{"reach":[62,92],"bend":[10,0]},"gear":"dumbbells"}]}
-        Push-up: {"muscles":["Chest","Triceps","Shoulders","Core"],"seconds":2.2,"frames":[{"hip":[56.6,74.3],"lean":64.2,"arm":{"reach":[80,91],"bend":[-10,6]},"leg":{"reach":[22,91],"bend":[0,-4]}},{"hip":[54.5,84.9],"lean":79.3,"arm":{"reach":[80,91],"bend":[-10,6]},"leg":{"reach":[22,91],"bend":[0,-4]}}]}
+        Push-up: {"muscles":["Chest","Triceps","Shoulders","Core"],"seconds":2.2,"frames":[{"hip":[57.2,74.2],"lean":64.5,"arm":{"reach":[80,91],"bend":[-10,6]},"leg":{"angles":[-64.5,-64.5]}},{"hip":[60.4,84.4],"lean":80.3,"arm":{"reach":[80,91],"bend":[-10,6]},"leg":{"angles":[-80.3,-80.3]}}]}
         Triceps pushdown: {"muscles":["Triceps"],"seconds":2.2,"cable":[76,-12],"frames":[{"hip":[60,54],"lean":8,"arm":{"angles":[6,150]},"leg":{"reach":[62,92],"bend":[10,0]},"gear":"handle"},{"hip":[60,54],"lean":8,"arm":{"angles":[4,2]},"leg":{"reach":[62,92],"bend":[10,0]},"gear":"handle"}]}
         Lateral raise: {"muscles":["Shoulders"],"view":"front","seconds":2.4,"front":[{"abduct":8,"gear":"dumbbells"},{"abduct":86,"gear":"dumbbells"}]}
 

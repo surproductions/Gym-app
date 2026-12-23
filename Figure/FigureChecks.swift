@@ -1,17 +1,28 @@
 import Foundation
-// Also built by itself, together with the Figure folder: Tools/figure/check.sh.
-#if canImport(GymLog)
-@testable import GymLog
-#endif
 
 /// Moves the figure's real skin through an exercise and measures anything that shouldn't happen: a body part inside a
-/// bench, a bar inside the body, a hand short of its handle, a joint bent too far or a sudden jump.
+/// bench, a bar inside the body, a hand short of its handle, a joint bent too far or a sudden jump. The app's own
+/// movements go through it when they're made (Tools/figure/check.sh, and the tests); one Claude made for an exercise of
+/// your own goes through it on the phone, before it's shown.
 final class FigureChecks {
     enum Part: Int, CaseIterable { case torso, head, upperArmL, upperArmR, forearmL, forearmR, handL, handR, thighL, thighR, shinL, shinR, footL, footR
         var isHand: Bool { self == .handL || self == .handR }
         var isFoot: Bool { self == .footL || self == .footR }
+        var plain: String {
+            switch self {
+            case .torso: "torso"
+            case .head: "head"
+            case .upperArmL, .upperArmR: "upper arm"
+            case .forearmL, .forearmR: "forearm"
+            case .handL, .handR: "hand"
+            case .thighL, .thighR: "thigh"
+            case .shinL, .shinR: "shin"
+            case .footL, .footR: "foot"
+            }
+        }
     }
-    struct Finding { var what: String; var amount: Float; var time: Float }
+    /// `plain` says it without naming sides or materials.
+    struct Finding { var what: String; var amount: Float; var time: Float; var plain: String }
 
     let body: FigureBody
     private var rest: [Vec] = [], normal: [Vec] = [], bones: [SIMD4<Int32>] = [], weights: [SIMD4<Float>] = []
@@ -139,19 +150,81 @@ final class FigureChecks {
         return l
     }()
 
+    /// What carries the body at one moment: how far the places it touches reach, seen from above.
+    private struct Hold {
+        var held = false
+        var lo = Vec(repeating: .infinity), hi = Vec(repeating: -.infinity)
+        var touches: Bool { lo.x <= hi.x }
+        mutating func touch(_ v: Vec) { lo = Vec(min(lo.x, v.x), 0, min(lo.z, v.z)); hi = Vec(max(hi.x, v.x), 0, max(hi.z, v.z)) }
+        /// How far a point is outside of them.
+        func outside(_ c: Vec) -> Float { touches ? max(max(lo.z - c.z, c.z - hi.z), max(lo.x - c.x, c.x - hi.x)) : 0 }
+    }
+
+    /// How much of the body's weight each part is.
+    private static let weight: [Float] = Part.allCases.map { q in
+        switch q {
+        case .torso: 0.497
+        case .head: 0.081
+        case .upperArmL, .upperArmR: 0.028
+        case .forearmL, .forearmR: 0.016
+        case .handL, .handR: 0.006
+        case .thighL, .thighR: 0.1
+        case .shinL, .shinR: 0.0465
+        case .footL, .footR: 0.0145
+        }
+    }
+
+    /// Which parts of the equipment stay where they are for the whole repetition.
+    private static func standing(_ gear: FigGear, _ states: [FigState]) -> [Bool] {
+        let spots = [Vec(), Vec(100, 0, 0), Vec(0, 100, 0)]
+        return gear.parts.map { place in
+            let first = place(states[0])
+            return stride(from: 6, to: states.count, by: 7).allSatisfy { k in
+                let m = place(states[k])
+                return spots.allSatisfy { (m.point($0) - first.point($0)).length < 0.3 }
+            }
+        }
+    }
+
+    private static func lowest(_ s: FigGear.Solid, _ m: Mat4) -> Float {
+        switch s.shape {
+        case .rod(let a, let b, let r): return min(m.point(a).y, m.point(b).y) - r
+        case .box(let h, _): return m.point(s.center).y - max(h.x, max(h.y, h.z))
+        }
+    }
+
+    /// The longest unbroken stretch, also past the end of the repetition.
+    private static func longest(_ l: [Bool]) -> (count: Int, from: Int) {
+        var best = (count: 0, from: 0), run = 0
+        for i in 0..<(l.count * 2) {
+            run = l[i % l.count] ? run + 1 : 0
+            if run > best.count { best = (min(run, l.count), (i - run + 1) % l.count) }
+        }
+        return best
+    }
+
     /// Everything wrong with one exercise.
-    func check(_ move: FigMove, frames: Int = 24, contacts: Bool = false) -> (findings: [Finding], notes: [String]) {
+    /// - Parameter slack: how many more centimeters to let pass everywhere.
+    func check(_ move: FigMove, frames: Int = 24, slack: Float = 0, contacts: Bool = false) -> (findings: [Finding], notes: [String]) {
         let gear = FigGear(); move.gear(gear)
+        // The whole repetition in small steps: for jumps, and to tell what stands still.
+        let fine = 90, states = (0..<fine).map { move.state(body, at: Double(move.seconds) * Double($0) / Double(fine)) }
+        let fixed = Self.standing(gear, states)
+        var steady: [(held: Bool, off: Float)] = []
         var worst: [String: Finding] = [:], near: [String: (Float, Float)] = [:]
-        func note(_ k: String, _ v: Float, _ over: Float, _ t: Float) {
-            guard over > 0 else { return }
-            if worst[k].map({ $0.amount < v }) ?? true { worst[k] = Finding(what: k, amount: v, time: t) }
+        func note(_ k: String, _ v: Float, _ over: Float, _ t: Float, _ plain: String) {
+            guard over > slack else { return }
+            if worst[k].map({ $0.amount < v }) ?? true { worst[k] = Finding(what: k, amount: v, time: t, plain: plain) }
         }
         for f in 0..<frames {
             let t = move.seconds * Float(f) / Float(frames), st = move.state(body, at: Double(t))
             let (p, n) = skin(st)
-            for (i, name) in ["left hand", "right hand", "left foot", "right foot"].enumerated() { note("\(name) can't reach", st.short[i], st.short[i] - 0.6, t) }
-            for (i, name) in ["left elbow", "right elbow", "left knee", "right knee"].enumerated() { note("\(name) bent too far", st.flex[i], st.flex[i] - (i < 2 ? 156 : 152), t) }
+            for (i, name) in ["left hand", "right hand", "left foot", "right foot"].enumerated() {
+                note("\(name) can't reach", st.short[i], st.short[i] - 0.6, t, i < 2 ? "a hand can't reach what it holds or rests on" : "a foot can't reach where it stands")
+            }
+            for (i, name) in ["left elbow", "right elbow", "left knee", "right knee"].enumerated() {
+                note("\(name) bent too far", st.flex[i], st.flex[i] - (i < 2 ? 156 : 152), t, i < 2 ? "an elbow folds too far" : "a knee folds too far")
+            }
             // Where each part is, roughly, to skip what's far away.
             var mid = [Vec](), rad = [Float]()
             for l in byPart {
@@ -162,11 +235,19 @@ final class FigureChecks {
             for q in Part.allCases {
                 var low: Float = 0
                 for i in byPart[q.rawValue] { low = min(low, p[i].y) }
-                note("\(q) through the floor", -low, -low - (q.isFoot ? 0.5 : (q.isHand ? 0.9 : 1.4)), t)
+                note("\(q) through the floor", -low, -low - (q.isFoot ? 0.5 : (q.isHand ? 0.9 : 1.4)), t, "the \(q.plain) goes through the floor")
             }
             let place = gear.parts.map { $0(st) }
+            var hold = Hold()
+            for v in p where v.y < 1.3 { hold.touch(v) }
             for s in gear.solids {
                 let m = place[s.part]
+                // What a hand holds on to: something fixed, or something that stands on the floor itself.
+                if s.material != .cable {
+                    for g in st.grip where Self.distance(g, s, m) < 2.5 {
+                        if fixed[s.part] { hold.held = true } else if gear.solids.contains(where: { $0.part == s.part && Self.lowest($0, m) < 1.5 }) { hold.touch(g) }
+                    }
+                }
                 var c = m.point(s.center), r: Float
                 switch s.shape {
                 case .rod(let a, let b, let rr): c = (m.point(a) + m.point(b)) / 2; r = (m.point(a) - m.point(b)).length / 2 + rr
@@ -180,10 +261,18 @@ final class FigureChecks {
                     }
                     var best: Float = .infinity
                     for i in byPart[q.rawValue] { best = min(best, Self.distance(p[i], s, m)) }
-                    note("\(q) into \(s.material)", -best, -best - Self.allowance(q, s.material), t)
+                    note("\(q) into \(s.material)", -best, -best - Self.allowance(q, s.material), t, "the \(q.plain) goes into the \(s.material.plain)")
+                    if best < 1.3 && (fixed[s.part] || s.material == .pad) { for i in byPart[q.rawValue] where Self.distance(p[i], s, m) < 1.3 { hold.touch(p[i]) } }
                     if contacts && best < 3 { let k = "\(q)–\(s.material)#\(s.part)"; let o = near[k] ?? (.infinity, -.infinity); near[k] = (min(o.0, best), max(o.1, best)) }
                 }
             }
+            var middle = Vec()
+            for q in Part.allCases {
+                var sum = Vec()
+                for i in byPart[q.rawValue] { sum += p[i] }
+                middle += sum * (Self.weight[q.rawValue] / Float(max(1, byPart[q.rawValue].count)))
+            }
+            steady.append((hold.held || hold.touches, hold.held ? -1 : hold.outside(middle)))
             // And the other way round: cables, ropes, bars and tubes are too thin to touch much skin, so walk along each
             // one and see whether there is body all around it.
             for s in gear.solids {
@@ -210,7 +299,10 @@ final class FigureChecks {
                     let e = p[at] - x, v = e.dot(n[at])
                     if v > 0 && v > e.length * 0.6 { deep[part[at].rawValue] = max(deep[part[at].rawValue], v + thick) }
                 }
-                for q in Part.allCases where !q.isHand { note("\(s.material) through \(q)", deep[q.rawValue], deep[q.rawValue] - Self.allowance(q, s.material), t) }
+                for q in Part.allCases where !q.isHand {
+                    let d = deep[q.rawValue]
+                    note("\(s.material) through \(q)", d, d - Self.allowance(q, s.material), t, "the \(s.material.plain) goes through the \(q.plain)")
+                }
             }
             // Body against body: how far a point is behind the nearest skin of the other part.
             for (a, others, ok) in Self.pairs {
@@ -228,15 +320,21 @@ final class FigureChecks {
                         for j in theirs { let e = p[i] - p[j], k = (e * e).sum(); if k < d { d = k; at = j } }
                         if at >= 0 { let e = p[at] - p[i]; let v = e.dot(n[at]); if v > 0 && v > e.length * 0.6 { deep = max(deep, v) } }
                     }
-                    note("\(a) inside \(b)", deep, deep - ok, t)
+                    note("\(a) inside \(b)", deep, deep - ok, t, "the \(a.plain) goes through the \(b.plain)")
                 }
             }
         }
+        // Whether anything carries the body. A stride or a jump leaves the ground for a moment; nobody hangs in the air.
+        let each = move.seconds / Float(frames), pulled = gear.solids.contains { $0.material == .cable }
+        let air = Self.longest(steady.map { !$0.held }), tipping = Self.longest(steady.map { $0.held && $0.off > (pulled ? 45 : 16) })
+        /// How long a stretch lasts at the least, from its first look to its last: between two looks it may have ended.
+        func lasts(_ stretch: (count: Int, from: Int)) -> Float { stretch.count == frames ? move.seconds : Float(max(0, stretch.count - 1)) * each }
+        note("nothing carries the body (seconds)", lasts(air), slack + lasts(air) - 0.6, Float(air.from) * each,
+             "the body floats in the air: the feet, knees, hands, back or seat have to rest on the floor, a bench or a bar")
+        note("out of balance (cm)", steady.map(\.off).max() ?? 0, slack + lasts(tipping) - 0.8, Float(tipping.from) * each,
+             "the body would tip over: its middle has to stay above what it stands, kneels, sits or lies on")
         // Jumps: each bone's turn from picture to picture, compared with the moments around it.
-        let fine = 90
-        var states: [FigState] = []
-        for f in 0..<fine { states.append(move.state(body, at: Double(move.seconds) * Double(f) / Double(fine))) }
-        let dt = move.seconds / Float(fine)
+        let dt = move.seconds / Float(fine), quick: Float = slack > 0 ? 1.2 : 1
         for b in 0..<Bone.count {
             var speed = [Float](repeating: 0, count: fine)
             for f in 0..<fine {
@@ -245,7 +343,9 @@ final class FigureChecks {
             }
             for f in 0..<fine {
                 let around = (speed[(f + fine - 2) % fine] + speed[(f + 2) % fine]) / 2
-                if speed[f] > 900 || speed[f] > around * 3 + 260 { note("bone \(b) jumps", speed[f], 1, Float(f) * dt) }
+                if speed[f] > 900 * quick || speed[f] > around * 3 + 260 * quick {
+                    note("bone \(b) jumps", speed[f], slack + 1, Float(f) * dt, "a limb jumps instead of moving smoothly (add a frame in between)")
+                }
             }
         }
         let notes = near.sorted { $0.key < $1.key }.map { "\($0.key) \(String(format: "%.1f…%.1f", $0.value.0, $0.value.1))" }

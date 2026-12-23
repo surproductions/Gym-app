@@ -295,8 +295,12 @@ extension FigureBody {
         let upper = Quat.frame(m.armUp, m.elbowAxis, to: u, hingeAxis)
         let base = st.turn[sh]
         let swing = Quat.from((base * m.armUp), to: u) * base
-        let tw = (upper * swing.inverse).twist(about: u)
-        st.turn[up1] = Quat(tw * 0.45, about: u) * swing
+        // Overhead the arm is always turned inward to get there: counting it the other way round would make the shoulder
+        // flip from one side to the other.
+        let middle = -90 * ramp(deg(acos(max(-1, min(1, -(chest.inverse * u).y)))), 50, 130)
+        var tw = sign * (upper * swing.inverse).twist(about: u)
+        if tw > middle + 180 { tw -= 360 } else if tw < middle - 180 { tw += 360 }
+        st.turn[up1] = Quat(sign * tw * 0.45, about: u) * swing
         st.turn[up1 + 1] = upper
         st.joint[up1] = shoulder
         st.joint[up1 + 1] = shoulder + st.turn[up1] * (joint[up1 + 1] - joint[up1])
