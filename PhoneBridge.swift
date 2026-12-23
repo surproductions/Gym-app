@@ -57,11 +57,11 @@ final class PhoneBridge: NSObject, WCSessionDelegate {
             .filter { $0.personID == person.id }
 
         let exercises = day.exercises.map { slot -> WatchExercise in
-            let ex = live?.swaps[slot.id].flatMap(Program.exercise) ?? slot
+            let ex = (live?.swaps[slot.id].flatMap(Program.exercise) ?? slot).done(by: person.id)
             let today = sets.filter { $0.exerciseID == ex.id && cal.isDateInToday($0.date) }
             let last = sets.filter { $0.exerciseID == ex.id }.max { $0.date < $1.date }
             return WatchExercise(id: slot.id, exerciseID: ex.id, name: ex.name, scheme: ex.scheme,
-                                 weight: weights.last { $0.exerciseID == ex.id }?.weight,
+                                 weight: weights.last { $0.exerciseID == ex.id && $0.load(in: ex) == ex.load }?.weight,
                                  setsDone: today.count, targetSets: ex.sets, rest: ex.rest,
                                  timed: ex.isTimed, assisted: ex.isAssisted, lastReps: last?.reps, repTop: ex.repTop,
                                  done: live?.completedIDs.contains(slot.id) ?? false,
@@ -95,7 +95,7 @@ final class PhoneBridge: NSObject, WCSessionDelegate {
         case WatchKeys.logSet:
             guard let slotID = message[WatchKeys.slotID] as? String,
                   let exID = message[WatchKeys.exerciseID] as? String,
-                  let ex = Program.exercise(exID),
+                  let ex = Program.exercise(exID)?.done(by: person.id),
                   let weight = message[WatchKeys.weight] as? Double,
                   let reps = message[WatchKeys.reps] as? Int, reps > 0 else { return }
             logSet(context, person: person, slotID: slotID, ex: ex, weight: weight, reps: reps)
@@ -168,16 +168,20 @@ final class PhoneBridge: NSObject, WCSessionDelegate {
         let cal = Calendar.current
         let sets = ((try? context.fetch(FetchDescriptor<SetEntry>())) ?? [])
             .filter { $0.personID == person.id && $0.exerciseID == ex.id && cal.isDateInToday($0.date) }
+        let stamp = LoadKinds.shared.stamp(for: ex, person: person.id)
         context.insert(SetEntry(personID: person.id, exerciseID: ex.id,
-                                setIndex: (sets.map(\.setIndex).max() ?? 0) + 1, weight: weight, reps: reps))
+                                setIndex: (sets.map(\.setIndex).max() ?? 0) + 1, weight: weight, reps: reps, loadKind: stamp))
 
         // Keep the working weight in step with the phone's logic.
-        let all = sets.map(\.weight) + [weight]
-        let working = ex.isAssisted ? (all.min() ?? weight) : (all.max() ?? weight)
+        let all = sets.filter { $0.load(in: ex) == ex.load }.map(\.weight) + [weight]
+        let working = Progression.working(all, for: ex) ?? weight
         let todayWeights = ((try? context.fetch(FetchDescriptor<WeightEntry>())) ?? [])
             .filter { $0.personID == person.id && $0.exerciseID == ex.id && cal.isDateInToday($0.date) }
-        if let e = todayWeights.first { e.weight = working } else {
-            context.insert(WeightEntry(personID: person.id, exerciseID: ex.id, weight: working))
+        if let e = todayWeights.first {
+            e.weight = working
+            e.loadKind = stamp
+        } else {
+            context.insert(WeightEntry(personID: person.id, exerciseID: ex.id, weight: working, loadKind: stamp))
         }
         if sets.count + 1 >= ex.sets, !s.completedIDs.contains(slotID) { s.completedIDs = s.completedIDs + [slotID] }
     }

@@ -26,12 +26,14 @@ struct BackupFile: Codable {
         var setIndex: Int; var weight: Double; var reps: Int
         /// Version 5: how hard the set felt (reps left), when rated.
         var effort: Int? = nil
+        /// Version 6: whether the weight was lifted, added to the body or help.
+        var loadKind: String? = nil
     }
     struct FoodRec: Codable {
         var id: UUID; var personID: UUID; var date: Date; var name: String
         var calories: Double; var protein: Double; var carbs: Double; var fat: Double; var itemsJSON: String
     }
-    struct WeightRec: Codable { var personID: UUID; var exerciseID: String; var weight: Double; var date: Date }
+    struct WeightRec: Codable { var personID: UUID; var exerciseID: String; var weight: Double; var date: Date; var loadKind: String? = nil }
     struct BodyRec: Codable { var personID: UUID; var weight: Double; var date: Date }
     /// A person's friends key, so friends reconnect after restoring on a new phone.
     struct FriendKeyRec: Codable {
@@ -63,6 +65,8 @@ struct BackupFile: Codable {
     var friends: [FriendKeyRec]? = nil
     // Added in version 5: a note per person and exercise ("personID|exerciseID" → text).
     var exerciseNotes: [String: String]? = nil
+    // Added in version 6: what each person's weight means per exercise ("personID|exerciseID" → LoadKind).
+    var exerciseLoads: [String: String]? = nil
     /// Damaged entries left out while reading the file (never saved in it).
     var skipped = 0
 
@@ -70,7 +74,7 @@ struct BackupFile: Codable {
     /// and older versions of the app ignore sections they don't know.
     enum CodingKeys: String, CodingKey {
         case app, version, exportedAt, people, sessions, weights, bodyWeights, settings
-        case sets, foods, program, extras, water, aiAnimations, friends, exerciseNotes
+        case sets, foods, program, extras, water, aiAnimations, friends, exerciseNotes, exerciseLoads
     }
 
     var summary: String {
@@ -118,6 +122,7 @@ extension BackupFile {
         }
         friends = list(.friends)
         exerciseNotes = try? c.decodeIfPresent([String: String].self, forKey: .exerciseNotes)
+        exerciseLoads = try? c.decodeIfPresent([String: String].self, forKey: .exerciseLoads)
         skipped = skippedCount
     }
 }
@@ -215,7 +220,7 @@ enum Backup {
         let foods = try context.fetch(FetchDescriptor<FoodEntry>())
         let d = UserDefaults.standard
         return BackupFile(
-            version: 5,
+            version: 6,
             people: people.map {
                 .init(id: $0.id, name: $0.name, goalWeight: $0.goalWeight, createdAt: $0.createdAt,
                       calorieTarget: $0.calorieTarget, proteinTarget: $0.proteinTarget, waterGoal: $0.waterGoal,
@@ -226,7 +231,7 @@ enum Backup {
                       endedAt: $0.endedAt, completedIDs: $0.completedIDs, totalCount: $0.totalCount,
                       swaps: $0.swaps.isEmpty ? nil : $0.swaps)
             },
-            weights: weights.map { .init(personID: $0.personID, exerciseID: $0.exerciseID, weight: $0.weight, date: $0.date) },
+            weights: weights.map { .init(personID: $0.personID, exerciseID: $0.exerciseID, weight: $0.weight, date: $0.date, loadKind: $0.loadKind) },
             bodyWeights: bodies.map { .init(personID: $0.personID, weight: $0.weight, date: $0.date) },
             settings: .init(
                 trainingDays: d.string(forKey: "trainingDays") ?? "2,3,4,5,6",
@@ -236,7 +241,8 @@ enum Backup {
             ),
             sets: sets.map {
                 .init(id: $0.id, personID: $0.personID, exerciseID: $0.exerciseID, date: $0.date,
-                      setIndex: $0.setIndex, weight: $0.weight, reps: $0.reps, effort: $0.effort)
+                      setIndex: $0.setIndex, weight: $0.weight, reps: $0.reps, effort: $0.effort,
+                      loadKind: $0.loadKind)
             },
             // Meal photos are left out to keep the backup small.
             foods: foods.map {
@@ -250,7 +256,8 @@ enum Backup {
             },
             aiAnimations: AIMoves.shared.specs.isEmpty ? nil : AIMoves.shared.specs,
             friends: friendKeys(people.map(\.id)),
-            exerciseNotes: ExerciseNotes.shared.all.isEmpty ? nil : ExerciseNotes.shared.all
+            exerciseNotes: ExerciseNotes.shared.all.isEmpty ? nil : ExerciseNotes.shared.all,
+            exerciseLoads: LoadKinds.shared.all.isEmpty ? nil : LoadKinds.shared.all
         )
     }
 
@@ -374,7 +381,9 @@ enum Backup {
             switch section {
             case "WEIGHTS" where cols.count >= 4:
                 if let d = date(cols[0], hour: 12), let ex = exerciseID(cols[2]), let w = number(cols[3]) {
-                    weights.append(.init(personID: person(cols[1]), exerciseID: ex, weight: w, date: d))
+                    // Spreadsheets from before version 6 don't say what kind of weight it was.
+                    let kind = cols.count >= 5 ? LoadKind(rawValue: cols[4].trimmingCharacters(in: .whitespaces)) : nil
+                    weights.append(.init(personID: person(cols[1]), exerciseID: ex, weight: w, date: d, loadKind: kind?.rawValue))
                 }
             case "WORKOUTS" where cols.count >= 4:
                 if let start = date(cols[0], hour: 17), let dd = day(cols[2]) {
@@ -464,7 +473,8 @@ enum Backup {
         }
         var weightKeys = Set(weights.map { dayKey($0.personID, $0.exerciseID, $0.date) })
         for w in file.weights where weightKeys.insert(dayKey(w.personID, w.exerciseID, w.date)).inserted {
-            context.insert(WeightEntry(personID: w.personID, exerciseID: w.exerciseID, weight: w.weight, date: w.date))
+            context.insert(WeightEntry(personID: w.personID, exerciseID: w.exerciseID, weight: w.weight, date: w.date,
+                                       loadKind: w.loadKind))
             addedWeights += 1
         }
         var bodyKeys = Set(bodies.map { dayKey($0.personID, "body", $0.date) })
@@ -476,7 +486,7 @@ enum Backup {
         var addedSets = 0
         for r in file.sets ?? [] where !setIDs.contains(r.id) {
             let e = SetEntry(personID: r.personID, exerciseID: r.exerciseID, setIndex: r.setIndex,
-                             weight: r.weight, reps: r.reps, date: r.date)
+                             weight: r.weight, reps: r.reps, date: r.date, loadKind: r.loadKind)
             e.id = r.id
             e.effort = r.effort
             context.insert(e)
@@ -506,6 +516,8 @@ enum Backup {
         let addedAnimations = AIMoves.shared.merge(file.aiAnimations ?? [:])
         // Version 5: exercise notes (notes already on this phone are kept).
         ExerciseNotes.shared.merge(file.exerciseNotes ?? [:])
+        // Version 6: what each exercise's weight means (picks already on this phone are kept).
+        LoadKinds.shared.merge(file.exerciseLoads ?? [:])
         // Version 4: friends keys, for people in this backup.
         let reconnected = restoreFriendKeys((file.friends ?? []).filter { k in file.people.contains { $0.id == k.personID } })
 
@@ -545,10 +557,13 @@ enum Backup {
         df.dateFormat = "yyyy-MM-dd"
         func q(_ s: String) -> String { "\"" + s.replacingOccurrences(of: "\"", with: "\"\"") + "\"" }
 
-        var out = "WEIGHTS\nDate,Person,Exercise,Weight (lb)\n"
+        var out = "WEIGHTS\nDate,Person,Exercise,Weight (lb),Kind\n"
+        let known = Dictionary(Program.allExercises.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         for w in weights {
             out += [df.string(from: w.date), q(people[w.personID] ?? "?"), q(exercises[w.exerciseID] ?? w.exerciseID),
-                    formatPounds(w.weight)].joined(separator: ",") + "\n"
+                    formatPounds(w.weight),
+                    known[w.exerciseID].map { w.load(in: $0.done(by: w.personID)).rawValue } ?? w.loadKind ?? ""]
+                .joined(separator: ",") + "\n"
         }
         out += "\nWORKOUTS\nDate,Person,Workout,Exercises done,Total exercises,Status,Minutes\n"
         for s in sessions where s.isFinished {

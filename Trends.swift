@@ -166,6 +166,11 @@ struct TrendsSection: View {
         let exerciseID: String
         let weight: Double
         let reps: Int
+        let load: LoadKind?
+
+        func score(in ex: Exercise) -> Double? {
+            comparableScore(weight: weight, reps: reps, load: load ?? ex.load, exercise: ex)
+        }
     }
 
     private var accent: Color {
@@ -183,7 +188,7 @@ struct TrendsSection: View {
 
     private func volume(_ list: [SetRow], _ catalog: [String: Exercise]) -> Double {
         list.reduce(0) { total, e in
-            guard let ex = catalog[e.exerciseID], !ex.isTimed, !ex.isAssisted else { return total }
+            guard let ex = catalog[e.exerciseID], !ex.isTimed, (e.load ?? ex.load) != .assisted else { return total }
             return total + e.weight * Double(e.reps)
         }
     }
@@ -203,8 +208,8 @@ struct TrendsSection: View {
         for (id, list) in Dictionary(grouping: inPeriod, by: \.exerciseID) {
             guard let ex = catalog[id] else { continue }
             let before = (byExercise[id] ?? []).filter { $0.date < p.start }
-                .map { setScore(weight: $0.weight, reps: $0.reps, exercise: ex) }.max()
-            let best = list.map { setScore(weight: $0.weight, reps: $0.reps, exercise: ex) }.max() ?? 0
+                .compactMap { $0.score(in: ex) }.max()
+            let best = list.compactMap { $0.score(in: ex) }.max() ?? 0
             if let before, best > before { s.prs += 1 }
         }
         // Body weight: the last reading in the period against the last one before it (or the first in it).
@@ -231,7 +236,7 @@ struct TrendsSection: View {
         guard let first = starts.first else { return [] }
         var totals = [Double](repeating: 0, count: starts.count)
         for r in rows where r.date >= first && r.date < d {
-            guard let ex = catalog[r.exerciseID], !ex.isTimed, !ex.isAssisted else { continue }
+            guard let ex = catalog[r.exerciseID], !ex.isTimed, (r.load ?? ex.load) != .assisted else { continue }
             // The last bar that starts at or before this set.
             var lo = 0, hi = starts.count - 1
             while lo < hi {
@@ -259,8 +264,9 @@ struct TrendsSection: View {
     }
 
     var body: some View {
-        let catalog = Dictionary(Program.allExercises.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
-        let rows = sets.map { SetRow(date: $0.date, exerciseID: $0.exerciseID, weight: $0.weight, reps: $0.reps) }
+        let catalog = Dictionary(Program.allExercises.map { ($0.id, $0.done(by: person.id)) }, uniquingKeysWith: { a, _ in a })
+        let rows = sets.map { SetRow(date: $0.date, exerciseID: $0.exerciseID, weight: $0.weight, reps: $0.reps,
+                                     load: $0.loadKind.flatMap(LoadKind.init(rawValue:))) }
         let byExercise = Dictionary(grouping: rows, by: \.exerciseID)
         let cur = stats(period(0), catalog, rows, byExercise)
         let prev = stats(period(1), catalog, rows, byExercise)

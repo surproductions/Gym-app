@@ -162,16 +162,49 @@ final class ScreenshotTests: XCTestCase {
         }
     }
 
+    /// The pull-up card as assisted (on its way down), out of help, and with added weight.
+    private struct LoadRows: View {
+        let pull: Exercise
+        @FocusState private var field: String?
+
+        private func row(_ ex: Exercise, _ current: Double?, note: String? = nil, first: Double? = nil) -> some View {
+            ExerciseRow(exercise: ex, replacing: nil, isDone: false, current: current, lastTime: nil, todaySets: [],
+                        bestBefore: nil, suggestion: nil, autoNote: note, firstAdded: first, tint: .blue, focus: $field,
+                        onToggle: {}, onSetWeight: { _ in }, onRest: {}, onLogSet: { _, _ in }, onDeleteSet: { _ in }, onSwap: {})
+        }
+
+        var body: some View {
+            List {
+                row(pull.with(load: .assisted), 45, note: "Auto: less help, 50 → 45 lb (you hit every rep last time)")
+                row(pull.with(load: .assisted), 0, first: 5)
+                row(pull.with(load: .added), 10)
+            }
+        }
+    }
+
     private func focus(_ ex: Exercise, sets: Int = 0) -> some View {
         ExerciseFocusView(exercise: ex, tint: .red, current: 135, todaySets: [], bestBefore: 800, position: 2, total: 5,
                           isDone: false, nextName: "Overhead press", onSetWeight: { _ in }, onLogSet: { _, _ in },
-                          onDeleteSet: { _ in }, onStartRest: {}, onAddRest: {}, onSkipRest: {}, onNext: {}, onClose: {})
+                          onDeleteSet: { _ in }, onStartRest: {}, onAddRest: {}, onSkipRest: {}, onNext: {}, onClose: {},
+                          onSetLoad: { _, _ in })
     }
 
     /// The smaller screens: profile menu, settings, rest timer, timed exercise, finishing, body weight.
     func testMoreScreens() {
         page = 100
         let ex = Program.days[0].exercises[0]
+        let pull = Program.allExercises.first { $0.id == "pullup" } ?? ex
+        shoot("Pull-ups: assisted and added", LoadRows(pull: pull), dark: true)
+        shoot("Pull-ups, full screen", focus(pull), dark: false)
+        let climb: [Double] = [60, 50, 40, 25, 10, 0, 5, 10, 15]
+        let days = climb.enumerated().map { i, w -> (date: Date, weight: Double, load: LoadKind) in
+            let kind: LoadKind = i < 6 ? .assisted : .added
+            return (date: Date.now.addingTimeInterval(Double(i - 9) * 7 * 86_400), weight: w, load: kind)
+        }
+        shoot("Pull-ups, help to added", NavigationStack {
+            LiftDetailView(exercise: pull, color: .blue, points: LiftPoint.series(days, now: .added))
+        }, dark: false)
+        shoot("Exercise editor", NavigationStack { ExerciseEditorView(exercise: .constant(pull)) }, dark: false)
         let timed = Program.allExercises.first { $0.isTimed } ?? ex
         shoot("Profile menu", SheetHost(content: SettingsView(inSheet: true)), dark: true)
         shoot("Settings", NavigationStack { AppSettingsView() }, dark: true)

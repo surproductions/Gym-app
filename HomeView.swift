@@ -179,7 +179,14 @@ struct HomeData {
 
     var volumeThisWeek: Double {
         guard let w = week else { return 0 }
-        return sets.filter { w.contains($0.date) }.reduce(0) { $0 + $1.weight * Double($1.reps) }
+        let byExercise = Dictionary(grouping: sets.filter { w.contains($0.date) }, by: \.exerciseID)
+        return byExercise.reduce(0) { total, group in
+            // An exercise that's gone: its sets still count as lifted.
+            guard let ex = Program.exercise(group.key)?.done(by: person.id) else {
+                return total + group.value.reduce(0) { $0 + $1.weight * Double($1.reps) }
+            }
+            return total + group.value.reduce(0) { $0 + $1.volume(in: ex) }
+        }
     }
 
     var prsThisMonth: Int {
@@ -187,10 +194,10 @@ struct HomeData {
         let byExercise = Dictionary(grouping: sets, by: \.exerciseID)
         var count = 0
         for (id, list) in byExercise where list.contains(where: { $0.date >= start }) {
-            guard let ex = Program.exercise(id) else { continue }
+            guard let ex = Program.exercise(id)?.done(by: person.id) else { continue }
             var before: Double?, now = 0.0
             for s in list {
-                let score = setScore(weight: s.weight, reps: s.reps, exercise: ex)
+                guard let score = s.score(in: ex) else { continue }
                 if s.date >= start { now = max(now, score) } else { before = before.map { max($0, score) } ?? score }
             }
             if let before, now > before { count += 1 }

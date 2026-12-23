@@ -4,8 +4,30 @@ import Charts
 
 struct LiftPoint: Identifiable {
     let date: Date
+    /// Below zero is help, on charts that go from assisted to added weight.
     let weight: Double
+    var load: LoadKind = .weight
     var id: Date { date }
+
+    /// Every point is help, so the line going down is progress.
+    static func lessIsBetter(_ points: [LiftPoint]) -> Bool {
+        points.contains { $0.load == .assisted && $0.weight > 0 }
+    }
+
+    var text: String { loadText(abs(weight), load) }
+
+    /// An exercise's log as chart points. Bodyweight moves done both ways go on one line, help below zero and added
+    /// weight above it, so going from 40 lb of help to a belt keeps climbing. A plain weight (a pulldown's stack) has
+    /// its own scale, so only entries like the exercise is now are kept.
+    static func series(_ days: [(date: Date, weight: Double, load: LoadKind)], now: LoadKind) -> [LiftPoint] {
+        let same = days.filter { ($0.load == .weight) == (now == .weight) }
+        let help = same.contains { $0.load == .assisted && $0.weight > 0 }
+        let extra = same.contains { $0.load == .added && $0.weight > 0 }
+        return same.map {
+            LiftPoint(date: $0.date, weight: help && extra && $0.load == .assisted ? -$0.weight : $0.weight, load: $0.load)
+        }
+        .sorted { $0.date < $1.date }
+    }
 }
 
 /// Progress tab: body weight toward the goal, personal records, then every lift with its trend.
@@ -30,13 +52,18 @@ struct LiftsView: View {
     private func pointsByExercise() -> [String: [LiftPoint]] {
         guard let p = person else { return [:] }
         let cal = Calendar.current
-        var byExercise: [String: [Date: Double]] = [:]
+        var byExercise: [String: [Date: WeightEntry]] = [:]
         for e in entries where e.personID == p.id {
-            byExercise[e.exerciseID, default: [:]][cal.startOfDay(for: e.date)] = e.weight   // sorted: the day's last wins
+            byExercise[e.exerciseID, default: [:]][cal.startOfDay(for: e.date)] = e   // sorted: the day's last wins
         }
-        return byExercise.mapValues { days in
-            days.map { LiftPoint(date: $0.key, weight: $0.value) }.sorted { $0.date < $1.date }
+        let known = Dictionary(Program.allExercises.map { ($0.id, $0.done(by: p.id)) }, uniquingKeysWith: { a, _ in a })
+        var out: [String: [LiftPoint]] = [:]
+        for (id, days) in byExercise {
+            guard let ex = known[id] else { continue }
+            out[id] = LiftPoint.series(days.map { (date: $0.key, weight: $0.value.weight, load: $0.value.load(in: ex)) },
+                                       now: ex.load)
         }
+        return out
     }
 
     /// Swaps and retired exercises that have history.
@@ -108,7 +135,7 @@ struct LiftsView: View {
             TrendsSection(person: p, sets: sets, sessions: sessions, bodyWeights: bodies)
         }
         if on(.progressStrength) {
-            StrengthSection(sets: sets)
+            StrengthSection(person: p.id, sets: sets)
         }
         if on(.progressBodyWeight) {
             BodyWeightProgress(person: p, entries: bodies)
@@ -121,7 +148,7 @@ struct LiftsView: View {
             VolumeSection(sets: sets, sessions: sessions)
         }
         if on(.progressRecords) {
-            PRSection(sets: sets)
+            PRSection(person: p.id, sets: sets)
         }
     }
 
@@ -272,6 +299,7 @@ struct BodyWeightProgress: View {
 // MARK: - Personal records
 
 struct PRSection: View {
+    let person: UUID
     let sets: [SetEntry]
 
     private struct PR: Identifiable {
@@ -283,15 +311,11 @@ struct PRSection: View {
     private var records: [PR] {
         let byExercise = Dictionary(grouping: sets, by: \.exerciseID)
         return byExercise.compactMap { id, list -> PR? in
-            guard let ex = Program.exercise(id) else { return nil }
-            let best = list.max { a, b in score(a, ex) < score(b, ex) }
+            guard let ex = Program.exercise(id)?.done(by: person) else { return nil }
+            let best = list.max { a, b in (a.score(in: ex) ?? -1) < (b.score(in: ex) ?? -1) }
             return best.map { PR(exercise: ex, best: $0) }
         }
         .sorted { $0.best.date > $1.best.date }
-    }
-
-    private func score(_ s: SetEntry, _ ex: Exercise) -> Double {
-        setScore(weight: s.weight, reps: s.reps, exercise: ex)
     }
 
     var body: some View {
@@ -312,8 +336,11 @@ struct PRSection: View {
                                  ? "\(r.best.reps) s"
                                  : "\(formatWeight(r.best.weight)) × \(r.best.reps)")
                                 .font(.subheadline.bold().monospacedDigit())
-                            if r.exercise.isAssisted {
-                                Text("assisted").font(.caption).foregroundStyle(.secondary)
+                            let kind = r.best.load(in: r.exercise)
+                            if kind != .weight {
+                                if r.best.weight > 0 {
+                                    Text(kind == .assisted ? "assisted" : "added").font(.caption).foregroundStyle(.secondary)
+                                }
                             } else if !r.exercise.isTimed && r.best.weight > 0 && r.best.reps > 1 {
                                 Text("≈ \(formatWeight(estimatedMax(weight: r.best.weight, reps: r.best.reps).rounded())) \(Units.unit) max")
                                     .font(.caption).foregroundStyle(.secondary)
@@ -324,7 +351,7 @@ struct PRSection: View {
             } header: {
                 Text("Personal records")
             } footer: {
-                Text("Best set per exercise. Sets with different reps are compared by estimated one-rep max.")
+                Text("Best set per exercise. Sets with different reps are compared by estimated one-rep max; for bodyweight moves, less help or more added weight wins.")
             }
         }
     }
@@ -342,14 +369,14 @@ struct LiftRow: View {
                 Text(exercise.name).font(.subheadline.weight(.semibold)).lineLimit(1)
                 if let last = points.last {
                     HStack(spacing: 6) {
-                        Text("\(formatWeight(last.weight)) \(Units.unit)")
+                        Text(last.text)
                             .font(.caption.monospacedDigit())
                             .foregroundStyle(.secondary)
                         if let first = points.first, last.weight != first.weight {
                             let diff = last.weight - first.weight
                             Text("\(diff > 0 ? "▲ +" : "▼ −")\(formatWeight(abs(diff)))")
                                 .font(.caption.bold().monospacedDigit())
-                                .foregroundStyle(isImprovement(diff, for: exercise) ? Color.green : Color.red)
+                                .foregroundStyle((diff < 0) == LiftPoint.lessIsBetter(points) ? Color.green : Color.red)
                         }
                     }
                 } else {
@@ -420,9 +447,9 @@ struct LiftDetailView: View {
                                 let d = p.weight - older.weight
                                 Text("\(d > 0 ? "+" : "−")\(formatWeight(abs(d)))")
                                     .font(.caption.bold())
-                                    .foregroundStyle(isImprovement(d, for: exercise) ? Color.green : Color.red)
+                                    .foregroundStyle((d < 0) == LiftPoint.lessIsBetter(points) ? Color.green : Color.red)
                             }
-                            Text("\(formatWeight(p.weight)) \(Units.unit)")
+                            Text(p.text)
                                 .monospacedDigit()
                                 .bold()
                         }
@@ -437,16 +464,15 @@ struct LiftDetailView: View {
     private var newestFirst: [LiftPoint] { Array(points.reversed()) }
 
     private var statsGrid: some View {
-        let start = points.first?.weight ?? 0
-        let now = points.last?.weight ?? 0
-        let best = (exercise.isAssisted ? points.map(\.weight).min() : points.map(\.weight).max()) ?? 0
-        let change = now - start
+        let less = LiftPoint.lessIsBetter(points)
+        let best = points.max { less ? $0.weight > $1.weight : $0.weight < $1.weight }
+        let change = (points.last?.weight ?? 0) - (points.first?.weight ?? 0)
         return LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
-            stat("Started", "\(formatWeight(start)) \(Units.unit)")
-            stat("Now", "\(formatWeight(now)) \(Units.unit)")
-            stat("Best", "\(formatWeight(best)) \(Units.unit)")
+            stat("Started", points.first?.text ?? "–")
+            stat("Now", points.last?.text ?? "–")
+            stat("Best", best?.text ?? "–")
             stat("Change", change == 0 ? "0 \(Units.unit)" : "\(change > 0 ? "+" : "−")\(formatWeight(abs(change))) \(Units.unit)",
-                 tint: change == 0 ? .primary : (isImprovement(change, for: exercise) ? .green : .red))
+                 tint: change == 0 ? .primary : ((change < 0) == LiftPoint.lessIsBetter(points) ? .green : .red))
         }
         .padding(.vertical, 4)
     }
@@ -454,7 +480,7 @@ struct LiftDetailView: View {
     private func stat(_ label: String, _ value: String, tint: Color = .primary) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(label).font(.caption).foregroundStyle(.secondary)
-            Text(value).font(.title3.bold().monospacedDigit()).foregroundStyle(tint)
+            Text(value).font(.title3.bold().monospacedDigit()).foregroundStyle(tint).lineLimit(1).minimumScaleFactor(0.7)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -465,7 +491,9 @@ func yDomain(_ points: [LiftPoint], pad: Double) -> ClosedRange<Double> {
     let ws = points.map { Units.show($0.weight) }
     let lo = ws.min() ?? 0, hi = ws.max() ?? 0
     let span = max(hi - lo, max(10, hi * 0.1))
-    return max(0, lo - span * pad)...(hi + span * pad)
+    let bottom = lo - span * pad
+    // Only charts with help below zero go under it.
+    return (lo < 0 ? bottom : max(0, bottom))...(hi + span * pad)
 }
 
 
@@ -474,6 +502,7 @@ func yDomain(_ points: [LiftPoint], pad: Double) -> ClosedRange<Double> {
 /// One clean line per lift: the best estimated 1-rep max each day it was trained, with a switch between your
 /// most-trained lifts and the change over the range.
 struct StrengthSection: View {
+    let person: UUID
     let sets: [SetEntry]
     @State private var pickedID: String?
     @State private var months = 3
@@ -488,7 +517,7 @@ struct StrengthSection: View {
     private var lifts: [Exercise] {
         let counts = Dictionary(grouping: sets.filter { $0.weight > 0 }, by: \.exerciseID).mapValues(\.count)
         return counts.sorted { $0.value > $1.value }
-            .compactMap { Program.exercise($0.key) }
+            .compactMap { Program.exercise($0.key)?.done(by: person) }
             .filter { !$0.isTimed && !$0.isAssisted }
             .prefix(5).map { $0 }
     }
@@ -496,7 +525,9 @@ struct StrengthSection: View {
     private func points(_ ex: Exercise) -> [Point] {
         let cal = Calendar.current
         let start = cal.date(byAdding: .month, value: -months, to: .now) ?? .distantPast
-        let mine = sets.filter { $0.exerciseID == ex.id && $0.weight > 0 && $0.date >= start }
+        let mine = sets.filter {
+            $0.exerciseID == ex.id && $0.weight > 0 && $0.date >= start && $0.load(in: ex) == ex.load
+        }
         let byDay = Dictionary(grouping: mine) { cal.startOfDay(for: $0.date) }
         return byDay.map { day, list in
             Point(day: day, value: Units.show(list.map { estimatedMax(weight: $0.weight, reps: $0.reps) }.max() ?? 0))

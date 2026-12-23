@@ -316,10 +316,10 @@ struct ContentView: View {
         let change = weights.count >= 2 ? weights.last!.weight - weights.first!.weight : nil
         let weekSets = loggedSets.filter { $0.personID == p.id && week.contains($0.date) }
         let prs = Set(weekSets.map(\.exerciseID)).filter { id in
-            guard let ex = Program.exercise(id) else { return false }
+            guard let ex = Program.exercise(id)?.done(by: p.id) else { return false }
             let before = loggedSets.filter { $0.personID == p.id && $0.exerciseID == id && $0.date < week.start }
-                .map { setScore(weight: $0.weight, reps: $0.reps, exercise: ex) }.max()
-            let now = weekSets.filter { $0.exerciseID == id }.map { setScore(weight: $0.weight, reps: $0.reps, exercise: ex) }.max() ?? 0
+                .compactMap { $0.score(in: ex) }.max()
+            let now = weekSets.filter { $0.exerciseID == id }.compactMap { $0.score(in: ex) }.max() ?? 0
             return before.map { now > $0 } ?? false
         }.count
         WeeklyRecap.schedule(workouts: workouts, target: max(1, days.count), waterDays: waterDays,

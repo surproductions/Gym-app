@@ -76,11 +76,11 @@ struct FriendSnapshot: Codable {
         let mySets = sets.filter { $0.personID == person.id }
         var prs: [PR] = []
         for (id, list) in Dictionary(grouping: mySets, by: \.exerciseID) {
-            guard let ex = Program.exercise(id),
-                  let best = list.max(by: { setScore(weight: $0.weight, reps: $0.reps, exercise: ex) < setScore(weight: $1.weight, reps: $1.reps, exercise: ex) })
+            guard let ex = Program.exercise(id)?.done(by: person.id),
+                  let best = list.max(by: { ($0.score(in: ex) ?? -1) < ($1.score(in: ex) ?? -1) })
             else { continue }
             prs.append(PR(exercise: ex.name, weight: best.weight, reps: best.reps, date: best.date,
-                          assisted: ex.isAssisted, timed: ex.isTimed))
+                          assisted: best.load(in: ex) == .assisted && best.weight > 0, timed: ex.isTimed))
         }
         prs.sort { $0.date > $1.date }
 
@@ -88,8 +88,11 @@ struct FriendSnapshot: Codable {
         let myWeights = weights.filter { $0.personID == person.id && $0.date >= since(180) }
         var lifts: [Lift] = []
         for (id, list) in Dictionary(grouping: myWeights, by: \.exerciseID) {
-            guard let ex = Program.exercise(id), list.count >= 2 else { continue }
-            lifts.append(Lift(exercise: ex.name, points: list.sorted { $0.date < $1.date }.map { Point(date: $0.date, value: $0.weight) }))
+            guard let ex = Program.exercise(id)?.done(by: person.id) else { continue }
+            // One kind of weight per line: help and added weight don't belong on the same chart.
+            let same = list.filter { $0.load(in: ex) == ex.load }
+            guard same.count >= 2 else { continue }
+            lifts.append(Lift(exercise: ex.name, points: same.sorted { $0.date < $1.date }.map { Point(date: $0.date, value: $0.weight) }))
         }
         lifts.sort { $0.points.count > $1.points.count }
 

@@ -27,9 +27,11 @@ enum CoachContext {
         lines.append("\nPROGRAM (exercise [sets x reps] current working weight):")
         for day in Program.days {
             lines.append("\(day.title):")
-            for ex in day.exercises {
-                let w = weights.filter { $0.exerciseID == ex.id }.max { $0.date < $1.date }?.weight
-                let wText = w.map { formatPounds($0) + " lb" + (ex.isAssisted ? " assist (lower = stronger)" : "") } ?? (ex.weighted ? "not logged" : "bodyweight")
+            for slot in day.exercises {
+                let ex = slot.done(by: person.id)
+                let w = weights.filter { $0.exerciseID == ex.id && $0.load(in: ex) == ex.load }.max { $0.date < $1.date }?.weight
+                let wText = w.map { poundsText($0, ex.load) + (ex.isAssisted ? " (lower = stronger)" : "") }
+                    ?? (ex.load == .added ? "bodyweight" : "not logged")
                 lines.append("  - \(ex.name) [\(ex.scheme)]: \(wText)")
             }
         }
@@ -41,8 +43,8 @@ enum CoachContext {
             let daySets = sets.filter { cal.isDate($0.date, inSameDayAs: s.startedAt) }
             let byEx = Dictionary(grouping: daySets, by: \.exerciseID)
             let detail = byEx.compactMap { id, list -> String? in
-                guard let ex = Program.exercise(id) else { return nil }
-                let l = list.sorted { $0.setIndex < $1.setIndex }.map { "\(formatPounds($0.weight))x\($0.reps)" }.joined(separator: ",")
+                guard let ex = Program.exercise(id)?.done(by: person.id) else { return nil }
+                let l = list.sorted { $0.setIndex < $1.setIndex }.map { $0.poundsText(in: ex) }.joined(separator: ",")
                 return "\(ex.name): \(l)"
             }.joined(separator: "; ")
             lines.append("- \(df.string(from: s.startedAt)) \(Program.day(s.dayID).short): \(s.completedIDs.count)/\(s.totalCount) exercises, \(Int(s.duration / 60)) min. \(detail)")

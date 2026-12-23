@@ -14,14 +14,13 @@ struct Exercise: Identifiable, Codable, Hashable {
     var rest: Int
     /// how much to add when it's time to go up
     var step: Double
-    /// Machine-assisted moves (assisted pull-up/dip): less weight = stronger. nil = guess from the name.
+    /// With `weighted`, says what the weight means (see `load`). true = a machine or band helps, so less weight is
+    /// harder; nil = nobody has picked, so the name decides.
     var assisted: Bool? = nil
     /// Muscle groups this works, for weekly volume. nil = use the built-in guess.
     var muscles: [String]? = nil
 
     var scheme: String { "\(sets) × \(reps)" }
-
-    var isAssisted: Bool { assisted ?? name.lowercased().contains("assisted") }
 
     var muscleGroups: [Muscle] {
         if let muscles { return muscles.compactMap(Muscle.init(rawValue:)) }
@@ -41,8 +40,9 @@ struct Exercise: Identifiable, Codable, Hashable {
     }
 
     static func custom(name: String) -> Exercise {
+        // Weighted unless the name says it's a bodyweight move; the program editor can change it.
         Exercise(id: "x-" + UUID().uuidString.prefix(8).lowercased(), name: name, sets: 3, reps: "8–12",
-                 weighted: true, rest: 90, step: 5)
+                 weighted: LoadKind.guess(name) != .added, rest: 90, step: 5)
     }
 }
 
@@ -140,6 +140,16 @@ final class ProgramStore {
 
     func resetToDefault() { days = ProgramStore.defaultDays }
 
+    /// The same exercise can be on several days: they all change together.
+    func setLoad(_ kind: LoadKind, exercise id: String) {
+        var new = days
+        for d in new.indices {
+            for e in new[d].exercises.indices where new[d].exercises[e].id == id { new[d].exercises[e].load = kind }
+        }
+        if new != days { days = new }
+        for i in extras.indices where extras[i].id == id && extras[i].load != kind { extras[i].load = kind }
+    }
+
     /// Finds an existing exercise by name (program or extras) or creates a new extra for it.
     func exerciseNamed(_ name: String, like template: Exercise) -> Exercise {
         let trimmed = name.trimmingCharacters(in: .whitespaces)
@@ -149,7 +159,8 @@ final class ProgramStore {
         var e = Exercise.custom(name: trimmed)
         e.sets = template.sets
         e.reps = template.reps
-        e.weighted = template.weighted
+        // The name says what the weight means when it can; otherwise it's like the exercise it stands in for.
+        if LoadKind.guess(trimmed) == nil { e.weighted = template.weighted }
         e.rest = template.rest
         e.step = template.step
         extras.append(e)
@@ -352,15 +363,14 @@ func weightTrend(_ points: [(date: Date, weight: Double)], days: Int = 56) -> (s
     return (slope, my + slope * (lastX - mx))
 }
 
-/// How good a set is, for PRs. Assisted moves: less assistance wins, then more reps.
-/// Timed or bodyweight: more added weight, then more reps/seconds. Weighted: estimated one-rep max.
+/// How good a set is, for PRs. Bodyweight moves are on one scale from the most help, through none, to the most added
+/// weight, then more reps/seconds. Timed: more weight, then more seconds. Anything else: estimated one-rep max.
 func setScore(weight: Double, reps: Int, exercise ex: Exercise) -> Double {
-    if ex.isAssisted { return (1000 - weight) * 1000 + Double(reps) }
+    switch ex.load {
+    case .assisted: return (1000 - weight) * 1000 + Double(reps)
+    case .added: return (1000 + weight) * 1000 + Double(reps)
+    case .weight: break
+    }
     if ex.isTimed || weight <= 0 { return weight * 1000 + Double(reps) }
     return estimatedMax(weight: weight, reps: reps)
-}
-
-/// For assisted moves a drop in weight is progress.
-func isImprovement(_ change: Double, for ex: Exercise) -> Bool {
-    ex.isAssisted ? change < 0 : change > 0
 }

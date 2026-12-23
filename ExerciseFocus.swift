@@ -34,6 +34,8 @@ struct ExerciseFocusView: View {
     var onFinishWorkout: (() -> Void)? = nil
     /// Who's lifting (notes and warm-up ticks).
     var personID: UUID? = nil
+    /// Changes what the weight means (assisted, added…), and says what the earlier weights were.
+    var onSetLoad: ((LoadKind, LoadKind) -> Void)? = nil
     @State private var showPlates = false
     @State private var editingNote = false
     @State private var noteDraft = ""
@@ -62,7 +64,13 @@ struct ExerciseFocusView: View {
 
     /// −/+ step in the display unit (5 lb, or 2.5 kg).
     private var weightStep: Double { Units.stepShown(forLbStep: exercise.step) }
-    private var weightUnit: String { exercise.isAssisted ? "\(Units.unit) assist" : exercise.weighted ? Units.unit : "\(Units.unit) added" }
+    private var weightUnit: String {
+        switch exercise.load {
+        case .weight: Units.unit
+        case .added: "\(Units.unit) added"
+        case .assisted: "\(Units.unit) assist"
+        }
+    }
     private var setsDone: Int { todaySets.count }
     private var exerciseComplete: Bool { isDone || setsDone >= exercise.sets }
     /// The weight for this set, in pounds (typed in the display unit).
@@ -290,7 +298,7 @@ struct ExerciseFocusView: View {
             ForEach(0..<count, id: \.self) { i in
                 let done = i < todaySets.count
                 let isNow = i == setsDone
-                Text(done ? "\(formatWeight(todaySets[i].weight))×\(todaySets[i].reps)" : "Set \(i + 1)")
+                Text(done ? "\(number(todaySets[i]))×\(todaySets[i].reps)" : "Set \(i + 1)")
                     .font(.caption.weight(.bold).monospacedDigit())
                     .lineLimit(1).minimumScaleFactor(0.7)
                     .frame(maxWidth: .infinity).frame(height: 30)
@@ -308,13 +316,17 @@ struct ExerciseFocusView: View {
     private var lastHint: String {
         guard setsDone < previous.count else { return previous.isEmpty ? "no last time yet" : "last time: \(previous.count) sets" }
         let p = previous[setsDone]
-        return "last \(formatWeight(p.weight)) × \(p.reps)"
+        return "last \(number(p)) × \(p.reps)"
     }
+
+    /// A set's weight, with a sign when it was a different kind (help or added) from what's showing now.
+    private func number(_ s: SetEntry) -> String { loadNumber(s.weight, s.load(in: exercise), showing: exercise.load) }
 
     /// One-tap changes: repeat the last set (today's, or this set last time), or add a plate's worth.
     private var quickRow: some View {
         HStack(spacing: 8) {
-            if let last = todaySets.last ?? (setsDone < previous.count ? previous[setsDone] : previous.last) {
+            if let last = todaySets.last ?? (setsDone < previous.count ? previous[setsDone] : previous.last),
+               last.load(in: exercise) == exercise.load {
                 quickChip("Same as last") {
                     weightText = formatWeight(last.weight)
                     onSetWeight(last.weight)
@@ -347,6 +359,9 @@ struct ExerciseFocusView: View {
             ActionChip(title: note == nil ? "Add note" : "Edit note", systemImage: "note.text", tint: .secondary) {
                 noteDraft = note ?? ""
                 editingNote = true
+            }
+            if let onSetLoad, LoadKindChip.shows(for: exercise) {
+                LoadKindChip(exercise: exercise, person: personID, height: Design.actionHeight, onPick: onSetLoad)
             }
             Spacer(minLength: 0)
         }
@@ -559,8 +574,8 @@ struct ExerciseFocusView: View {
                             Text("Set \(s.setIndex)").font(.subheadline.weight(.semibold))
                             Spacer()
                             Text(exercise.isTimed
-                                 ? "\(formatClock(s.reps))\(s.weight > 0 ? " · \(formatWeight(s.weight)) \(Units.unit)" : "")"
-                                 : "\(formatWeight(s.weight)) \(Units.unit) × \(s.reps)")
+                                 ? "\(formatClock(s.reps))\(s.weight > 0 ? " · \(loadText(s.weight, s.load(in: exercise)))" : "")"
+                                 : "\(loadText(s.weight, s.load(in: exercise))) × \(s.reps)")
                                 .font(.subheadline.monospacedDigit())
                             if isPR(s) { Image(systemName: "trophy.fill").foregroundStyle(.yellow).font(.caption) }
                             if !exercise.isTimed { EffortMenu(entry: s, tint: tint) }
@@ -582,7 +597,7 @@ struct ExerciseFocusView: View {
     // MARK: Actions
 
     private func resetInputs() {
-        weightText = formatWeight(current ?? todaySets.last?.weight)
+        weightText = formatWeight(current ?? todaySets.last { $0.load(in: exercise) == exercise.load }?.weight)
         reps = todaySets.last?.reps ?? exercise.repTop ?? 8
         manualSeconds = todaySets.last?.reps ?? timedTarget
         resetStopwatch()
@@ -641,7 +656,7 @@ struct ExerciseFocusView: View {
 
     private func isPR(_ s: SetEntry) -> Bool {
         guard let best = bestBefore else { return false }
-        func score(_ x: SetEntry) -> Double { setScore(weight: x.weight, reps: x.reps, exercise: exercise) }
+        func score(_ x: SetEntry) -> Double { x.score(in: exercise) ?? -1 }
         let top = todaySets.max { score($0) < score($1) }
         return top?.id == s.id && score(s) > best
     }

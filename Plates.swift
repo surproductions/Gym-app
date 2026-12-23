@@ -36,7 +36,7 @@ enum PlateMath {
 
     /// Whether an exercise is done with a barbell (so the plate calculator makes sense).
     static func usesBarbell(_ ex: Exercise) -> Bool {
-        guard ex.weighted, !ex.isAssisted, !ex.isTimed else { return false }
+        guard ex.load == .weight, !ex.isTimed else { return false }
         let n = ex.name.lowercased()
         let notBar = ["dumbbell", " db", "db ", "cable", "machine", "kettlebell", "band", "plate", "pulldown", "pull-up",
                       "chin", "dip", "push-up", "lateral", "fly", "curl", "extension", "pushdown", "face pull", "carry"]
@@ -62,7 +62,7 @@ enum Warmups {
     /// Ramp-up sets before a heavy lift: about 50% × 8, 70% × 5, 85% × 2, rounded to loadable weights, skipping
     /// any that would be lighter than the empty bar. Empty for light working weights.
     static func plan(for ex: Exercise, working lb: Double) -> [WarmupSet] {
-        guard on, ex.weighted, !ex.isAssisted, !ex.isTimed else { return [] }
+        guard on, ex.load == .weight, !ex.isTimed else { return [] }
         let shown = Units.show(lb)
         let barbell = PlateMath.usesBarbell(ex)
         let floor = barbell ? PlateMath.bar : 0

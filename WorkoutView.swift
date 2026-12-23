@@ -137,6 +137,12 @@ struct WorkoutView: View {
                             bestBefore: bestBeforeToday(for: ex),
                             suggestion: auto == nil ? suggestion(for: ex) : nil,
                             autoNote: auto?.note,
+                            firstAdded: firstAddedWeight(for: ex),
+                            onFirstAdded: { w in
+                                changeLoad(ex, to: .added, past: .assisted)
+                                setWeight(w, for: ex.with(load: .added))
+                            },
+                            onSetLoad: { changeLoad(ex, to: $0, past: $1) },
                             tint: day.color,
                             focus: $focusedField,
                             onToggle: { toggle(slot) },
@@ -653,8 +659,7 @@ struct WorkoutView: View {
         let exercises = slots.map(effective)
         let setCount = exercises.reduce(0) { $0 + todaySets(for: $1).count }
         let volume = exercises.reduce(0.0) { total, ex in
-            guard !ex.isTimed, !ex.isAssisted else { return total }
-            return total + todaySets(for: ex).reduce(0.0) { $0 + $1.weight * Double($1.reps) }
+            total + todaySets(for: ex).reduce(0.0) { $0 + $1.volume(in: ex) }
         }
         let kcal = s.activeCalories ?? estimatedCalories(minutes: minutes, personID: s.personID)
         return Grid(horizontalSpacing: 10, verticalSpacing: 10) {
@@ -813,7 +818,7 @@ struct WorkoutView: View {
             let reps = justLogged?.reps ?? done.last?.reps ?? ex.repTop
             let w = justLogged.map(\.weight) ?? autoTarget(for: ex)?.weight ?? latestEntry(for: ex)?.weight
             var detail = "Set \(next)"
-            if let w, w > 0 { detail += " · \(formatWeight(w)) \(Units.unit)" + (reps.map { " × \($0)\(ex.isTimed ? " s" : "")" } ?? "") }
+            if let w, w > 0 { detail += " · \(loadText(w, ex.load))" + (reps.map { " × \($0)\(ex.isTimed ? " s" : "")" } ?? "") }
             else if let reps { detail += " · \(reps)\(ex.isTimed ? " s" : " reps")" }
             beginRest(seconds: ex.rest, label: ex.name, kind: "set", alert: "Next set: \(ex.name) · \(detail)", detail: detail)
             return
@@ -862,7 +867,7 @@ struct WorkoutView: View {
     /// " at 95 lb" for the next exercise's working weight, when it has one.
     private func weightNote(_ ex: Exercise) -> String {
         guard let w = autoTarget(for: ex)?.weight ?? latestEntry(for: ex)?.weight, w > 0 else { return "" }
-        return " at \(formatWeight(w)) \(Units.unit)\(ex.isAssisted ? " assist" : "")"
+        return " at \(loadText(w, ex.load))"
     }
 
     /// The next unfinished exercise after this one in the workout's order (wrapping around), if any.
@@ -919,7 +924,7 @@ struct WorkoutView: View {
 
     /// Same, with sets trimmed when short on time.
     private func effective(_ slot: Exercise) -> Exercise {
-        var ex = baseExercise(slot)
+        var ex = baseExercise(slot).done(by: person?.id)
         if let sets = plan.sets[slot.id] { ex.sets = sets }
         return ex
     }
@@ -1022,12 +1027,11 @@ struct WorkoutView: View {
         setsFor(ex).filter { Calendar.current.isDateInToday($0.date) }.sorted { $0.setIndex < $1.setIndex }
     }
 
-    private func score(_ s: SetEntry, _ ex: Exercise) -> Double {
-        setScore(weight: s.weight, reps: s.reps, exercise: ex)
-    }
+    /// -1 when the set can't be compared (a different kind of weight), so it never wins.
+    private func score(_ s: SetEntry, _ ex: Exercise) -> Double { s.score(in: ex) ?? -1 }
 
     private func bestBeforeToday(for ex: Exercise) -> Double? {
-        setsFor(ex).filter { !Calendar.current.isDateInToday($0.date) }.map { score($0, ex) }.max()
+        setsFor(ex).filter { !Calendar.current.isDateInToday($0.date) }.compactMap { $0.score(in: ex) }.max()
     }
 
     /// The sets from the last day this exercise was done (before today), in order: the Previous column.
@@ -1043,11 +1047,11 @@ struct WorkoutView: View {
         let older = setsFor(ex).filter { !cal.isDateInToday($0.date) }
         guard let lastDay = older.last.map({ cal.startOfDay(for: $0.date) }) else {
             guard let prev = previousEntry(for: ex) else { return nil }
-            return "Last time: \(formatWeight(prev.weight)) \(Units.unit) · \(prev.date.formatted(.dateTime.month(.abbreviated).day()))"
+            return "Last time: \(loadText(prev.weight, ex.load)) · \(prev.date.formatted(.dateTime.month(.abbreviated).day()))"
         }
         let sets = older.filter { cal.isDate($0.date, inSameDayAs: lastDay) }.sorted { $0.setIndex < $1.setIndex }
         let unit = ex.isTimed ? "s" : ""
-        let list = sets.map { "\(formatWeight($0.weight))×\($0.reps)\(unit)" }.joined(separator: ", ")
+        let list = sets.map { "\(loadNumber($0.weight, $0.load(in: ex), showing: ex.load))×\($0.reps)\(unit)" }.joined(separator: ", ")
         return "Last time (\(lastDay.formatted(.dateTime.month(.abbreviated).day()))): \(list)"
     }
 
@@ -1056,22 +1060,22 @@ struct WorkoutView: View {
         let s = activeSession ?? startSession(for: p)
         let today = todaySets(for: ex)
         let entry = SetEntry(personID: p.id, exerciseID: ex.id, setIndex: (today.map(\.setIndex).max() ?? 0) + 1,
-                             weight: weight, reps: reps)
+                             weight: weight, reps: reps, loadKind: LoadKinds.shared.stamp(for: ex, person: p.id))
         let best = bestBeforeToday(for: ex)
         let bestToday = today.map { score($0, ex) }.max() ?? 0
         context.insert(entry)
 
-        // Keep the working weight (used by charts, the widget and suggestions) at today's top weight.
-        setWeight(ex.isAssisted ? min(weight, today.map(\.weight).min() ?? weight)
-                                : max(weight, today.map(\.weight).max() ?? 0), for: ex)
+        // Keep the working weight (used by charts, the widget and suggestions) at today's top weight, or least help.
+        let alike = today.filter { $0.load(in: ex) == ex.load }.map(\.weight)
+        setWeight(Progression.working(alike + [weight], for: ex), for: ex)
 
         let newScore = score(entry, ex)
         if let best, newScore > best, newScore > bestToday {
             UINotificationFeedbackGenerator().notificationOccurred(.success)
             withAnimation {
                 prBanner = ex.isTimed
-                    ? "\(ex.name): \(reps) s\(weight > 0 ? " with \(formatWeight(weight)) \(Units.unit)" : "")"
-                    : "\(ex.name): \(formatWeight(weight)) \(Units.unit) × \(reps)"
+                    ? "\(ex.name): \(reps) s\(weight > 0 ? " with \(loadText(weight, ex.load))" : "")"
+                    : "\(ex.name): \(loadText(weight, ex.load)) × \(reps)"
             }
         }
 
@@ -1130,16 +1134,32 @@ struct WorkoutView: View {
             },
             onClose: { focus = nil },
             onFinishWorkout: { completeAfterSheet() },
-            personID: person?.id)
+            personID: person?.id,
+            onSetLoad: { changeLoad(ex, to: $0, past: $1) })
         return AnyView(view)
     }
 
     private func deleteSet(_ set: SetEntry, ex: Exercise) {
         context.delete(set)
-        let remaining = todaySets(for: ex).filter { $0.id != set.id }
-        if let top = ex.isAssisted ? remaining.map(\.weight).min() : remaining.map(\.weight).max() {
-            setWeight(top, for: ex)
-        }
+        let remaining = todaySets(for: ex).filter { $0.id != set.id && $0.load(in: ex) == ex.load }
+        if let top = Progression.working(remaining.map(\.weight), for: ex) { setWeight(top, for: ex) }
+    }
+
+    /// Assisted, added weight or a plain weight, from the exercise's card or the full-screen mode.
+    private func changeLoad(_ ex: Exercise, to kind: LoadKind, past: LoadKind) {
+        guard let p = person else { return }
+        withAnimation(Design.spring) { LoadHistory.change(ex, to: kind, person: p.id, past: past, context: context) }
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+        syncLive()
+    }
+
+    /// The first added weight, once every rep was done with no help at all.
+    private func firstAddedWeight(for ex: Exercise) -> Double? {
+        guard ex.isAssisted, LoadKind.commonlyBoth(ex.name), todaySets(for: ex).isEmpty else { return nil }
+        let older = setsFor(ex).filter { !Calendar.current.isDateInToday($0.date) && $0.load(in: ex) == ex.load }
+        guard Progression.mastered(older, for: ex, sessions: max(1, autoProgressSessions)) == 0,
+              (latestEntry(for: ex)?.weight ?? 0) == 0 else { return nil }
+        return Units.progressionStepLb(ex.step)
     }
 
     // MARK: Actions
@@ -1222,8 +1242,7 @@ struct WorkoutView: View {
         let exercises = slots.map(effective)
         let setCount = exercises.reduce(0) { $0 + todaySets(for: $1).count }
         let volume = exercises.reduce(0.0) { total, ex in
-            guard !ex.isTimed, !ex.isAssisted else { return total }
-            return total + todaySets(for: ex).reduce(0.0) { $0 + $1.weight * Double($1.reps) }
+            total + todaySets(for: ex).reduce(0.0) { $0 + $1.volume(in: ex) }
         }
         var records: [WorkoutRecord] = []
         for ex in exercises {
@@ -1231,7 +1250,7 @@ struct WorkoutView: View {
                   let top = todaySets(for: ex).max(by: { score($0, ex) < score($1, ex) }),
                   score(top, ex) > before else { continue }
             records.append(WorkoutRecord(name: ex.name,
-                                         detail: ex.isTimed ? "\(top.reps) s" : "\(formatWeight(top.weight)) \(Units.unit) × \(top.reps)"))
+                                         detail: ex.isTimed ? "\(top.reps) s" : "\(loadText(top.weight, top.load(in: ex))) × \(top.reps)"))
         }
         let worked = exercises.filter { !todaySets(for: $0).isEmpty }.count
         return WorkoutSummary(title: day.title, date: s.startedAt, duration: Date.now.timeIntervalSince(s.startedAt),
@@ -1249,8 +1268,8 @@ struct WorkoutView: View {
             .max(by: { $0.startedAt < $1.startedAt }) else { return nil }
         let daySets = allSets.filter { $0.personID == s.personID && cal.isDate($0.date, inSameDayAs: prev.startedAt) }
         let total = daySets.reduce(0.0) { sum, set in
-            guard let ex = Program.exercise(set.exerciseID), !ex.isTimed, !ex.isAssisted else { return sum }
-            return sum + set.weight * Double(set.reps)
+            guard let ex = Program.exercise(set.exerciseID)?.done(by: s.personID) else { return sum }
+            return sum + set.volume(in: ex)
         }
         return total > 0 ? total : nil
     }
@@ -1310,40 +1329,23 @@ struct WorkoutView: View {
     }
 
     private func latestEntry(for ex: Exercise) -> WeightEntry? {
-        history(for: ex).last
+        history(for: ex).last { $0.load(in: ex) == ex.load }
     }
 
     private func previousEntry(for ex: Exercise) -> WeightEntry? {
-        history(for: ex).last { !Calendar.current.isDateInToday($0.date) }
+        history(for: ex).last { !Calendar.current.isDateInToday($0.date) && $0.load(in: ex) == ex.load }
     }
 
-    /// Suggest going up when the last workout hit the top of the rep range on every set at one weight,
-    /// or (without set logs) when the exercise was finished at the same weight two workouts in a row.
+    /// Suggest going up (or, on assisted moves, less help) when the last workout hit the top of the rep range on
+    /// every set at one weight, or (without set logs) when the exercise was finished at the same weight two workouts in a row.
     private func suggestion(for ex: Exercise, sessionsNeeded: Int = 1) -> Double? {
-        guard let p = person, let current = latestEntry(for: ex)?.weight, current > 0 || ex.isAssisted else { return nil }
+        guard let p = person, let current = latestEntry(for: ex)?.weight, current > 0 else { return nil }
         let cal = Calendar.current
 
-        let older = setsFor(ex).filter { !cal.isDateInToday($0.date) }
+        let older = setsFor(ex).filter { !cal.isDateInToday($0.date) && $0.load(in: ex) == ex.load }
         if !older.isEmpty {
-            let days = Set(older.map { cal.startOfDay(for: $0.date) }).sorted(by: >)
-            guard let top = ex.repTop, days.count >= sessionsNeeded else { return nil }
-            var weight: Double?
-            for d in days.prefix(sessionsNeeded) {
-                let sets = older.filter { cal.isDate($0.date, inSameDayAs: d) }
-                // A set rated "Max" (nothing left) means the weight isn't ready to go up yet.
-                guard sets.count >= ex.sets, let sw = sets.first?.weight,
-                      sets.allSatisfy({ $0.weight == sw && $0.reps >= top }),
-                      !sets.contains(where: { $0.effort == Effort.max.rawValue }) else { return nil }
-                if let weight, weight != sw { return nil }
-                weight = sw
-            }
-            guard let w = weight else { return nil }
-            if ex.isAssisted {
-                guard w > 0, w >= current else { return nil }
-                return max(0, w - Units.progressionStepLb(ex.step))
-            }
-            guard w >= current else { return nil }
-            return w + Units.progressionStepLb(ex.step)
+            guard let w = Progression.mastered(older, for: ex, sessions: sessionsNeeded), w >= current else { return nil }
+            return Progression.next(after: w, for: ex)
         }
 
         let doneDays = Set(sessions
@@ -1352,20 +1354,19 @@ struct WorkoutView: View {
             .map { cal.startOfDay(for: $0.startedAt) })
             .sorted(by: >)
         guard doneDays.count >= 2 else { return nil }
-        let hist = history(for: ex)
+        let hist = history(for: ex).filter { $0.load(in: ex) == ex.load }
         func weight(onDay day: Date) -> Double? {
             guard let endOfDay = cal.date(byAdding: .day, value: 1, to: day) else { return nil }
             return hist.last { $0.date < endOfDay }?.weight
         }
         guard weight(onDay: doneDays[0]) == current, weight(onDay: doneDays[1]) == current else { return nil }
-        if ex.isAssisted { return current > 0 ? max(0, current - Units.progressionStepLb(ex.step)) : nil }
-        return current + Units.progressionStepLb(ex.step)
+        return Progression.next(after: current, for: ex)
     }
 
     /// Auto-progression: the new weight to use today, if it's time to go up and nothing's logged yet today.
     private func autoTarget(for ex: Exercise) -> (weight: Double, note: String)? {
-        guard autoProgress, ex.weighted || ex.isAssisted,
-              !history(for: ex).contains(where: { Calendar.current.isDateInToday($0.date) }),
+        guard autoProgress, ex.load != .added || !ex.isTimed,
+              !history(for: ex).contains(where: { Calendar.current.isDateInToday($0.date) && $0.load(in: ex) == ex.load }),
               let old = latestEntry(for: ex)?.weight,
               let new = suggestion(for: ex, sessionsNeeded: max(1, autoProgressSessions)) else { return nil }
         let times = autoProgressSessions <= 1 ? "last time" : "\(autoProgressSessions) times in a row"
@@ -1395,10 +1396,10 @@ struct WorkoutView: View {
             let done = todaySets(for: ex).count
             let w = autoTarget(for: ex)?.weight ?? latestEntry(for: ex)?.weight
             let setNo = "Set \(min(done + 1, max(ex.sets, done + 1))) of \(ex.sets)"
-            let weightPart: String? = (w ?? 0) > 0 ? "\(formatWeight(w ?? 0)) \(Units.unit)" : nil
+            let weightPart: String? = (w ?? 0) > 0 ? loadText(w ?? 0, ex.load) : nil
             exerciseName = ex.name
             if ex.isTimed {
-                setText = ([setNo, ex.reps] + [weightPart.map { "+" + $0 }].compactMap { $0 }).joined(separator: " · ")
+                setText = ([setNo, ex.reps] + [weightPart].compactMap { $0 }).joined(separator: " · ")
             } else {
                 let reps = ex.repTop.map { "\($0)" } ?? ex.reps
                 setText = setNo + " · " + (weightPart.map { "\($0) × \(reps)" } ?? "\(reps) reps")
@@ -1419,11 +1420,13 @@ struct WorkoutView: View {
         if let v = value {
             if let e = todays.first {
                 e.weight = v
+                e.loadKind = LoadKinds.shared.stamp(for: ex, person: p.id)
             } else {
-                context.insert(WeightEntry(personID: p.id, exerciseID: ex.id, weight: v))
+                context.insert(WeightEntry(personID: p.id, exerciseID: ex.id, weight: v,
+                                           loadKind: LoadKinds.shared.stamp(for: ex, person: p.id)))
             }
         } else {
-            todays.forEach { context.delete($0) }
+            todays.filter { $0.load(in: ex) == ex.load }.forEach { context.delete($0) }
         }
     }
 }
@@ -1475,6 +1478,11 @@ struct ExerciseRow: View {
     let bestBefore: Double?
     let suggestion: Double?
     var autoNote: String? = nil
+    /// Help is down to nothing and every rep was done: the first weight to add.
+    var firstAdded: Double? = nil
+    var onFirstAdded: (Double) -> Void = { _ in }
+    /// Changes what the weight means (assisted, added…), and says what the earlier weights were.
+    var onSetLoad: (LoadKind, LoadKind) -> Void = { _, _ in }
     let tint: Color
     var focus: FocusState<String?>.Binding
     let onToggle: () -> Void
@@ -1496,6 +1504,8 @@ struct ExerciseRow: View {
     @State private var text = ""
     @State private var reps = 8
     @State private var showPlates = false
+    @State private var askingLoad: LoadKind?
+    @Environment(\.modelContext) private var modelContext
     @State private var editingNote = false
     @State private var noteDraft = ""
     @AppStorage(Units.key) private var useKg = false
@@ -1510,7 +1520,6 @@ struct ExerciseRow: View {
     private var weightStep: Double { Units.stepShown(forLbStep: exercise.step) }
     private var repStep: Int { exercise.isTimed ? 5 : 1 }
     private var repRange: ClosedRange<Int> { 1...(exercise.isTimed ? 600 : 100) }
-    private var weightUnit: String { exercise.isAssisted ? "\(Units.unit) assist" : exercise.weighted ? Units.unit : "\(Units.unit) added" }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -1595,6 +1604,24 @@ struct ExerciseRow: View {
                     .padding(.leading, indent)
             }
 
+            if let w = firstAdded {
+                Button { onFirstAdded(w) } label: {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Label("No help needed: try \(loadText(w, .added))", systemImage: "arrow.up.circle.fill")
+                            .font(.subheadline.bold())
+                        Text("Use a dip belt, or hold a dumbbell between your feet. Tap to switch to added weight.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
+                    .padding(10)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(Color.green.opacity(0.12), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+                }
+                .buttonStyle(.borderless)
+                .tint(.green)
+                .padding(.leading, indent)
+            }
+
             if let s = suggestion {
                 Button {
                     text = formatWeight(s)
@@ -1629,6 +1656,14 @@ struct ExerciseRow: View {
             Button { startNote() } label: {
                 Label(note == nil ? "Add a note" : "Edit note", systemImage: "note.text")
             }
+            if !LoadKindChip.shows(for: exercise) {
+                Menu {
+                    LoadKindButtons(exercise: exercise, person: personID, asking: $askingLoad, onPick: onSetLoad,
+                                    context: modelContext)
+                } label: {
+                    Label("Weight is: \(exercise.load.title.lowercased())", systemImage: exercise.load.symbol)
+                }
+            }
         } label: {
             SymbolBox(name: "ellipsis", size: Design.actionIcon)
                 .frame(width: Design.actionHeight, height: Design.actionHeight)
@@ -1636,6 +1671,7 @@ struct ExerciseRow: View {
                 .background(Design.tileFill, in: Circle())
         }
         .accessibilityLabel("More for \(exercise.name)")
+        .loadKindQuestion($askingLoad, exercise: exercise, onPick: onSetLoad)
         .sheet(isPresented: $showPlates) {
             PlateCalculatorSheet(totalLb: Units.parse(text) ?? current ?? 0)
         }
@@ -1678,15 +1714,22 @@ struct ExerciseRow: View {
     // MARK: Set table
 
     private var weightHeader: String {
-        exercise.isAssisted ? "ASSIST" : exercise.weighted ? Units.unit.uppercased() : "+\(Units.unit.uppercased())"
+        switch exercise.load {
+        case .weight: Units.unit.uppercased()
+        case .added: "+\(Units.unit.uppercased())"
+        case .assisted: "ASSIST"
+        }
     }
 
     private func previousText(_ i: Int) -> String {
         guard i < previous.count else { return "—" }
         let p = previous[i]
-        if exercise.isTimed { return p.weight > 0 ? "\(p.reps) s · \(formatWeight(p.weight))" : "\(p.reps) s" }
-        return "\(formatWeight(p.weight)) × \(p.reps)"
+        if exercise.isTimed { return p.weight > 0 ? "\(p.reps) s · \(number(p))" : "\(p.reps) s" }
+        return "\(number(p)) × \(p.reps)"
     }
+
+    /// A set's weight, with a sign when it was a different kind (help or added) from what the column shows.
+    private func number(_ s: SetEntry) -> String { loadNumber(s.weight, s.load(in: exercise), showing: exercise.load) }
 
     /// One row per set: done sets in green, the next one to do outlined and editable, the rest as planned.
     private var setTable: some View {
@@ -1746,7 +1789,7 @@ struct ExerciseRow: View {
                 if let effort { Text(effort.label).font(.caption2.weight(.bold)).foregroundStyle(effort.color) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
-            cell(Text(formatWeight(s.weight)), width: 70)
+            cell(Text(number(s)), width: 70)
             cell(Text("\(s.reps)"), width: 58)
             // How hard it was, or delete it, from the set's own check.
             Menu {
@@ -1761,7 +1804,7 @@ struct ExerciseRow: View {
             }
             // Says what was logged, for VoiceOver (and the UI test that checks typed reps are what's saved).
             .accessibilityLabel("Set \(s.setIndex), " + (exercise.isTimed ? "\(s.reps) seconds"
-                                : "\(formatWeight(s.weight)) \(Units.unit) × \(s.reps)") + ", done. Rate it or delete it")
+                                : "\(loadText(s.weight, s.load(in: exercise))) × \(s.reps)") + ", done. Rate it or delete it")
         }
         .padding(.vertical, 4).padding(.horizontal, 6)
         .background(Color.green.opacity(0.12), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
@@ -1772,7 +1815,7 @@ struct ExerciseRow: View {
             Text("\(todaySets.count + 1)").font(.subheadline.weight(.heavy)).frame(width: 28, alignment: .leading)
             Text(previousText(index)).font(.caption.monospacedDigit()).foregroundStyle(.secondary).lineLimit(1)
                 .frame(maxWidth: .infinity, alignment: .leading)
-            TextField(exercise.weighted ? "0" : "+0", text: $text)
+            TextField(exercise.load == .added ? "+0" : "0", text: $text)
                 .keyboardType(.decimalPad)
                 .multilineTextAlignment(.center)
                 .focused(focus, equals: exercise.id)
@@ -1820,6 +1863,9 @@ struct ExerciseRow: View {
             quickChip("+ \(formatShown(weightStep))") { stepWeight(weightStep) }
             if PlateMath.usesBarbell(exercise) {
                 quickChip("Plates") { showPlates = true }
+            }
+            if LoadKindChip.shows(for: exercise) {
+                LoadKindChip(exercise: exercise, person: personID, onPick: onSetLoad)
             }
             Spacer(minLength: 0)
         }
@@ -1942,9 +1988,8 @@ struct ExerciseRow: View {
 
     private func foldedText(logged: Int, planned: Int) -> String {
         guard logged > 0 else { return exercise.scheme }
-        if isDone, let top = todaySets.max(by: { setScore(weight: $0.weight, reps: $0.reps, exercise: exercise)
-                                                  < setScore(weight: $1.weight, reps: $1.reps, exercise: exercise) }) {
-            let best = exercise.isTimed ? "\(top.reps) s" : top.weight > 0 ? "\(formatWeight(top.weight)) × \(top.reps)" : "\(top.reps) reps"
+        if isDone, let top = todaySets.max(by: { ($0.score(in: exercise) ?? -1) < ($1.score(in: exercise) ?? -1) }) {
+            let best = exercise.isTimed ? "\(top.reps) s" : top.weight > 0 ? "\(number(top)) × \(top.reps)" : "\(top.reps) reps"
             return "\(plural(logged, "set")) · best \(best)"
         }
         return "\(logged) of \(planned) sets"
@@ -1952,7 +1997,7 @@ struct ExerciseRow: View {
 
     private func isTodaysPR(_ s: SetEntry) -> Bool {
         guard let best = bestBefore else { return false }
-        func score(_ x: SetEntry) -> Double { setScore(weight: x.weight, reps: x.reps, exercise: exercise) }
+        func score(_ x: SetEntry) -> Double { x.score(in: exercise) ?? -1 }
         let top = todaySets.max { score($0) < score($1) }
         return top?.id == s.id && score(s) > best
     }

@@ -79,8 +79,11 @@ final class WeightEntry {
     var exerciseID: String
     var weight: Double
     var date: Date
+    /// What the weight meant (a `LoadKind`); nil = logged before anyone picked, so it's whatever the exercise is.
+    var loadKind: String? = nil
 
-    init(personID: UUID, exerciseID: String, weight: Double, date: Date = .now) {
+    init(personID: UUID, exerciseID: String, weight: Double, date: Date = .now, loadKind: String? = nil) {
+        self.loadKind = loadKind
         self.personID = personID
         self.exerciseID = exerciseID
         self.weight = weight
@@ -113,8 +116,12 @@ final class SetEntry {
     var reps: Int
     /// How hard it felt, as reps left in the tank: 3 = easy (3+ left), 2 = good, 1 = hard, 0 = max. nil = not rated.
     var effort: Int? = nil
+    /// What the weight meant (a `LoadKind`); nil = logged before anyone picked, so it's whatever the exercise is.
+    var loadKind: String? = nil
 
-    init(personID: UUID, exerciseID: String, setIndex: Int, weight: Double, reps: Int, date: Date = .now) {
+    init(personID: UUID, exerciseID: String, setIndex: Int, weight: Double, reps: Int, date: Date = .now,
+         loadKind: String? = nil) {
+        self.loadKind = loadKind
         self.id = UUID()
         self.personID = personID
         self.exerciseID = exerciseID

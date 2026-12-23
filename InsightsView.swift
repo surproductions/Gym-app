@@ -233,13 +233,13 @@ struct CheckInSection: View {
         lines.append("\nLIFTS this week (best set) vs best before:")
         let weekSets = sets.filter { $0.date >= start }
         for id in Set(weekSets.map(\.exerciseID)).sorted() {
-            guard let ex = Program.exercise(id) else { continue }
+            guard let ex = Program.exercise(id)?.done(by: person.id) else { continue }
             let mine = weekSets.filter { $0.exerciseID == id }
-            let list = mine.sorted { $0.date < $1.date }.map { "\(formatPounds($0.weight))x\($0.reps)" }.joined(separator: ", ")
+            let list = mine.sorted { $0.date < $1.date }.map { $0.poundsText(in: ex) }.joined(separator: ", ")
             let bestBefore = sets.filter { $0.exerciseID == id && $0.date < start }
-                .max { setScore(weight: $0.weight, reps: $0.reps, exercise: ex) < setScore(weight: $1.weight, reps: $1.reps, exercise: ex) }
-            let tag = ex.isAssisted ? " (assisted: lower weight = better)" : ""
-            lines.append("- \(ex.name)\(tag) [target \(ex.scheme)]: \(list); previous best \(bestBefore.map { "\(formatPounds($0.weight))x\($0.reps)" } ?? "none")")
+                .max { ($0.score(in: ex) ?? -1) < ($1.score(in: ex) ?? -1) }
+            let tag = ex.load == .weight ? "" : " (bodyweight move: \"assist\" is help, so lower = better; + is added weight, so higher = better)"
+            lines.append("- \(ex.name)\(tag) [target \(ex.scheme)]: \(list); previous best \(bestBefore.map { $0.poundsText(in: ex) } ?? "none")")
         }
         if weekSets.isEmpty {
             let w = weights.filter { $0.date >= start }
@@ -250,9 +250,10 @@ struct CheckInSection: View {
         lines.append("\nCURRENT PROGRAM (exercise [sets x reps, weight step] current working weight):")
         for day in ProgramStore.shared.days {
             lines.append("\(day.title):")
-            for ex in day.exercises {
-                let w = weights.filter { $0.exerciseID == ex.id }.max { $0.date < $1.date }?.weight
-                let wText = ex.weighted ? (w.map { formatPounds($0) + " lb" + (ex.isAssisted ? " assist" : "") } ?? "no weight logged") : "bodyweight"
+            for slot in day.exercises {
+                let ex = slot.done(by: person.id)
+                let w = weights.filter { $0.exerciseID == ex.id && $0.load(in: ex) == ex.load }.max { $0.date < $1.date }?.weight
+                let wText = w.map { poundsText($0, ex.load) } ?? (ex.load == .added ? "bodyweight" : "no weight logged")
                 lines.append("  - \(ex.name) [\(ex.scheme), step \(formatPounds(ex.step)) lb]: \(wText)")
             }
         }
