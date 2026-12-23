@@ -206,6 +206,33 @@ final class FigGear {
         if !quiet { for i in 1..<pts.count { solids.append(Solid(shape: .rod(pts[i - 1], pts[i], r), center: (pts[i - 1] + pts[i]) / 2, part: part, material: paint, framed: !backdrop)) } }
     }
 
+    /// A flat strap all the way round, like a belt: points around the middle of its outside, and how tall it is.
+    func belt(_ pts: [Vec], tall: Float, thick: Float = 0.7) {
+        var c = Vec()
+        for q in pts { c += q / Float(pts.count) }
+        var p: [Vec] = [], n: [Vec] = [], t: [Int] = []
+        let sky = Vec(0, 1, 0)
+        for i in pts.indices {
+            let q = pts[i], before = pts[(i + pts.count - 1) % pts.count], after = pts[(i + 1) % pts.count]
+            let along = (after - before).unit
+            var out = sky.across(q - c).unit
+            out = sky.across(out - along * out.dot(along)).unit
+            let up = sky * (tall / 2), soft = sky * (tall / 2 - 0.4), inward = out * -thick
+            let low = q - up, high = q + up
+            p.append(low + inward); n.append(-sky)
+            p.append(low); n.append((out - sky).unit)
+            p.append(q - soft); n.append(out)
+            p.append(q + soft); n.append(out)
+            p.append(high); n.append((out + sky).unit)
+            p.append(high + inward); n.append(sky)
+        }
+        for i in pts.indices {
+            let a = i * 6, b = ((i + 1) % pts.count) * 6
+            for k in 0..<5 { t += [a + k, b + k, b + k + 1, a + k, b + k + 1, a + k + 1] }
+        }
+        add(p, n, t)
+    }
+
     /// A round weight plate with a raised rim and a steel hub, `o` at the middle of its thickness.
     func plate(_ o: Vec, along axis: Vec, _ r: Float, _ thick: Float) {
         let h = thick / 2, a = axis.unit

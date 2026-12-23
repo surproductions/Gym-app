@@ -98,6 +98,9 @@ extension FigMoves {
 
     // MARK: Holding
 
+    /// Standing tall with a dumbbell in each hand.
+    static let standingHold: FigMove = .hold(carrying).with { $0.dumbbells(size: 6.4, head: 7) }.seen(-34)
+
     /// Plates pinched between thumb and fingers.
     static let platePinch: FigMove = .hold(carrying.with { p in
         p.arms.raise = 13; p.arms.fist = 0.3; p.arms.wrist = 0; p.arms.turn = 0
@@ -307,12 +310,23 @@ extension FigMoves {
         g.post(Vec(0, 26, back), Vec(8, 52, 8)); g.post(Vec(0, 2.4, back), Vec(64, 4.8, 8))
     }
 
-    /// A weight plate hanging from a belt.
+    /// A weight plate on a chain from a dipping belt, resting against the front of the thighs.
     static func beltPlate(_ g: FigGear) {
         guard let b = FigureBody.current else { return }
-        let hip: (FigState) -> Vec = { st in st.place(Vec(0, 97, 15), on: Bone.pelvis, b) }
-        let low: (FigState) -> Vec = { st in hip(st) + Vec(0, -41, 9) }
-        for s in [Float(-1), 1] { g.moving({ st in .span(st.place(Vec(s * 15.5, 99.5, 7), on: Bone.pelvis, b), low(st) + Vec(0, 12, 0)) }) { g.with(.cable) { g.rod(Vec(0, 0, 0), Vec(1, 0, 0), 0.6, sides: 8) } } }
+        // Around the hips, a finger off the skin.
+        let hips: [(Float, Float)] = [(0, 14.4), (18, 14.7), (38, 16.8), (58, 17.8), (80, 17.6), (100, 16.2), (120, 15.0), (140, 12.9), (160, 10.4), (180, 8.6)]
+        var ring: [Vec] = []
+        for (a, r) in hips { ring.append(Vec(sin(rad(a)) * r, 100, cos(rad(a)) * r)) }
+        for (a, r) in hips.reversed() where a > 0 && a < 180 { ring.append(Vec(-sin(rad(a)) * r, 100, cos(rad(a)) * r)) }
+        g.moving({ st in Mat4(st.turn[Bone.pelvis], at: st.joint[Bone.pelvis] - st.turn[Bone.pelvis] * b.joint[Bone.pelvis]) }) { g.with(.belt) { g.belt(ring, tall: 5) } }
+        // The plate lies against whichever thigh is further forward.
+        let low: (FigState) -> Vec = { st in
+            let l = st.place(Vec(12, 66, 15.4), on: Bone.side(0) + Bone.thigh1, b), r = st.place(Vec(-12, 66, 15.4), on: Bone.side(1) + Bone.thigh1, b)
+            return Vec((l.x + r.x) / 2, (l.y + r.y) / 2, max(l.z, r.z) + 3.4)
+        }
+        for s in [Float(-1), 1] {
+            g.moving({ st in .span(st.place(Vec(s * 9.5, 99, 16.4), on: Bone.pelvis, b), low(st) + Vec(s * 0.8, 1.5, 2.2)) }) { g.with(.cable) { g.rod(Vec(0, 0, 0), Vec(1, 0, 0), 0.6, sides: 8) } }
+        }
         g.moving({ st in .move(low(st)) }) { g.plate(Vec(), along: Vec(0, 0, 1), 15, 4) }
     }
 }

@@ -34,6 +34,22 @@ extension FigMoves {
         .seen(-38, swing: 20)
     }
 
+    /// A packed backpack held by its straps.
+    static let backpackCurl: FigMove = .rep(out: 1.1, hold: 0.3, back: 1.4, rest: 0.35) { u in
+        stand.with { p in
+            p.lean = -3 * u; p.legs.at = Vec(13, 0, -2.5)
+            onBar(&p, 13.6, arc(Vec(0, 112.5, 5), 35, mix(33, 118, u)), under: true, elbows: Vec(0.35, -0.2, -1), wrist: mix(4, -4, u))
+        }
+    }
+    .with { g in
+        g.moving({ st in .move((st.grip[0] + st.grip[1]) / 2) }) {
+            g.with(.pad) { g.box(Vec(0, -22, 1.5), Vec(20, 34, 12), round: 5); g.box(Vec(0, -27, 8.4), Vec(15, 18, 5), round: 2.4) }
+            g.with(.accent) { g.box(Vec(0, -19.5, 11), Vec(12, 0.9, 0.8), round: 0.3) }
+            g.with(.belt) { for s in [Float(-1), 1] { g.tube([Vec(s * 7.5, -6, 0), Vec(s * 8.5, 0.5, 0), Vec(s * 14, 1, 0), Vec(s * 14.6, -8, 0), Vec(s * 9, -20, 0)], 1.05, bend: 4) } }
+        }
+    }
+    .seen(-38, swing: 20)
+
     static let cableCurl: FigMove = .rep(out: 1.0, hold: 0.3, back: 1.4, rest: 0.35) { u in
         stand.with { p in
             p.hips.z = -4; p.lean = -3; p.legs.at = Vec(12, 0, -6.5)
@@ -292,7 +308,7 @@ extension FigMoves {
                 if low {
                     p.arms.at = mix3(Vec(55, 92, 3), Vec(44, 113, 42), Vec(6, 140, 56), u); p.arms.axis = mix(Vec(0.2, 0.1, 1), Vec(0.85, 0.35, 0.3), u); p.arms.toward = mix(Vec(0.4, -0.4, -1), Vec(1, -0.9, -0.2), u)
                 } else {
-                    p.arms.at = mix3(Vec(75, 142, 6), Vec(56, 118, 45), Vec(6, 103, 57), u); p.arms.axis = mix(Vec(-0.1, 0.35, 1), Vec(-0.5, 0.75, 0.5), u); p.arms.toward = mix(Vec(0.3, 0.2, -1), Vec(1, 0.1, -0.35), u)
+                    p.arms.at = mix3(Vec(75, 142, 6), Vec(56, 118, 45), Vec(6, 103, 57), u); p.arms.axis = mix(Vec(-0.1, 0.35, 1), Vec(-0.5, 0.75, 0.5), u); p.arms.toward = mix(Vec(0.3, 0.2, -1), Vec(1, -0.9, -0.35), u)
                 }
             }
         }

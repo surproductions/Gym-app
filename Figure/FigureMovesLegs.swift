@@ -229,7 +229,7 @@ enum FigMoves {
         .seen(load == .bar ? -40 : -46)
     }
 
-    static func pistol(box: Bool) -> FigMove {
+    static func pistol(box: Bool, held: Bool = false) -> FigMove {
         .rep(out: 1.7, hold: 0.25, back: 1.3) { u in
             stand.with { p in
                 p.hips = Vec(mix(6, 8.5, u), mix(95, box ? 53 : 42, u), mix3(0, -13, box ? -23 : -18, u))
@@ -237,9 +237,16 @@ enum FigMoves {
                 p.legL.at = Vec(8.5, 0, -2.5); p.legL.toeOut = 6
                 p.legR.mode = .angles; p.legR.hip = 27 + (box ? 80 : 95) * u + 34 * u * (1 - u); p.legR.bend = mix(16, 8, u); p.legR.out = 3; p.legR.point = 4; p.legR.turn = 2
                 p.arms.raise = mix(12, 116, u); p.arms.plane = mix(55, 6, u); p.arms.elbow = 8; p.arms.fist = 0.25; p.arms.turn = -30 * u
+                if held {
+                    // One hand on a post for balance.
+                    p.armL.mode = .grip; p.armL.fist = 1; p.armL.at = Vec(27, 100, 36); p.armL.axis = Vec(0, 1, 0); p.armL.toward = Vec(0.7, -1, -0.2); p.armL.wrist = 6
+                }
             }
         }
-        .with { g in if box { g.woodBox(Vec(4, 22, -39), Vec(52, 44, 38)) } }
+        .with { g in
+            if box { g.woodBox(Vec(4, 22, -39), Vec(52, 44, 38)) }
+            if held { g.with(.chrome) { g.rod(Vec(27, 2, 36), Vec(27, 168, 36), 1.7, sides: 20) }; g.post(Vec(27, 1.6, 36), Vec(26, 3.2, 34)) }
+        }
         .seen(-52)
     }
 

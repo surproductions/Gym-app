@@ -183,7 +183,7 @@ extension FigMoves {
             // The hips stay put and the ribs roll down toward them; the hands stay beside the forehead.
             p.hips = Vec(0, 45.5, -16); p.lean = mix(18, 32, u); p.bend = mix(8, 62, u); p.chin = mix(0, 16, u)
             kneel(&p.legL, x: 11, z: -44); p.legR = p.legL
-            p.arms.mode = .grip; p.arms.space = .head; p.arms.at = Vec(8.5, 12, 20.5); p.arms.axis = Vec(-0.2, 0.2, 1); p.arms.toward = Vec(0.6, -1, 0.3); p.arms.wrist = 2
+            p.arms.mode = .grip; p.arms.space = .head; p.arms.at = Vec(7.6, 22, 12.5); p.arms.axis = Vec(-0.2, 0.6, 1); p.arms.toward = Vec(0.8, -1, 0.3); p.arms.wrist = 2
         }
     }
     .with { g in
@@ -236,7 +236,7 @@ extension FigMoves {
     static let sidePlank: FigMove = .hold(FigPose().with { p in
         p.hips = Vec(0, 42.6, 0); p.tilt = 74; p.look = -8
         p.legs.mode = .angles; p.legs.hip = 0; p.legs.bend = 2; p.legs.turn = 0; p.legs.point = 4
-        p.legL.out = -0.8; p.legR.out = -7.8
+        p.legL.out = -1; p.legR.out = -6.4
         p.armL.mode = .grip; p.armL.at = Vec(49, 5.2, 35.5); p.armL.axis = Vec(0, 1, 0); p.armL.toward = Vec(0.95, -0.33, -0.4); p.armL.wrist = 2
         handOnHip(&p.armR)
     })

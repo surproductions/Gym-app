@@ -3,10 +3,11 @@ import Foundation
 extension FigMoves {
     // MARK: Pull-ups
 
-    enum PullStyle { case regular, chinUp, slow, scapular, hang, assisted, assistedChin, weighted }
+    enum PullStyle { case regular, chinUp, slow, slowChin, scapular, hang, assisted, assistedChin, weighted, weightedChin }
 
     static func pullUp(_ style: PullStyle = .regular) -> FigMove {
-        let bar: Float = 218, under = style == .chinUp || style == .assistedChin, helped = style == .assisted || style == .assistedChin, wide: Float = under ? 19 : 33
+        let bar: Float = 218, under = [.chinUp, .slowChin, .assistedChin, .weightedChin].contains(style), wide: Float = under ? 19 : 33
+        let helped = style == .assisted || style == .assistedChin, slow = style == .slow || style == .slowChin
         func body(_ u: Float) -> FigPose {
             FigPose().with { p in
                 let drop: Float = under ? 66.8 : 65
@@ -33,12 +34,12 @@ extension FigMoves {
             move = .rep(out: 0.8, hold: 0.5, back: 0.9, rest: 0.35) { u in
                 body(0).with { $0.hips.y += 5.5 * u; $0.arms.shrug = mix(14, -8, u); $0.lean = -5 * u; $0.bend = -4 * u }
             }
-        default: move = .rep(out: 1.3, hold: 0.3, back: style == .slow ? 3.4 : 1.6, rest: 0.4, body)
+        default: move = .rep(out: 1.3, hold: 0.3, back: slow ? 3.4 : 1.6, rest: 0.4, body)
         }
         return move.with { g in
             g.pullUpBar(y: bar, z: 0)
             if helped { kneePad(g, back: -62) }
-            if style == .weighted { beltPlate(g) }
+            if style == .weighted || style == .weightedChin { beltPlate(g) }
         }
         .seen(helped ? -52 : (under ? -40 : -34))
     }
@@ -62,7 +63,7 @@ extension FigMoves {
 
     // MARK: Pulldown and rows
 
-    static func latPulldown(oneArm: Bool = false) -> FigMove {
+    static func latPulldown(oneArm: Bool = false, under: Bool = false) -> FigMove {
         let hips = Vec(0, 57, 0), top = Vec(0, 222, 17)
         return FigMove.rep(out: 1.2, hold: 0.35, back: 1.5, rest: 0.3) { u in
             FigPose().with { p in
@@ -73,7 +74,8 @@ extension FigMoves {
                     p.armR.mode = .grip; p.armR.at = mix3(Vec(13, 163.5, 17), Vec(20, 138, 16), Vec(23, 111, 12), u); p.armR.axis = Vec(mix(-0.7, -0.1, u), 0, 1); p.armR.toward = Vec(0.7, -1, -0.2); p.armR.wrist = 4; p.armR.shrug = 12 * (1 - u)
                     p.armL.mode = .flat; p.armL.space = .world; p.armL.at = Vec(17, 79.9, 26); p.armL.axis = Vec(-0.25, 0, 1); p.armL.palm = Vec(0, -1, 0); p.armL.fist = 0.42; p.armL.toward = Vec(1, -0.8, -0.6)
                 } else {
-                    onBar(&p, 38, Vec(0, mix(161, 113.5, u), mix3(12, 14.5, 9.5, u)), elbows: mix(Vec(1, -0.4, 0.2), Vec(0.8, -1, -0.25), u), wrist: 4)
+                    onBar(&p, under ? 19 : 38, Vec(0, mix(under ? 165 : 161, 113.5, u), mix3(12, 14.5, under ? 11 : 9.5, u)), under: under,
+                          elbows: under ? mix(Vec(0.35, -0.2, 1), Vec(0.3, -1, -0.2), u) : mix(Vec(1, -0.4, 0.2), Vec(0.8, -1, -0.25), u), wrist: 4)
                     p.arms.shrug = 12 * (1 - u)
                 }
             }
@@ -259,12 +261,13 @@ extension FigMoves {
     static let pullApart: FigMove = .rep(out: 1.0, hold: 0.35, back: 1.2) { u in
         stand.with { p in
             p.legs.at = Vec(13, 0, -2.5)
-            p.arms.raise = 88; p.arms.plane = mix(9, 84, u); p.arms.elbow = mix(8, 10, u); p.arms.toward = Vec(mix(-1, 0, u), 0, 1); p.arms.turn = mix(-88, -80, u); p.arms.fist = 1; p.arms.wrist = 0
+            p.arms.raise = 88; p.arms.plane = mix(9, 79, u); p.arms.elbow = mix(8, 12, u); p.arms.toward = Vec(mix(-1, 0, u), 0, 1); p.arms.turn = mix(-88, -80, u); p.arms.fist = 1; p.arms.wrist = 0
             p.bend = -3 * u
         }
     }
     .with { g in
-        g.band({ $0.grip[1] }, { $0.grip[0] })
+        // The band runs from the thumb side of one fist to the other's.
+        g.band({ $0.grip[1] + $0.gripAxis[1] * 5.2 }, { $0.grip[0] + $0.gripAxis[0] * 5.2 })
         for s in 0..<2 { g.moving({ st in .along(st.gripAxis[s], at: st.grip[s]) }) { g.with(.accent) { g.rod(Vec(-5.4, 0, 0), Vec(5.4, 0, 0), 1.2, sides: 14) } } }
     }
     .seen(-28, swing: 22)
