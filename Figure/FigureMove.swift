@@ -14,15 +14,26 @@ struct FigMove {
     var yaw: Float = -42
     var swing: Float = 22
     var pitch: Float = 8
+    /// For a repetition: how far along it is at a time, 0 to 1. The pose depends on nothing else, so a few pictures
+    /// along the way make the whole loop.
+    var progress: ((Float) -> Float)?
+    /// Whether it only holds a position.
+    var still = false
+    /// The moment that shows best what it is.
+    var best: Float = 0
 
     /// A repetition: rest, go out, hold, come back. `path` gives the pose for how far along it is, from 0 to 1; speed
     /// eases in and out by itself.
     static func rep(out: Float = 1.4, hold: Float = 0.3, back: Float = 1.1, rest: Float = 0.4, _ path: @escaping (Float) -> FigPose) -> FigMove {
-        FigMove(seconds: rest + out + hold + back) { t in
-            var u: Float = 0
-            if t < rest { u = 0 } else if t < rest + out { u = ease((t - rest) / out) } else if t < rest + out + hold { u = 1 } else { u = 1 - ease((t - rest - out - hold) / back) }
-            return path(u)
+        let along: (Float) -> Float = { t in
+            if t < rest { return 0 }
+            if t < rest + out { return ease((t - rest) / out) }
+            return t < rest + out + hold ? 1 : 1 - ease((t - rest - out - hold) / back)
         }
+        var m = FigMove(seconds: rest + out + hold + back) { t in path(along(t)) }
+        m.progress = along
+        m.best = rest + out + hold / 2
+        return m
     }
 
     /// From one pose to another and back.
@@ -42,10 +53,12 @@ struct FigMove {
 
     /// A held position that breathes.
     static func hold(_ p: FigPose, seconds: Float = 3.6) -> FigMove {
-        FigMove(seconds: seconds) { t in
+        var m = FigMove(seconds: seconds) { t in
             let b = 0.5 - 0.5 * cos(2 * .pi * t / seconds)
             return p.with { $0.bend += 1.4 * b; $0.hips.y += 0.25 * b }
         }
+        m.still = true
+        return m
     }
 
     /// Slow at both ends, like a controlled lift.
@@ -91,10 +104,12 @@ struct FigView {
     var target: Vec
     var distance: Float
 
-    /// - Parameters:
-    ///   - turns: the sides it will be watched from, in degrees around the figure.
-    ///   - margin: how much of the picture to leave free around it.
-    init(_ move: FigMove, _ body: FigureBody, gear: FigGear, turns: [Float], pitch: Float, aspect: Float, margin: Float = 0.06, samples: Int = 9) {
+    init(_ move: FigMove, _ body: FigureBody, gear: FigGear, turns: [Float], pitch: Float, aspect: Float, margin: Float = 0.06) {
+        self.init(Self.space(move, body, gear: gear), turns: turns, pitch: pitch, aspect: aspect, margin: margin)
+    }
+
+    /// The room an exercise takes: balls around the body and the corners of the equipment, all through a repetition.
+    static func space(_ move: FigMove, _ body: FigureBody, gear: FigGear, samples: Int = 9) -> [(Vec, Float)] {
         var pts: [(Vec, Float)] = []
         for k in 0..<samples {
             let st = move.state(body, at: Double(move.seconds) * Double(k) / Double(samples))
@@ -111,6 +126,13 @@ struct FigView {
                 }
             }
         }
+        return pts
+    }
+
+    /// - Parameters:
+    ///   - turns: the sides it will be watched from, in degrees around the figure.
+    ///   - margin: how much of the picture to leave free around it.
+    init(_ pts: [(Vec, Float)], turns: [Float], pitch: Float, aspect: Float, margin: Float = 0.06) {
         // For each side: slide the camera until everything fits, then keep the farthest and the average middle.
         let tall = tan(rad(FigCamera.angle) / 2) * (1 - margin * 2), wide = tall * aspect
         var lo = Vec(repeating: .infinity), hi = Vec(repeating: -.infinity)
@@ -135,5 +157,42 @@ struct FigView {
         }
         target = at
         distance = dist
+    }
+}
+
+/// The camera for one exercise in a picture of one shape. Through the slow turn it stays put, so nothing seems to grow or
+/// shrink; turned farther by a finger it moves back or in until everything still fits.
+struct FigOrbit {
+    private let move: FigMove
+    private let base: FigView
+    private var ring: [FigView] = []
+    private static let steps = 12
+
+    init(_ move: FigMove, _ body: FigureBody, gear: FigGear, aspect: Float, margin: Float = 0.06, allRound: Bool = true) {
+        self.move = move
+        let pts = FigView.space(move, body, gear: gear)
+        base = FigView(pts, turns: allRound ? [move.yaw - move.swing, move.yaw, move.yaw + move.swing] : [move.yaw], pitch: move.pitch, aspect: aspect, margin: margin)
+        guard allRound else { return }
+        for k in 0..<Self.steps { ring.append(FigView(pts, turns: [Float(k) * 360 / Float(Self.steps)], pitch: move.pitch, aspect: aspect, margin: margin + 0.015)) }
+    }
+
+    /// The middle of everything, for the shadow on the floor.
+    var middle: Vec { base.target }
+
+    func camera(yaw: Float) -> FigCamera {
+        var away = (yaw - move.yaw).truncatingRemainder(dividingBy: 360)
+        if away > 180 { away -= 360 }; if away < -180 { away += 360 }
+        let far = ramp(abs(away), move.swing, move.swing + 45)
+        var v = base
+        if far > 0, !ring.isEmpty {
+            let n = Float(Self.steps)
+            var at = (yaw / 360 * n).truncatingRemainder(dividingBy: n)
+            if at < 0 { at += n }
+            let i = Int(at) % Self.steps, j = (i + 1) % Self.steps, t = ramp(at - Float(Int(at)), 0, 1)
+            let a = ring[i], b = ring[j]
+            v.target = mix(base.target, mix(a.target, b.target, t), far)
+            v.distance = mix(base.distance, max(base.distance * 0.92, mix(a.distance, b.distance, t)), far)
+        }
+        return FigCamera(target: v.target, distance: v.distance, yaw: yaw, pitch: move.pitch)
     }
 }

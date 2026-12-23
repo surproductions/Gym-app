@@ -67,7 +67,12 @@ enum FigMoves {
         .seen(-46, swing: 14)
     }
 
-    static let singleLegDeadlift: FigMove = .rep(out: 1.8, hold: 0.3, back: 1.4) { u in
+    static func singleLegDeadlift(_ held: Held = .dumbbells) -> FigMove {
+        .rep(out: 1.8, hold: 0.3, back: 1.4) { u in singleLegHinge(u, held) }
+            .with { if held != .none { $0.dumbbells() } }.seen(-62, swing: 16)
+    }
+
+    private static func singleLegHinge(_ u: Float, _ held: Held) -> FigPose {
         carrying.with { p in
             p.hips = Vec(7 * u + 1, mix3(95.2, 94.4, 92, u), mix(0, -9, u))
             p.lean = 74 * u; p.bend = 3 * u; p.chin = -12 * u
@@ -79,9 +84,9 @@ enum FigMoves {
             p.arms.mode = .grip; p.arms.at = Vec(mix(30, 23, u), s.y - mix(61.5, 60, u), s.z - mix(0.5, 1, u) + 9 * sin(.pi * u))
             p.armL.at.x += p.hips.x; p.armR.at.x -= p.hips.x
             p.arms.axis = mix(Vec(0, 0, 1), Vec(-0.8, 0, 0.6), u); p.arms.toward = Vec(0.5, 0, -1); p.arms.wrist = 2
+            if held == .none { p.arms.fist = 0.35 }
         }
     }
-    .with { $0.dumbbells() }.seen(-62, swing: 16)
 
     static let deadlift: FigMove = .rep(out: 1.5, hold: 0.35, back: 1.4, rest: 0.45) { u in
         stand.with { p in
@@ -268,19 +273,26 @@ enum FigMoves {
         .seen(-56, swing: 18)
     }
 
-    static let bulgarianSplitSquat: FigMove = .rep(out: 1.5, hold: 0.25, back: 1.2) { u in
+    static func bulgarianSplitSquat(_ held: Held = .dumbbells) -> FigMove {
+        .rep(out: 1.5, hold: 0.25, back: 1.2) { u in splitSquat(u, held) }
+            .with { g in
+                if held != .none { g.dumbbells() }
+                crossBench(g, z: -67)
+            }
+            .seen(-58, swing: 18)
+    }
+
+    private static func splitSquat(_ u: Float, _ held: Held) -> FigPose {
         carrying.with { p in
             p.hips = Vec(2, mix(90, 57, u), mix(-8, -17, u))
             p.lean = mix(7, 17, u); p.chin = -8 * u
             p.legL.at = Vec(10, 0, 20); p.legL.toeOut = 5
             p.legR.at = Vec(9, 42, -70); p.legR.toeOut = 0; p.legR.heel = mix(44, 62, u); p.legR.knee = Vec(0, -0.7, 0.4)
+            if held == .none {
+                p.arms.mode = .grip; p.arms.space = .pelvis; p.arms.at = Vec(20.5, 14.5, 4); p.arms.axis = Vec(-0.3, 0.35, 1); p.arms.toward = Vec(1, 0, -0.5); p.arms.wrist = 30; p.arms.fist = 0.75
+            }
         }
     }
-    .with { g in
-        g.dumbbells()
-        crossBench(g, z: -67)
-    }
-    .seen(-58, swing: 18)
 
     static func crossBench(_ g: FigGear, z: Float, top: Float = 42, wide: Float = 104) {
         g.plainPad(Vec(0, top - 3.4, z), Vec(wide, 6.8, 29))
