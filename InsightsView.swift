@@ -27,7 +27,7 @@ struct VolumeSection: View {
         for s in weekSets { if let ex = Program.exercise(s.exerciseID) { add(ex, 1) } }
         // Workouts ticked off without set logs still count their planned sets.
         for session in sessions where session.isFinished && week.contains(session.startedAt) {
-            let day = Program.day(session.dayID)
+            let day = Program.day(of: session)
             for slot in day.exercises where session.completedIDs.contains(slot.id) {
                 let exID = session.swaps[slot.id] ?? slot.id
                 let logged = weekSets.contains { $0.exerciseID == exID && cal.isDate($0.date, inSameDayAs: session.startedAt) }
@@ -206,7 +206,8 @@ struct CheckInSection: View {
     private func prompt() -> String {
         let cal = Calendar.current
         let now = Date.now
-        let start = cal.date(byAdding: .day, value: -7, to: cal.startOfDay(for: now)) ?? now
+        // Today and the six days before, the same seven the training days and water are counted on.
+        let start = cal.date(byAdding: .day, value: -6, to: cal.startOfDay(for: now)) ?? now
         let df = DateFormatter()
         df.dateFormat = "EEE MMM d"
         var lines: [String] = []
@@ -226,7 +227,7 @@ struct CheckInSection: View {
         let week = sessions.filter { $0.isFinished && $0.startedAt >= start }.sorted { $0.startedAt < $1.startedAt }
         lines.append("\nWORKOUTS (last 7 days, \(week.count) done, \(planned) planned training days; training weekdays: \(trainingDays.sorted()) where 1=Sun):")
         for s in week {
-            lines.append("- \(df.string(from: s.startedAt)): \(Program.day(s.dayID).title), \(s.completedIDs.count)/\(s.totalCount) exercises, \(Int(s.duration / 60)) min")
+            lines.append("- \(df.string(from: s.startedAt)): \(Program.day(of: s).title), \(s.completedIDs.count)/\(s.totalCount) exercises, \(Int(s.duration / 60)) min")
         }
 
         // Lifts

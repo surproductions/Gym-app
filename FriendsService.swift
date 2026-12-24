@@ -34,6 +34,13 @@ struct FriendSnapshot: Codable {
     struct PR: Codable, Identifiable {
         var exercise: String; var weight: Double; var reps: Int; var date: Date; var assisted: Bool; var timed: Bool
         var id: String { exercise }
+
+        /// "185 lb × 5", "45s", or "12 reps" with nothing but your body.
+        var text: String {
+            if timed { return "\(reps)s" }
+            if weight <= 0 { return plural(reps, "rep") }
+            return "\(formatWeight(weight)) \(Units.unit)\(assisted ? " assist" : "") × \(reps)"
+        }
     }
     struct Lift: Codable, Identifiable {
         var exercise: String; var points: [Point]
@@ -61,7 +68,7 @@ struct FriendSnapshot: Codable {
 
         let mine = sessions.filter { $0.personID == person.id && $0.isFinished }.sorted { $0.startedAt < $1.startedAt }
         let workouts = mine.filter { $0.startedAt >= since(90) }.map {
-            Workout(date: $0.startedAt, day: Program.day($0.dayID).title, done: $0.completedIDs.count,
+            Workout(date: $0.startedAt, day: Program.day(of: $0).title, done: $0.completedIDs.count,
                     total: $0.totalCount, minutes: Int($0.duration / 60), avgHR: $0.avgHeartRate)
         }
 
@@ -121,7 +128,7 @@ struct FriendSnapshot: Codable {
 
         let liveSession = sessions.first { $0.personID == person.id && !$0.isFinished && now.timeIntervalSince($0.startedAt) < 4 * 3600 }
         let live = liveSession.map {
-            Live(day: Program.day($0.dayID).title, startedAt: $0.startedAt, done: $0.completedIDs.count, total: $0.totalCount)
+            Live(day: Program.day(of: $0).title, startedAt: $0.startedAt, done: $0.completedIDs.count, total: $0.totalCount)
         }
 
         return FriendSnapshot(

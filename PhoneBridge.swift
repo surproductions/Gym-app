@@ -62,7 +62,7 @@ final class PhoneBridge: NSObject, WCSessionDelegate {
         // shows the workout it would start, and logging from the Watch saves the old one first.
         let open = sessions.first { !$0.isFinished }
         let live = open?.isStale == true ? nil : open
-        let day = live.map { Program.day($0.dayID) } ?? Self.dayForNewWorkout(sessions, person: person, closing: open)
+        let day = live.map { Program.day(of: $0) } ?? Self.dayForNewWorkout(sessions, person: person, closing: open)
         let sets = ((try? context.fetch(FetchDescriptor<SetEntry>())) ?? []).filter { $0.personID == person.id }
         let weights = ((try? context.fetch(FetchDescriptor<WeightEntry>(sortBy: [SortDescriptor(\.date)]))) ?? [])
             .filter { $0.personID == person.id }
@@ -132,7 +132,7 @@ final class PhoneBridge: NSObject, WCSessionDelegate {
                n > 0 { return }   // sent twice
             let s = Self.session(context, person: person, at: date, slotID: slotID)
             // As many sets as planned today (fewer when short on time).
-            if let today = TodayPlan(day: Program.day(s.dayID), session: s, person: person.id).exercise(slotID: slotID),
+            if let today = TodayPlan(day: Program.day(of: s), session: s, person: person.id).exercise(slotID: slotID),
                today.id == ex.id { ex.sets = today.sets }
             Self.logSet(context, in: s, person: person, slotID: slotID, ex: ex, weight: weight, reps: reps, at: date, id: id)
         case WatchKeys.heartLive:

@@ -74,9 +74,8 @@ enum Feed {
                                      reaction: "your \(w.day.components(separatedBy: " ").first ?? "workout") day"))
             }
             for p in s.prs ?? [] where p.date >= since {
-                let what = p.timed ? "\(p.reps)s" : "\(formatWeight(p.weight)) \(Units.unit)\(p.assisted ? " assist" : "") × \(p.reps)"
                 out.append(FeedEvent(id: "\(f.id)-pr-\(p.exercise)-\(p.date.timeIntervalSince1970)", friend: f, date: p.date, icon: "trophy.fill", color: .yellow,
-                                     title: "\(f.name) hit a PR 🏆", detail: "\(p.exercise): \(what)", reaction: "that \(p.exercise) PR"))
+                                     title: "\(f.name) hit a PR 🏆", detail: "\(p.exercise): \(p.text)", reaction: "that \(p.exercise) PR"))
             }
             for c in s.cardio ?? [] where c.start >= since {
                 out.append(FeedEvent(id: "\(f.id)-c-\(c.id)", friend: f, date: c.start, icon: c.icon, color: .green,

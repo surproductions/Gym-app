@@ -514,7 +514,7 @@ struct FriendDetailView: View {
                         HStack {
                             Text(p.exercise).font(.subheadline)
                             Spacer()
-                            Text(p.timed ? "\(p.reps)s" : "\(formatWeight(p.weight)) \(Units.unit)\(p.assisted ? " assist" : "") × \(p.reps)")
+                            Text(p.text)
                                 .font(.subheadline.monospacedDigit().bold())
                         }
                     }

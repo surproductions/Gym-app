@@ -316,7 +316,7 @@ struct ContentView: View {
 
     /// Every exercise name the app knows; changes when exercises are added, renamed or swapped in.
     private var exerciseNames: String {
-        Program.allExercises.map(\.name).joined(separator: "|")
+        Program.usedExercises.map(\.name).joined(separator: "|")
     }
 
     private func latestBodyWeight(_ p: Person) -> Double? { bodies.filter { $0.personID == p.id }.max { $0.date < $1.date }?.weight }
@@ -437,7 +437,7 @@ struct ResumeAccessoryContent: View {
     @Environment(\.tabViewBottomAccessoryPlacement) private var placement
 
     var body: some View {
-        let day = Program.day(session.dayID)
+        let day = Program.day(of: session)
         let total = max(1, session.totalCount)
         let done = min(session.completedIDs.count, total)
         let inline = placement == .inline

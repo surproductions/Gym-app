@@ -481,7 +481,7 @@ struct DayDetailSheet: View {
                 if !daySessions.isEmpty {
                     Section("Logged") {
                         ForEach(daySessions) { s in
-                            let d = Program.day(s.dayID)
+                            let d = Program.day(of: s)
                             HStack {
                                 Circle().fill(d.color).frame(width: 10, height: 10)
                                 VStack(alignment: .leading) {

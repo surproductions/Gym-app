@@ -166,8 +166,8 @@ final class EdgeCaseTests: XCTestCase {
 
     func testASwapFromNowOnReachesEveryDay() throws {
         let store = ProgramStore.shared
-        let days = store.days, extras = store.extras
-        defer { store.days = days; store.extras = extras }
+        let days = store.days, extras = store.extras, past = store.past
+        defer { store.days = days; store.extras = extras; store.setPast(past) }
         store.days = PlanLibrary.ppl6.days
         store.extras = []
         // On both push days, and one of them has its own number of sets.
@@ -186,6 +186,64 @@ final class EdgeCaseTests: XCTestCase {
         store.replace(bench, with: other)
         XCTAssertEqual(store.days[0].exercises[0].id, "bench")
         XCTAssertFalse(store.extras.contains { $0.id == "bench" }, "It's still in the program")
+    }
+
+    func testAnEditCountsOnEveryDay() throws {
+        let store = ProgramStore.shared
+        let days = store.days, past = store.past
+        defer { store.days = days; store.setPast(past) }
+        store.days = PlanLibrary.ppl6.days
+        store.days[0].exercises[2].name = "Incline smith press"
+        store.days[0].exercises[2].step = 2.5
+        store.days[0].exercises[2].sets = 6
+        store.matchOtherDays(store.days[0].exercises[2])
+        XCTAssertEqual(store.days[3].exercises[0].name, "Incline smith press")
+        XCTAssertEqual(store.days[3].exercises[0].step, 2.5)
+        XCTAssertEqual(store.days[3].exercises[0].sets, 3, "Sets are each day's own")
+    }
+
+    // MARK: History after changing the program
+
+    func testHistoryStaysWhenTheProgramChanges() throws {
+        let store = ProgramStore.shared
+        let days = store.days, extras = store.extras, past = store.past
+        defer { store.days = days; store.extras = extras; store.setPast(past) }
+        store.extras = []
+        store.setPast(.init())
+        let own = Exercise.custom(name: "Zercher carry test")
+        store.days = [WorkoutDay(id: "d-mine", short: "Mine", title: "My own day", exercises: [own])]
+        store.setPast(.init())
+        // Another plan: the old day and its exercise are out of the program, but not forgotten.
+        store.days = PlanLibrary.ppl6.days
+        XCTAssertEqual(store.past.days.map(\.id), ["d-mine"])
+        XCTAssertEqual(Program.exercise(own.id)?.name, own.name)
+        XCTAssertTrue(Program.allExercises.contains { $0.id == own.id })
+        XCTAssertFalse(Program.usedExercises.contains { $0.id == own.id })
+        XCTAssertEqual(store.exerciseNamed("zercher carry test", like: own).id, own.id, "Used again, its history goes on")
+
+        func title(_ dayID: String, finished: Bool = true) -> String {
+            let s = Session(personID: UUID(), dayID: dayID, totalCount: 1)
+            if finished { s.endedAt = .now }
+            return Program.day(of: s).title
+        }
+        XCTAssertEqual(title("d-mine"), "My own day")
+        XCTAssertEqual(title("ppl-legs1"), "Legs (heavy)")
+        XCTAssertEqual(title("ul-u2"), "Upper Volume", "From another plan, switched before days were kept")
+        XCTAssertEqual(title("gone"), "Workout")
+        XCTAssertEqual(title("gone", finished: false), "Push (heavy)")
+
+        // It travels with a backup, and doesn't replace what the phone already knows.
+        let file = try Backup.read(Backup.encoder.encode(Backup.make(context: self.store())))
+        XCTAssertEqual(file.past, store.past)
+        store.setPast(.init())
+        store.mergePast(try XCTUnwrap(file.past))
+        store.mergePast(try XCTUnwrap(file.past))
+        XCTAssertEqual(store.past.days.map(\.id), ["d-mine"])
+        XCTAssertEqual(store.past.exercises.map(\.id), [own.id])
+
+        // Back in the program, there's nothing to keep for it twice.
+        store.days[0].exercises.append(own)
+        XCTAssertEqual(Program.allExercises.filter { $0.id == own.id }.count, 1)
     }
 
     // MARK: The Watch

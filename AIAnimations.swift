@@ -194,7 +194,7 @@ final class AIMoves {
         Task { @MainActor in
             repeat {
                 rerun = false
-                for ex in Program.allExercises where autoMade < Self.autoLimit && Self.autoOn {
+                for ex in Program.usedExercises where autoMade < Self.autoLimit && Self.autoOn {
                     let k = Self.key(ex.name)
                     guard !k.isEmpty, !working.contains(k), !ExerciseMoves.hasOwnMove(ex) else { continue }
                     if let f = failed[k], Date.now.timeIntervalSince(f) < 86_400 { continue }

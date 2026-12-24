@@ -75,9 +75,48 @@ final class ProgramStore {
     private static let key = "programV1"
     private static let extrasKey = "programExtrasV1"
 
-    var days: [WorkoutDay] { didSet { save() } }
+    var days: [WorkoutDay] { didSet { keepRemoved(from: oldValue); save() } }
     /// Exercises used as swaps that aren't in the program, kept so their history and charts stay.
     var extras: [Exercise] { didSet { save() } }
+
+    /// Days and exercises that were in the program before (another plan, deleted, reset): past workouts keep their
+    /// name, and what was logged on those exercises stays in Progress.
+    struct Past: Codable, Equatable {
+        var days: [WorkoutDay] = []
+        var exercises: [Exercise] = []
+    }
+    private static let pastKey = "programPastV1"
+    private(set) var past = Past()
+
+    private func keepRemoved(from old: [WorkoutDay]) {
+        let dayIDs = Set(days.map(\.id)), exerciseIDs = Set(days.flatMap(\.exercises).map(\.id))
+        var new = past
+        for d in old where !dayIDs.contains(d.id) {
+            new.days.removeAll { $0.id == d.id }
+            new.days.append(d)
+        }
+        for e in old.flatMap(\.exercises) where !exerciseIDs.contains(e.id) {
+            new.exercises.removeAll { $0.id == e.id }
+            new.exercises.append(e)
+        }
+        setPast(new)
+    }
+
+    /// Adds what a backup kept, without replacing anything this phone knows.
+    func mergePast(_ other: Past) {
+        var new = past
+        new.days += other.days.filter { d in !(days + past.days).contains { $0.id == d.id } }
+        new.exercises += other.exercises.filter { e in
+            !(days.flatMap(\.exercises) + extras + past.exercises).contains { $0.id == e.id }
+        }
+        setPast(new)
+    }
+
+    func setPast(_ new: Past) {
+        guard new != past else { return }
+        past = new
+        if let data = try? JSONEncoder().encode(new) { UserDefaults.standard.set(data, forKey: Self.pastKey) }
+    }
 
     private init() {
         let d = UserDefaults.standard
@@ -95,6 +134,9 @@ final class ProgramStore {
             extras = saved
         } else {
             extras = []
+        }
+        if let data = d.data(forKey: Self.pastKey), let saved = try? JSONDecoder().decode(Past.self, from: data) {
+            past = saved
         }
 
         // One-time move to the 5-day, Monday–Friday split.
@@ -126,6 +168,20 @@ final class ProgramStore {
         for i in extras.indices where extras[i].id == id && extras[i].load != kind { extras[i].load = kind }
     }
 
+    /// Its name, muscles and weight jumps are about the exercise, not the day: an edit counts on every day it's on.
+    /// Sets, reps and rest are each day's own.
+    func matchOtherDays(_ ex: Exercise) {
+        var new = days
+        for d in new.indices {
+            for e in new[d].exercises.indices where new[d].exercises[e].id == ex.id {
+                new[d].exercises[e].name = ex.name
+                new[d].exercises[e].muscles = ex.muscles
+                new[d].exercises[e].step = ex.step
+            }
+        }
+        if new != days { days = new }
+    }
+
     /// Swaps an exercise for another from now on, on every day it's on (a 6-day split has some on two). A day that has
     /// the other one already keeps both as they are.
     func replace(_ slot: Exercise, with choice: Exercise) {
@@ -150,7 +206,8 @@ final class ProgramStore {
     /// Finds an existing exercise by name (program or extras) or creates a new extra for it.
     func exerciseNamed(_ name: String, like template: Exercise) -> Exercise {
         let trimmed = name.trimmingCharacters(in: .whitespaces)
-        if let e = (days.flatMap(\.exercises) + extras).first(where: { $0.name.lowercased() == trimmed.lowercased() }) {
+        if let e = (days.flatMap(\.exercises) + extras + past.exercises)
+            .first(where: { $0.name.lowercased() == trimmed.lowercased() }) {
             return e
         }
         var e = Exercise.custom(name: trimmed)
@@ -245,23 +302,53 @@ final class ProgramStore {
 enum Program {
     static var days: [WorkoutDay] { ProgramStore.shared.days }
 
-    /// Every exercise the app knows, including swaps no longer in the program.
+    /// Every exercise the app knows, including swaps and ones no longer in the program.
     static var allExercises: [Exercise] {
+        let store = ProgramStore.shared
+        var seen = Set<String>()
+        return (store.days.flatMap(\.exercises) + store.extras + store.past.exercises + builtIn)
+            .filter { seen.insert($0.id).inserted }
+    }
+
+    /// The ones in use: the program's, swaps and the travel versions.
+    static var usedExercises: [Exercise] {
         var seen = Set<String>()
         return (ProgramStore.shared.days.flatMap(\.exercises) + ProgramStore.shared.extras + TravelCatalog.all)
             .filter { seen.insert($0.id).inserted }
     }
 
+    /// The ones that come with the app: every plan's and the travel versions.
+    private static let builtIn: [Exercise] = PlanLibrary.all.flatMap(\.days).flatMap(\.exercises) + TravelCatalog.all
+    private static let builtInByID = Dictionary(builtIn.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+
     static func day(_ id: String) -> WorkoutDay {
         days.first { $0.id == id } ?? days.first ?? ProgramStore.defaultDays[0]
     }
 
-    static func index(of id: String) -> Int {
-        days.firstIndex { $0.id == id } ?? 0
+    /// The day a workout was, also when that day isn't in the program any more (`day` gives the first one then, and
+    /// every workout from before a plan switch had that day's name).
+    static func day(of s: Session) -> WorkoutDay {
+        if let known = pastDay(s.dayID) { return known }
+        return s.isFinished ? WorkoutDay(id: s.dayID, short: "Workout", title: "Workout", exercises: []) : day(s.dayID)
     }
 
+    /// A day by id: this program's, one it had before or another plan's. nil when nothing has it.
+    static func pastDay(_ id: String) -> WorkoutDay? {
+        days.first { $0.id == id } ?? ProgramStore.shared.past.days.first { $0.id == id }
+            ?? PlanLibrary.all.lazy.flatMap(\.days).first { $0.id == id }
+    }
+
+    /// Its place in the program, for its number and colour (in its own plan, for a day from another one).
+    static func index(of id: String) -> Int {
+        days.firstIndex { $0.id == id }
+            ?? PlanLibrary.all.lazy.compactMap { $0.days.firstIndex { $0.id == id } }.first ?? 0
+    }
+
+    /// The same exercise `allExercises` has, without making the whole list: it's asked for once per logged set.
     static func exercise(_ id: String) -> Exercise? {
-        allExercises.first { $0.id == id }
+        let store = ProgramStore.shared
+        for d in store.days { if let e = d.exercises.first(where: { $0.id == id }) { return e } }
+        return store.extras.first { $0.id == id } ?? store.past.exercises.first { $0.id == id } ?? builtInByID[id]
     }
 }
 

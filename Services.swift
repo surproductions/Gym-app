@@ -51,10 +51,10 @@ enum SnapshotWriter {
         var current = next
         var status = WidgetSnapshot.Status.none
         if let live {
-            current = Program.day(live.dayID)
+            current = Program.day(of: live)
             status = .inProgress
         } else if let t = todays.last {
-            current = Program.day(t.dayID)
+            current = Program.day(of: t)
             status = todays.contains(where: \.isComplete) ? .full : .partial
         }
 

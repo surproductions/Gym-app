@@ -100,7 +100,7 @@ enum WorkoutNudges {
     /// Saves what Keep going needs (the workout's name, which workout, whether it's all done) and returns the name.
     @discardableResult
     static func remember(_ s: Session) -> String {
-        let title = Program.day(s.dayID).title
+        let title = Program.day(of: s).title
         let d = UserDefaults.standard
         d.set(title, forKey: titleKey)
         d.set(s.id.uuidString, forKey: openSessionKey)

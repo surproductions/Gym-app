@@ -71,6 +71,8 @@ struct BackupFile: Codable {
     var exerciseNotes: [String: String]? = nil
     // Added in version 6: what each person's weight means per exercise ("personID|exerciseID" → LoadKind).
     var exerciseLoads: [String: String]? = nil
+    // Added in version 7: days and exercises no longer in the program, for the names and charts of past workouts.
+    var past: ProgramStore.Past? = nil
     /// Damaged entries left out while reading the file (never saved in it).
     var skipped = 0
 
@@ -78,7 +80,7 @@ struct BackupFile: Codable {
     /// and older versions of the app ignore sections they don't know.
     enum CodingKeys: String, CodingKey {
         case app, version, exportedAt, people, sessions, weights, bodyWeights, settings
-        case sets, foods, program, extras, water, aiAnimations, friends, exerciseNotes, exerciseLoads
+        case sets, foods, program, extras, water, aiAnimations, friends, exerciseNotes, exerciseLoads, past
     }
 
     var summary: String {
@@ -127,6 +129,7 @@ extension BackupFile {
         friends = list(.friends)
         exerciseNotes = try? c.decodeIfPresent([String: String].self, forKey: .exerciseNotes)
         exerciseLoads = try? c.decodeIfPresent([String: String].self, forKey: .exerciseLoads)
+        past = try? c.decodeIfPresent(ProgramStore.Past.self, forKey: .past)
         skipped = skippedCount
     }
 }
@@ -224,7 +227,7 @@ enum Backup {
         let foods = try context.fetch(FetchDescriptor<FoodEntry>())
         let d = UserDefaults.standard
         return BackupFile(
-            version: 6,
+            version: 7,
             people: people.map {
                 .init(id: $0.id, name: $0.name, goalWeight: $0.goalWeight, createdAt: $0.createdAt,
                       calorieTarget: $0.calorieTarget, proteinTarget: $0.proteinTarget, waterGoal: $0.waterGoal,
@@ -262,7 +265,8 @@ enum Backup {
             aiAnimations: AIMoves.shared.specs.isEmpty ? nil : AIMoves.shared.specs,
             friends: friendKeys(people.map(\.id)),
             exerciseNotes: ExerciseNotes.shared.all.isEmpty ? nil : ExerciseNotes.shared.all,
-            exerciseLoads: LoadKinds.shared.all.isEmpty ? nil : LoadKinds.shared.all
+            exerciseLoads: LoadKinds.shared.all.isEmpty ? nil : LoadKinds.shared.all,
+            past: ProgramStore.shared.past == .init() ? nil : ProgramStore.shared.past
         )
     }
 
@@ -350,8 +354,9 @@ enum Backup {
         func exerciseID(_ name: String) -> String? {
             exercises.first { $0.name.lowercased() == name.lowercased() || $0.id == name }?.id
         }
+        let days = Program.days + ProgramStore.shared.past.days + PlanLibrary.all.flatMap(\.days)
         func day(_ name: String) -> WorkoutDay? {
-            Program.days.first { $0.title.lowercased() == name.lowercased() || $0.id == name }
+            days.first { $0.title.lowercased() == name.lowercased() || $0.id == name }
         }
 
         let df = DateFormatter()
@@ -520,6 +525,8 @@ enum Backup {
         for ex in file.extras ?? [] where !Program.allExercises.contains(where: { $0.id == ex.id }) {
             store.extras.append(ex)
         }
+        // Version 7: what earlier programs had, for past workouts.
+        if let past = file.past { store.mergePast(past) }
         // Version 3: AI animations (ones already on this phone are kept).
         let addedAnimations = AIMoves.shared.merge(file.aiAnimations ?? [:])
         // Version 5: exercise notes (notes already on this phone are kept).
@@ -556,7 +563,6 @@ enum Backup {
     static func csv(context: ModelContext) throws -> String {
         let people = Dictionary(uniqueKeysWithValues: try context.fetch(FetchDescriptor<Person>()).map { ($0.id, $0.name) })
         let exercises = Dictionary(uniqueKeysWithValues: Program.allExercises.map { ($0.id, $0.name) })
-        let dayNames = Dictionary(uniqueKeysWithValues: Program.days.map { ($0.id, $0.title) })
         let weights = try context.fetch(FetchDescriptor<WeightEntry>(sortBy: [SortDescriptor(\.date)]))
         let sessions = try context.fetch(FetchDescriptor<Session>(sortBy: [SortDescriptor(\.startedAt)]))
         let bodies = try context.fetch(FetchDescriptor<BodyWeight>(sortBy: [SortDescriptor(\.date)]))
@@ -575,7 +581,7 @@ enum Backup {
         }
         out += "\nWORKOUTS\nDate,Person,Workout,Exercises done,Total exercises,Status,Minutes\n"
         for s in sessions where s.isFinished {
-            out += [df.string(from: s.startedAt), q(people[s.personID] ?? "?"), q(dayNames[s.dayID] ?? s.dayID),
+            out += [df.string(from: s.startedAt), q(people[s.personID] ?? "?"), q(Program.pastDay(s.dayID)?.title ?? s.dayID),
                     "\(s.completedIDs.count)", "\(s.totalCount)", s.isComplete ? "All done" : "Partial",
                     "\(Int((s.duration / 60).rounded()))"].joined(separator: ",") + "\n"
         }

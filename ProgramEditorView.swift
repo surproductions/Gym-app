@@ -223,6 +223,7 @@ struct ExerciseEditorView: View {
         .onDisappear {
             if exercise.name.trimmingCharacters(in: .whitespaces).isEmpty { exercise.name = savedName }
             if exercise.reps.trimmingCharacters(in: .whitespaces).isEmpty { exercise.reps = savedReps }
+            ProgramStore.shared.matchOtherDays(exercise)
         }
         .navigationBarTitleDisplayMode(.inline)
     }

@@ -47,7 +47,7 @@ enum CoachContext {
                 let l = list.sorted { $0.setIndex < $1.setIndex }.map { $0.poundsText(in: ex) }.joined(separator: ",")
                 return "\(ex.name): \(l)"
             }.joined(separator: "; ")
-            lines.append("- \(df.string(from: s.startedAt)) \(Program.day(s.dayID).short): \(s.completedIDs.count)/\(s.totalCount) exercises, \(Int(s.duration / 60)) min. \(detail)")
+            lines.append("- \(df.string(from: s.startedAt)) \(Program.day(of: s).short): \(s.completedIDs.count)/\(s.totalCount) exercises, \(Int(s.duration / 60)) min. \(detail)")
         }
 
         let foodDays = Dictionary(grouping: foods.filter { $0.date >= start }) { cal.startOfDay(for: $0.date) }

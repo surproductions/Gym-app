@@ -74,7 +74,7 @@ struct WorkoutView: View {
         return sessions.first { $0.personID == p.id && $0.endedAt == nil }
     }
 
-    private var day: WorkoutDay { Program.day(activeSession?.dayID ?? selectedDayID) }
+    private var day: WorkoutDay { activeSession.map(Program.day(of:)) ?? Program.day(selectedDayID) }
 
     var body: some View {
         NavigationStack {
@@ -717,7 +717,7 @@ struct WorkoutView: View {
 
     /// A workout left open from an earlier day: finish it with sensible times, or pick it back up now.
     private func staleCard(_ s: Session) -> some View {
-        let d = Program.day(s.dayID)
+        let d = Program.day(of: s)
         return VStack(alignment: .leading, spacing: 12) {
             HStack(spacing: 12) {
                 SymbolBox(name: "clock.arrow.circlepath", size: 18)
@@ -2252,7 +2252,7 @@ struct ResumeWorkoutBar: View {
     let onResume: () -> Void
 
     var body: some View {
-        let day = Program.day(session.dayID)
+        let day = Program.day(of: session)
         let total = max(1, session.totalCount)
         let done = min(session.completedIDs.count, total)
         Button(action: onResume) {
