@@ -240,6 +240,8 @@ struct WorkoutView: View {
                 VStack(spacing: 0) {
                     Color.clear.frame(height: 0)
                         .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { clock.listTop = $0 }
+                        .onAppear { clock.isShowing = true }
+                        .onDisappear { clock.isShowing = false }
                     // Not for a workout left open from an earlier day: its clock would read a day or more, and Finish
                     // there would save it that long. The Unfinished workout card (Finish & save / Resume) handles it.
                     if let s = activeSession, staleSession == nil {
@@ -2100,13 +2102,35 @@ struct FinishPill: View {
     /// Which card has the say: the day card, or the workout card once it has taken its place. The other one may still
     /// be on its way out.
     @ObservationIgnored var isLive = false
+    /// Whether the Workout tab itself is showing. Its cards also go when another tab opens, without any scrolling.
+    @ObservationIgnored var isShowing = true
     /// Where the visible part of the list starts (just under the navigation bar), in screen coordinates.
     @ObservationIgnored var listTop: CGFloat = 0
+    /// How many of each card the list holds (two day cards while one slides in for the other), and where each was last.
+    @ObservationIgnored private var cards = [false: 0, true: 0]
+    @ObservationIgnored private var bottoms: [Bool: CGFloat] = [:]
 
-    fileprivate func moved(bottom: CGFloat, live: Bool) {
-        guard live == isLive else { return }
-        let hidden = bottom < listTop + 10
-        if hidden != isHidden { isHidden = hidden }
+    func moved(bottom: CGFloat, live: Bool) {
+        bottoms[live] = bottom
+        tell(bottom < listTop + 10, live)
+    }
+
+    func came(live: Bool) {
+        cards[live, default: 0] += 1
+        if let bottom = bottoms[live] { tell(bottom < listTop + 10, live) }
+    }
+
+    /// The list lets go of a card that has scrolled away. After a quick flick that's the only sign: from one frame to
+    /// the next the card is gone, and it never gets to say that its clock went first.
+    func left(live: Bool) {
+        cards[live] = max(0, cards[live, default: 0] - 1)
+        DispatchQueue.main.async { [self] in
+            if isShowing, cards[live] == 0 { tell(true, live) }
+        }
+    }
+
+    private func tell(_ hidden: Bool, _ live: Bool) {
+        if live == isLive, hidden != isHidden { isHidden = hidden }
     }
 }
 
@@ -2114,6 +2138,8 @@ private extension View {
     /// The clock counts as out of sight once this has scrolled away at the top of the list.
     func tells(_ clock: CardClock, live: Bool) -> some View {
         onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { clock.moved(bottom: $0, live: live) }
+            .onAppear { clock.came(live: live) }
+            .onDisappear { clock.left(live: live) }
     }
 }
 

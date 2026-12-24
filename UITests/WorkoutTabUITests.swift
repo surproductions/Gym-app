@@ -96,7 +96,7 @@ final class WorkoutTabUITests: XCTestCase {
         XCTAssertTrue(openAll.waitForExistence(timeout: 10), "No Open all")
         openAll.tap()
         XCTAssertTrue(app.buttons["Fold all"].waitForExistence(timeout: 5), "Open all didn't open everything")
-        let floating = app.otherElements["Floating timer"]
+        let floating = app.descendants(matching: .any).matching(identifier: "Floating timer").firstMatch
         XCTAssertFalse(floating.exists, "A timer without a workout")
         app.swipeUp()
         app.swipeUp()
@@ -113,7 +113,14 @@ final class WorkoutTabUITests: XCTestCase {
         let dayCard = app.staticTexts["Day 1 of 5"]
         XCTAssertFalse(dayCard.exists && dayCard.isHittable, "The day card should have scrolled away")
         check.tap()
-        XCTAssertTrue(floating.waitForExistence(timeout: 10), "The workout started, but its clock is nowhere on screen")
+        if !floating.waitForExistence(timeout: 10) {
+            // What is there instead, for the log.
+            let clock = app.staticTexts["Workout time"].firstMatch, finish = app.buttons["Finish workout"]
+            let first = checks.allElementsBoundByIndex.first { $0.isHittable }
+            return XCTFail("The workout started, but its clock is nowhere on screen. Card's clock: \(clock.exists ? "\(clock.frame)" : "none"), "
+                + "Finish: \(finish.count), day card: \(dayCard.exists), first check: \(first.map { "\($0.frame)" } ?? "none"), "
+                + "rest or log bar: \(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'done'")).count)")
+        }
         tries = 0
         while floating.exists && tries < 10 {
             app.swipeDown()
