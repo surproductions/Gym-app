@@ -180,6 +180,17 @@ final class FigureTests: XCTestCase {
         XCTAssertTrue(bad.isEmpty, "Flashes: " + bad.map(\.what).joined(separator: ", "))
     }
 
+    /// A sheet of pictures holds each one where it belongs, just as it looks when it's drawn alone.
+    func testSheetKeepsPicturesApart() throws {
+        let artist = try XCTUnwrap(FigureArtist(), "The figure can't be drawn"), move = try XCTUnwrap(FigLibrary.move("dumbbell curl"))
+        let times = [0, 0.5, 1, 1.5, 2], sheet = try XCTUnwrap(Film(move, artist, at: times, size: 90, columns: 3))
+        for (k, t) in times.enumerated() {
+            let alone = try XCTUnwrap(Film(move, artist, at: [t], size: 90))
+            XCTAssertGreaterThan(alone.solid(0), 0.05)
+            XCTAssertLessThan(sheet.difference(k, from: alone), 0.002, "Picture \(k)")
+        }
+    }
+
     // MARK: Animations Claude makes
 
     /// Every example in the prompt is one the app itself can show.
@@ -265,6 +276,19 @@ final class Film {
         var n = 0
         for y in 0..<size { for x in 0..<size where p[from + y * stride + x * 4 + 3] > 150 { n += 1 } }
         return Double(n) / Double(size * size)
+    }
+
+    /// How much of picture `k` isn't the same as the only picture of another film.
+    func difference(_ k: Int, from other: Film) -> Double {
+        let p = CFDataGetBytePtr(data)!, q = CFDataGetBytePtr(other.data)!, from = start(k)
+        var n = 0
+        for y in 0..<size {
+            for x in 0..<size * 4 {
+                let mine = Int(p[from + y * stride + x]), its = Int(q[y * other.stride + x])
+                if abs(mine - its) > 8 { n += 1 }
+            }
+        }
+        return Double(n) / Double(size * size * 4)
     }
 
     /// How much of the figure in picture `k` has a color that isn't within two pixels of the same spot in the picture

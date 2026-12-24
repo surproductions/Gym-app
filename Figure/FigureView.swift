@@ -183,27 +183,27 @@ final class FigureArtist {
     }
 
     /// Several pictures side by side on one sheet, `columns` to a row. Waits for the chip: not for the main thread.
+    ///
+    /// Each is drawn by itself and then put in its place. Two dozen bodies at once are more triangles than a phone's chip
+    /// can hold, and with nowhere to put the half-finished picture (`scratch`) it would give up on all of them.
     func sheet(_ stage: FigureStage, _ scenes: [FigScene], width: Int, height: Int, columns: Int) -> CGImage? {
         let rows = (scenes.count + columns - 1) / columns
         let w = width * columns, h = height * rows
-        let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: Self.pixel, width: max(1, w), height: max(1, h), mipmapped: false)
+        let d = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: Self.pixel, width: max(1, width), height: max(1, height), mipmapped: false)
         d.usage = .renderTarget
         d.storageMode = .private
         let stride = (w * 4 + 255) / 256 * 256
-        guard !scenes.isEmpty, let s = surfaces(width: w, height: h), let target = device.makeTexture(descriptor: d),
-              let out = device.makeBuffer(length: stride * h, options: .storageModeShared), let buffer = queue.makeCommandBuffer(),
-              let e = buffer.makeRenderCommandEncoder(descriptor: pass(s, into: target)) else { return nil }
+        guard !scenes.isEmpty, let s = surfaces(width: width, height: height), let target = device.makeTexture(descriptor: d),
+              let out = device.makeBuffer(length: stride * (h + 1), options: .storageModeShared), let buffer = queue.makeCommandBuffer() else { return nil }
         for (i, scene) in scenes.enumerated() {
-            let x = i % columns * width, y = i / columns * height
-            e.setViewport(MTLViewport(originX: Double(x), originY: Double(y), width: Double(width), height: Double(height), znear: 0, zfar: 1))
-            e.setScissorRect(MTLScissorRect(x: x, y: y, width: width, height: height))
+            guard let e = buffer.makeRenderCommandEncoder(descriptor: pass(s, into: target)) else { return nil }
             encode(stage, scene, e)
+            e.endEncoding()
+            guard let copy = buffer.makeBlitCommandEncoder() else { return nil }
+            copy.copy(from: target, sourceSlice: 0, sourceLevel: 0, sourceOrigin: MTLOrigin(x: 0, y: 0, z: 0), sourceSize: MTLSize(width: width, height: height, depth: 1),
+                      to: out, destinationOffset: i / columns * height * stride + i % columns * width * 4, destinationBytesPerRow: stride, destinationBytesPerImage: stride * height)
+            copy.endEncoding()
         }
-        e.endEncoding()
-        guard let copy = buffer.makeBlitCommandEncoder() else { return nil }
-        copy.copy(from: target, sourceSlice: 0, sourceLevel: 0, sourceOrigin: MTLOrigin(x: 0, y: 0, z: 0), sourceSize: MTLSize(width: w, height: h, depth: 1),
-                  to: out, destinationOffset: 0, destinationBytesPerRow: stride, destinationBytesPerImage: stride * h)
-        copy.endEncoding()
         buffer.commit()
         buffer.waitUntilCompleted()
         guard buffer.status == .completed, let space = CGColorSpace(name: CGColorSpace.sRGB),
@@ -475,6 +475,8 @@ final class FigureCanvas: UIView {
     private var surfaces: FigureArtist.Surfaces?
     private var link: CADisplayLink?
     private var began: CFTimeInterval = 0
+    /// The moment last shown. Time never goes back, whatever asks for a picture.
+    private var clock: CFTimeInterval = 0
     private var asked = 0
     private var drawn = false
     /// The angle and time last drawn, so a figure that holds still isn't drawn again and again.
@@ -492,8 +494,14 @@ final class FigureCanvas: UIView {
         metal.colorspace = CGColorSpace(name: CGColorSpace.sRGB)
         metal.framebufferOnly = true
         metal.allowsNextDrawableTimeout = true
+        // While its frame changes, the picture from before isn't stretched.
+        metal.contentsGravity = .resizeAspect
         metal.opacity = 0
+        NotificationCenter.default.addObserver(self, selector: #selector(cameBack), name: UIApplication.willEnterForegroundNotification, object: nil)
     }
+
+    /// Back on screen: draw again, even a figure that holds still.
+    @objc private func cameBack() { last = nil }
 
     required init?(coder: NSCoder) { nil }
 
@@ -504,12 +512,8 @@ final class FigureCanvas: UIView {
         self.fps = fps
         self.plays = plays
         turn.spins = spins
-        if new {
-            turn.aim(at: move)
-            prepare()
-        } else {
-            tick()
-        }
+        // Anything else that changed shows with the next frame.
+        if new { prepare() }
     }
 
     // MARK: Getting ready
@@ -534,7 +538,11 @@ final class FigureCanvas: UIView {
                     self.orbit = orbit
                     self.orbitShape = shape
                     self.last = nil
-                    if !same { self.began = CACurrentMediaTime() }
+                    if !same {
+                        // Not any earlier: the exercise before plays on until now.
+                        self.turn.aim(at: stage.move)
+                        self.began = max(self.clock, CACurrentMediaTime())
+                    }
                     self.start()
                     self.tick()
                 }
@@ -592,7 +600,8 @@ final class FigureCanvas: UIView {
             let want = Float(quick ? 120 : fps)
             if link.preferredFrameRateRange.preferred != want { link.preferredFrameRateRange = CAFrameRateRange(minimum: min(30, want), maximum: want, preferred: want) }
         }
-        let now = link?.targetTimestamp ?? CACurrentMediaTime()
+        let now = max(clock, link?.targetTimestamp ?? CACurrentMediaTime())
+        clock = now
         let angle = turn.angle(at: now)
         let time = plays ? now - began : Double(stage.move.best)
         if let last, last.angle == angle, last.time == time, last.style == style { return }
@@ -695,13 +704,14 @@ final class FigureClips {
 
     func ready(_ key: NSString) -> FigureClip? { store.object(forKey: key) }
 
-    func make(_ move: FigMove, _ style: FigureStyle, pixels: Int, still: Bool, then use: @escaping (FigureClip) -> Void) {
+    /// Gives nothing when it couldn't be drawn: the system stops an app that isn't on screen from using the chip.
+    func make(_ move: FigMove, _ style: FigureStyle, pixels: Int, still: Bool, then use: @escaping (FigureClip?) -> Void) {
         let key = Self.key(move, style, pixels: pixels, still: still)
         FigureArtist.whenReady { artist in
             self.queue.async {
                 // Another row may have asked for the same one.
-                guard let clip = self.store.object(forKey: key) ?? FigureClip.make(move, style, pixels: pixels, still: still, artist) else { return }
-                self.store.setObject(clip, forKey: key, cost: clip.cost)
+                let clip = self.store.object(forKey: key) ?? FigureClip.make(move, style, pixels: pixels, still: still, artist)
+                if let clip { self.store.setObject(clip, forKey: key, cost: clip.cost) }
                 DispatchQueue.main.async { use(clip) }
             }
         }
@@ -723,12 +733,20 @@ final class FigureThumbView: UIView {
     private var still = false
     private var key: NSString?
     private var clip: FigureClip?
+    private var misses = 0
 
     override init(frame: CGRect) {
         super.init(frame: frame)
         isUserInteractionEnabled = false
         layer.contentsGravity = .resizeAspect
         layer.minificationFilter = .trilinear
+        NotificationCenter.default.addObserver(self, selector: #selector(cameBack), name: UIApplication.didBecomeActiveNotification, object: nil)
+    }
+
+    /// One that couldn't be drawn while the app was away gets another go.
+    @objc private func cameBack() {
+        misses = 0
+        refresh()
     }
 
     required init?(coder: NSCoder) { nil }
@@ -760,6 +778,13 @@ final class FigureThumbView: UIView {
         if let had = FigureClips.shared.ready(want) { return put(had, fade: false) }
         FigureClips.shared.make(move, style, pixels: pixels, still: still) { [weak self] clip in
             guard let self, self.key == want else { return }
+            guard let clip else {
+                self.key = nil
+                self.misses += 1
+                if self.misses < 3 { DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in self?.refresh() } }
+                return
+            }
+            self.misses = 0
             self.put(clip, fade: true)
         }
     }
