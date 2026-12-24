@@ -529,7 +529,7 @@ struct WorkoutView: View {
                                           startPoint: .topLeading, endPoint: .bottomTrailing))
             }
         }
-        .shadow(color: tint.opacity(0.32), radius: 14, y: 6)
+        // No shadow: the list cuts it off at the sides of the row.
         .contentShape(shape)
         .simultaneousGesture(daySwipe)
         .id(day.id)
