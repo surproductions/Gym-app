@@ -133,7 +133,7 @@ struct GymWidgetView: View {
                     .foregroundStyle(.white.opacity(0.7))
                     .lineLimit(1)
                 Spacer(minLength: 0)
-                WaterRow(water: WidgetWater(entry.snap))
+                WaterRow(water: WidgetWater(entry.snap, at: entry.date))
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }

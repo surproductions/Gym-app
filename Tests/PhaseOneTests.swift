@@ -50,6 +50,20 @@ final class PhaseOneTests: XCTestCase {
         XCTAssertEqual(PlateMath.perSide(total: 45, bar: 45, plates: PlateMath.lbPlates).plates, [])
     }
 
+    /// The program's own bench press is "Bench press (or DB press)": that used to count as a dumbbell lift.
+    func testWhichLiftsUseABarbell() {
+        for name in ["Bench press (or DB press)", "Overhead press", "Barbell or cable row", "Squat (or leg press)",
+                     "Romanian deadlift", "EZ-bar or barbell curl", "Hip thrust", "Incline barbell press",
+                     "Close-grip bench press", "Upright row"] {
+            XCTAssertTrue(PlateMath.namesBarbell(name), name)
+        }
+        for name in ["Incline dumbbell press", "Dumbbell bench press (or floor press)", "Machine chest press", "Goblet squat",
+                     "Leg press", "Hack squat", "Bulgarian split squat", "Arnold press", "T-bar row", "Seated cable row",
+                     "Chest-supported row", "Landmine press", "Lat pulldown", "Biceps curl", "Medicine ball throw"] {
+            XCTAssertFalse(PlateMath.namesBarbell(name), name)
+        }
+    }
+
     func testWarmupsRampUpUnderTheWorkingWeight() {
         UserDefaults.standard.set(false, forKey: Units.key)
         let bench = Exercise(id: "bench", name: "Bench press", sets: 4, reps: "6–8", weighted: true, rest: 150, step: 5)

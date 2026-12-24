@@ -169,35 +169,11 @@ struct BodyWeightProgress: View {
         return byDay.map { LiftPoint(date: $0.key, weight: $0.value) }.sorted { $0.date < $1.date }
     }
 
-    /// Pounds per day from a least-squares line through the last 8 weeks.
-    private var trend: (slope: Double, intercept: Double)? {
-        guard let lastDate = points.last?.date,
-              let cutoff = Calendar.current.date(byAdding: .day, value: -56, to: lastDate) else { return nil }
-        let recent = points.filter { $0.date >= cutoff }
-        guard recent.count >= 2, let first = recent.first?.date,
-              lastDate.timeIntervalSince(first) >= 3 * 86_400 else { return nil }
-        let xs = recent.map { $0.date.timeIntervalSince(first) / 86_400 }
-        let ys = recent.map(\.weight)
-        let n = Double(xs.count)
-        let mx = xs.reduce(0, +) / n, my = ys.reduce(0, +) / n
-        let sxx = zip(xs, xs).reduce(0) { $0 + ($1.0 - mx) * ($1.1 - mx) }
-        guard sxx > 0 else { return nil }
-        let sxy = zip(xs, ys).reduce(0) { $0 + ($1.0 - mx) * ($1.1 - my) }
-        let slope = sxy / sxx
-        // Express the line relative to the latest date so projections start from "now".
-        let lastX = lastDate.timeIntervalSince(first) / 86_400
-        return (slope, my + slope * (lastX - mx))
+    private var trend: (slope: Double, current: Double)? {
+        weightTrend(points.map { (date: $0.date, weight: $0.weight) })
     }
 
-    private var projectedDate: Date? {
-        guard let goal = person.goalWeight, let t = trend, let lastDate = points.last?.date else { return nil }
-        // Works for gaining (goal above, trending up) and losing (goal below, trending down).
-        let gaining = goal > t.intercept
-        guard (gaining && t.slope > 0.005) || (!gaining && t.slope < -0.005) else { return nil }
-        let days = (goal - t.intercept) / t.slope
-        guard days < 3 * 365 else { return nil }
-        return lastDate.addingTimeInterval(days * 86_400)
-    }
+    private var projectedDate: Date? { goalDate(person.goalWeight, trend: trend, from: points.last?.date) }
 
     var body: some View {
         Section {
@@ -221,13 +197,19 @@ struct BodyWeightProgress: View {
             Text("Body weight")
         } footer: {
             if !points.isEmpty, projectedDate == nil, person.goalWeight != nil {
-                Text(trend == nil
-                     ? "Log your weight a few times over at least 3 days to get a projected goal date."
-                     : (person.goalWeight ?? 0) >= (points.last?.weight ?? 0)
-                        ? "You're not trending up yet, so there's no projected date. Eat a bit more each day to start gaining."
-                        : "You're not trending down yet, so there's no projected date. Eat a bit less each day to start losing.")
+                Text(whyNoDate)
             }
         }
+    }
+
+    private var whyNoDate: String {
+        if trend == nil { return "Log your weight a few times over at least 3 days to get a projected goal date." }
+        if goalDate(person.goalWeight, trend: trend, from: points.last?.date, now: .distantPast) != nil {
+            return "It's been a while. Log your weight again to update the projected goal date."
+        }
+        return (person.goalWeight ?? 0) >= (points.last?.weight ?? 0)
+            ? "You're not trending up yet, so there's no projected date. Eat a bit more each day to start gaining."
+            : "You're not trending down yet, so there's no projected date. Eat a bit less each day to start losing."
     }
 
     private var summary: some View {
@@ -271,7 +253,7 @@ struct BodyWeightProgress: View {
                     .symbolSize(p.id == points.last?.id ? 80 : 20)
             }
             if let d = projectedDate, let t = trend, let last = points.last {
-                LineMark(x: .value("Date", last.date), y: .value("Weight", Units.show(t.intercept)), series: .value("Series", "Projection"))
+                LineMark(x: .value("Date", last.date), y: .value("Weight", Units.show(t.current)), series: .value("Series", "Projection"))
                     .foregroundStyle(.green)
                     .lineStyle(StrokeStyle(lineWidth: 2, dash: [5, 4]))
                 LineMark(x: .value("Date", d), y: .value("Weight", Units.show(person.goalWeight ?? 160)), series: .value("Series", "Projection"))
@@ -287,6 +269,7 @@ struct BodyWeightProgress: View {
             }
         }
         .chartYScale(domain: bodyDomain)
+        .chartXAxis { AxisMarks(preset: .aligned, values: .automatic(desiredCount: 4)) }
         .chartYAxisLabel(Units.unit)
     }
 
@@ -429,6 +412,8 @@ struct LiftDetailView: View {
                             .symbolSize(p.id == points.last?.id ? 90 : 30)
                     }
                     .chartYScale(domain: yDomain(points, pad: 0.25))
+                    // Labels kept inside the chart, so the last date isn't cut to "De…".
+                    .chartXAxis { AxisMarks(preset: .aligned, values: .automatic(desiredCount: 4)) }
                     .chartYAxisLabel(Units.unit)
                     .frame(height: 240)
                     .padding(.vertical, 8)

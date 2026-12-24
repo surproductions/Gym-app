@@ -371,6 +371,31 @@ final class EdgeCaseTests: XCTestCase {
         XCTAssertEqual(WaterShared.glassOz(ml: true) * WaterShared.mlPerOz, 250, accuracy: 0.001)
     }
 
+    func testTheGoalDateCountsFromTheLastWeighIn() throws {
+        let cal = Calendar.current
+        let today = cal.startOfDay(for: .now)
+        func day(_ ago: Int) throws -> Date { try XCTUnwrap(cal.date(byAdding: .day, value: -ago, to: today)) }
+        // Losing 1 lb every 3 days; the last weigh-in, 3 days ago, was 170.
+        let points = try (0..<10).map { i in (date: try day(3 + 3 * (9 - i)), weight: 179 - Double(i)) }
+        let trend = weightTrend(points)
+        let last = points.last?.date
+        let date = try XCTUnwrap(goalDate(160, trend: trend, from: last))
+        XCTAssertEqual(date.timeIntervalSince(today) / 86_400, 27, accuracy: 0.2, "30 days from that weigh-in, not from today")
+        XCTAssertNil(goalDate(185, trend: trend, from: last), "Going the other way")
+        XCTAssertNil(goalDate(nil, trend: trend, from: last), "No goal")
+        XCTAssertNil(goalDate(160, trend: nil, from: last), "No pace yet")
+        XCTAssertNil(goalDate(160, trend: trend, from: try day(60)), "That day has passed: the last weigh-in is too old")
+    }
+
+    func testTheWaterWidgetStartsTheDayAtZero() throws {
+        var snap = WidgetSnapshot.placeholder
+        snap.waterOz = 64
+        snap.waterDay = .now
+        let tomorrow = try XCTUnwrap(Calendar.current.date(byAdding: .day, value: 1, to: .now))
+        XCTAssertEqual(snap.waterOz(on: .now), 64)
+        XCTAssertEqual(snap.waterOz(on: tomorrow), 0, "Drawn ahead of time for after midnight")
+    }
+
     func testScannedFoodsAreLeftToTheirLabels() throws {
         let with = NutritionService.mealContent(images: [], description: "rice", scanned: ["Protein bar", "Milk"])
         XCTAssertTrue(try XCTUnwrap(with.last?["text"] as? String).contains("Already logged from their labels"))

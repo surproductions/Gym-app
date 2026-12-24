@@ -121,7 +121,8 @@ struct WeightProgressCard: View {
         let last = pts.last
         let previous = pts.dropLast().last
         let change = (last?.weight ?? 0) - (previous?.weight ?? last?.weight ?? 0)
-        let trend = weightTrend(pts.map { (date: $0.date, weight: $0.weight) })
+        // By day, the same as on the Progress tab, so both say the same pace and goal date.
+        let trend = weightTrend(pts.map { (date: Calendar.current.startOfDay(for: $0.date), weight: $0.weight) })
         VStack(alignment: .leading, spacing: 14) {
             CardHeader(title: "Body weight", systemImage: "scalemass.fill", tint: tint,
                        trailing: last.map { $0.date.formatted(.dateTime.month(.abbreviated).day()) })
@@ -180,7 +181,7 @@ struct WeightProgressCard: View {
                 stat(goalText(last?.weight), "To goal", "flag.checkered", .green)
                 stat(trend.map { "\($0.slope >= 0 ? "+" : "−")\(String(format: "%.1f", Units.show(abs($0.slope * 7)))) \(Units.unit)" } ?? "–",
                      "Per week", "chart.line.uptrend.xyaxis", .blue)
-                stat(projected(trend).map { $0.formatted(.dateTime.month(.abbreviated).day()) } ?? "–",
+                stat(goalDate(goal, trend: trend, from: last?.date).map { $0.formatted(.dateTime.month(.abbreviated).day()) } ?? "–",
                      "Goal date", "calendar", .purple)
             }
         }
@@ -208,15 +209,6 @@ struct WeightProgressCard: View {
         guard let goal, let w = points.last?.weight else { return nil }
         if abs(goal - w) < 0.5 { return abs(change) < 1 }
         return (goal > w) == (change > 0)
-    }
-
-    private func projected(_ t: (slope: Double, current: Double)?) -> Date? {
-        guard let goal, let t else { return nil }
-        let gaining = goal > t.current
-        guard (gaining && t.slope > 0.005) || (!gaining && t.slope < -0.005) else { return nil }
-        let days = (goal - t.current) / t.slope
-        guard days > 0, days < 3 * 365 else { return nil }
-        return Date.now.addingTimeInterval(days * 86_400)
     }
 
     private func domain(_ pts: [BodyWeight]) -> ClosedRange<Double> {

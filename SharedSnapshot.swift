@@ -49,6 +49,12 @@ struct WidgetSnapshot: Codable {
 
     static let key = "widgetSnapshot"
 
+    /// Ounces drunk on a day: an earlier day's total counts as zero. The widget's midnight entry is drawn hours ahead,
+    /// so this goes by the entry's day and not by the day it is while drawing.
+    func waterOz(on date: Date) -> Double {
+        Calendar.current.isDate(waterDay ?? .distantPast, inSameDayAs: date) ? (waterOz ?? 0) : 0
+    }
+
     static func load() -> WidgetSnapshot? {
         guard let data = UserDefaults(suiteName: AppGroup.id)?.data(forKey: key) else { return nil }
         return try? JSONDecoder().decode(WidgetSnapshot.self, from: data)

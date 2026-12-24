@@ -437,6 +437,20 @@ func hideKeyboard() {
     UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
 }
 
+/// The day a goal weight is reached at the pace of `trend`, counted from the last weigh-in (the trend's own "now").
+/// The same everywhere it's shown. nil when it's moving away from the goal, years off, or already behind us (the last
+/// weigh-in is too old to say).
+func goalDate(_ goal: Double?, trend: (slope: Double, current: Double)?, from last: Date?, now: Date = .now) -> Date? {
+    guard let goal, let trend, let last else { return nil }
+    // Works for gaining (goal above, trending up) and losing (goal below, trending down).
+    let gaining = goal > trend.current
+    guard gaining ? trend.slope > 0.005 : trend.slope < -0.005 else { return nil }
+    let days = (goal - trend.current) / trend.slope
+    guard days < 3 * 365 else { return nil }
+    let date = Calendar.current.startOfDay(for: last).addingTimeInterval(days * 86_400)
+    return date >= Calendar.current.startOfDay(for: now) ? date : nil
+}
+
 /// Pounds per day from a least-squares line through recent points; also returns the fitted value at the last date.
 func weightTrend(_ points: [(date: Date, weight: Double)], days: Int = 56) -> (slope: Double, current: Double)? {
     guard let lastDate = points.last?.date,

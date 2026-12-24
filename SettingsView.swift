@@ -62,7 +62,7 @@ struct SettingsView: View {
 
                 Section {
                     NavigationLink { AppSettingsView() } label: {
-                        ProfileMenuRow(title: "Settings", subtitle: "Claude key, Apple Health, reminders, look, backups",
+                        ProfileMenuRow(title: "Settings", subtitle: "Claude key, reminders, look, backups",
                                        systemImage: "gearshape.fill", tint: .gray)
                     }
                     NavigationLink { TrainingSettingsView() } label: {

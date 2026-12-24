@@ -37,13 +37,23 @@ enum PlateMath {
     /// Whether an exercise is done with a barbell (so the plate calculator makes sense).
     static func usesBarbell(_ ex: Exercise) -> Bool {
         guard ex.load == .weight, !ex.isTimed else { return false }
-        let n = ex.name.lowercased()
+        return namesBarbell(ex.name)
+    }
+
+    static func namesBarbell(_ name: String) -> Bool {
+        let whole = name.lowercased()
+        if whole.contains("barbell") || whole.contains("ez-bar") { return true }
+        // What's in brackets is another way to do it: "Bench press (or DB press)" is still a barbell lift.
+        let n = whole.prefix { $0 != "(" }
         let notBar = ["dumbbell", " db", "db ", "cable", "machine", "kettlebell", "band", "plate", "pulldown", "pull-up",
-                      "chin", "dip", "push-up", "lateral", "fly", "curl", "extension", "pushdown", "face pull", "carry"]
-        if notBar.contains(where: { n.contains($0) }) && !n.contains("barbell") && !n.contains("ez-bar") { return false }
-        let bar = ["bench", "squat", "deadlift", "overhead press", "row", "barbell", "ez-bar", "hip thrust", "good morning",
-                   "front squat", "press"]
+                      "chin", "dip", "push-up", "lateral", "fly", "curl", "extension", "pushdown", "face pull", "carry",
+                      // One dumbbell, a sled, or a bar loaded at one end only.
+                      "goblet", "split squat", "arnold", "leg press", "hack squat", "landmine", "t-bar", "meadows",
+                      "chest-supported", "pallof", "seated row", "one-arm", "single-arm", "single-leg"]
+        if notBar.contains(where: { n.contains($0) }) { return false }
+        let bar = ["bench", "squat", "deadlift", "press", "hip thrust", "good morning"]
         return bar.contains { n.contains($0) }
+            || n.split { !$0.isLetter }.contains { $0 == "row" || $0 == "rows" }
     }
 }
 

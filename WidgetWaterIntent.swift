@@ -14,15 +14,14 @@ struct AddWaterIntent: AppIntent {
     }
 }
 
-/// Water numbers for the widget, treating yesterday's total as zero.
+/// Water numbers for the widget on the day it's shown for.
 struct WidgetWater {
     let oz: Double
     let goal: Double
     let ml: Bool
 
-    init(_ snap: WidgetSnapshot?) {
-        let today = Calendar.current.isDateInToday(snap?.waterDay ?? .distantPast)
-        oz = today ? (snap?.waterOz ?? 0) : 0
+    init(_ snap: WidgetSnapshot?, at date: Date) {
+        oz = snap?.waterOz(on: date) ?? 0
         goal = max(1, snap?.waterGoalOz ?? 86)
         ml = snap?.waterInML ?? false
     }
@@ -58,7 +57,7 @@ struct WaterWidgetView: View {
     let entry: GymEntry
 
     var body: some View {
-        let w = WidgetWater(entry.snap)
+        let w = WidgetWater(entry.snap, at: entry.date)
         Group {
             if family == .accessoryCircular {
                 Gauge(value: w.fraction) {

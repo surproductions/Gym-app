@@ -447,6 +447,8 @@ struct MealLogSheet: View {
                                     .bold()
                             }
                             .frame(maxWidth: .infinity)
+                            // The line under it goes all the way across instead of starting at the centered text.
+                            .alignmentGuide(.listRowSeparatorLeading) { _ in 0 }
                         }
                         .disabled(estimating || addingPhotos || (photos.isEmpty && details.trimmingCharacters(in: .whitespaces).isEmpty))
                         if !hasKey {
