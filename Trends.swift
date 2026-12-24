@@ -298,7 +298,7 @@ struct TrendsSection: View {
                     .staggeredAppear(3)
                     BentoStat(title: "PRs", value: "\(cur.prs)", systemImage: "trophy.fill", tint: .yellow,
                               numeric: Double(cur.prs)) {
-                        Text(cur.prs == 1 ? "new best" : "new bests").font(.caption).foregroundStyle(.secondary)
+                        tileNote(cur.prs == 1 ? "new best" : "new bests")
                     }
                     .staggeredAppear(4)
                     BentoStat(title: "Body weight",
@@ -308,8 +308,10 @@ struct TrendsSection: View {
                             Text(good ? "toward your goal" : "away from your goal")
                                 .font(.caption.weight(.semibold))
                                 .foregroundStyle(good ? Color.green : Color.orange)
+                                .lineLimit(1)
+                                .padding(.vertical, 3)
                         } else {
-                            Text("log weight to track").font(.caption).foregroundStyle(.secondary)
+                            tileNote("log weight to track")
                         }
                     }
                     .staggeredAppear(5)
@@ -326,10 +328,15 @@ struct TrendsSection: View {
         }
     }
 
+    /// A tile's last line when there's no change chip. As tall as the chip, so two tiles side by side match.
+    private func tileNote(_ text: String) -> some View {
+        Text(text).font(.caption).foregroundStyle(.secondary).lineLimit(1).padding(.vertical, 3)
+    }
+
     @ViewBuilder
     private func countDelta(_ diff: Int) -> some View {
         if diff == 0 {
-            Text("same as before").font(.caption).foregroundStyle(.secondary)
+            tileNote("same as before")
         } else {
             DeltaChip(text: "\(diff > 0 ? "+" : "−")\(abs(diff))", up: diff > 0, good: diff > 0)
         }
@@ -340,11 +347,11 @@ struct TrendsSection: View {
         if let pct = percentChange(now, before), abs(pct) >= 1 {
             DeltaChip(text: "\(pct > 0 ? "+" : "−")\(Int(abs(pct).rounded()))%", up: pct > 0, good: pct > 0)
         } else if now == 0 && before == 0 {
-            Text("nothing logged").font(.caption).foregroundStyle(.secondary)
+            tileNote("nothing logged")
         } else if before == 0 {
-            Text("new this period").font(.caption).foregroundStyle(.secondary)
+            tileNote("new this period")
         } else {
-            Text("same as before").font(.caption).foregroundStyle(.secondary)
+            tileNote("same as before")
         }
     }
 
@@ -352,7 +359,7 @@ struct TrendsSection: View {
     private func minutesDelta(_ now: Double, _ before: Double) -> some View {
         let diff = Int((now - before).rounded())
         if now == 0 || before == 0 || diff == 0 {
-            Text(now == 0 ? "no workouts" : "same as before").font(.caption).foregroundStyle(.secondary)
+            tileNote(now == 0 ? "no workouts" : "same as before")
         } else {
             DeltaChip(text: "\(diff > 0 ? "+" : "−")\(abs(diff)) min", up: diff > 0)
         }

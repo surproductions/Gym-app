@@ -162,7 +162,12 @@ struct WeightProgressCard: View {
                     }
                 }
                 .chartYScale(domain: domain(pts))
-                .chartXAxis { AxisMarks(values: .automatic(desiredCount: 4)) { _ in AxisValueLabel(format: .dateTime.month(.abbreviated).day()) } }
+                // Labels kept inside the chart, so the last date isn't cut to one letter.
+                .chartXAxis {
+                    AxisMarks(preset: .aligned, values: .automatic(desiredCount: 4)) { _ in
+                        AxisValueLabel(format: .dateTime.month(.abbreviated).day())
+                    }
+                }
                 .chartYAxis { AxisMarks(position: .leading, values: .automatic(desiredCount: 3)) }
                 .frame(height: 150)
             } else {
