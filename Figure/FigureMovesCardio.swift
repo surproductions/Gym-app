@@ -18,14 +18,14 @@ extension FigMoves {
     }
 
     static let jumpingJack: FigMove = {
-        let half: Float = 0.6, air: Float = 0.21
+        let half: Float = 0.46, air: Float = 0.16
         return FigMove.cycle(seconds: half * 2) { t in
             FigPose().with { p in
                 let b = bounce(t * half * 2, floor: half - air, air: air)
                 // The feet travel only while they're in the air; the arms swing the whole time.
                 let open = ramp(t, 0.16, 0.34) * (1 - ramp(t, 0.66, 0.84)), swing = 0.5 - 0.5 * cos(2 * .pi * t)
-                p.hips = Vec(0, mix(99.4, 95.6, open) - b.sink + b.fly, 0); p.lean = 2 + b.sink * 0.35; p.chin = -b.sink * 0.3
-                p.legs.at = Vec(mix(8, 36, open), b.fly, -2.5); p.legs.heel = b.heel; p.legs.toeOut = mix(6, 14, open); p.legs.knee = Vec(0.12 * open, 0, 0)
+                p.hips = Vec(0, mix(101, 96.8, open) - b.sink + b.fly, 0); p.lean = 2 + b.sink * 0.35; p.chin = -b.sink * 0.3
+                p.legs.at = Vec(mix(8, 36, open), b.fly, -2.5); p.legs.heel = 34 - (34 - b.heel) * 1.2; p.legs.toeOut = mix(6, 14, open); p.legs.knee = Vec(0.12 * open, 0, 0)
                 p.arms.raise = mix(14, 160, swing); p.arms.plane = 86; p.arms.elbow = 12; p.arms.toward = Vec(0, swing, 1 - swing); p.arms.turn = mix(6, 30, swing); p.arms.fist = 0.3; p.arms.wrist = 0
             }
         }
@@ -33,7 +33,7 @@ extension FigMoves {
     }()
 
     static let jumpRope: FigMove = {
-        let turn: Float = 0.56, air: Float = 0.24, hand = Vec(29, 94, 9)
+        let turn: Float = 0.52, air: Float = 0.2, hand = Vec(29, 94, 9)
         return FigMove.cycle(seconds: turn) { t in
             FigPose().with { p in
                 let b = bounce(t * turn, floor: turn - air, air: air)
@@ -45,7 +45,7 @@ extension FigMoves {
         .with { g in
             for s in [Float(-1), 1] { g.with(.accent) { g.rod(hand * Vec(s, 1, 1) - Vec(s * 5, 0.6, 1.8), hand * Vec(s, 1, 1) + Vec(s * 9, 1.1, 3.2), 1.5, sides: 16) } }
             // The rope goes round once a jump: in front on the way down, under the feet in the middle of the flight.
-            let r = hand.y - 1.3, ends = Vec(38, 0, 0)
+            let r = hand.y + 0.2, ends = Vec(38, 0, 0)
             g.moving({ st in Mat4(Quat(st.phase * 360, about: Vec(1, 0, 0)), at: Vec(0, hand.y + 1, hand.z + 3)) }) {
                 g.with(.cable) {
                     g.tube((0...26).map { i in
@@ -197,7 +197,7 @@ extension FigMoves {
             // Stepping down backwards, the right foot first.
             (3.0, pose(Vec(5, top + 86, 32), lean: 18, arms: 20, chin: -16), true), (3.55, pose(Vec(-1, 94, 9), lean: 22, arms: 26, chin: -20), true),
             (3.95, pose(Vec(-7, 91.5, -3), lean: 12, arms: 18, chin: -12), true), (4.65, stand, false)], seconds: 5)
-        let up: [Footfall] = [(0, 0, -6, 0, 0), (0.72, 0, -6, 0, 0), (0.99, 0, -6, 40, 0), (1.18, top + 15, 13, 12, 14), (1.4, top, 42, 0, 0)]
+        let up: [Footfall] = [(0, 0, -6, 0, 0), (0.72, 0, -6, 0, 0), (0.99, 0, -6, 40, 0), (1.18, top + 15, 9, 12, 14), (1.4, top, 42, 0, 0)]
         let right: [Footfall] = up + [(2.5, top, 42, 0, 0), (2.62, top, 42, 14, 0), (2.95, top + 13, 14, 22, 8), (3.18, top - 6, -13, 24, 12), (3.52, 0, -19.5, 36, 0), (3.78, 0, -19.5, 0, 0), (4.1, 0, -19.5, 0, 0), (4.35, 4, -13, 10, 0), (4.62, 0, -6, 0, 0)]
         let left: [Footfall] = up + [(3.5, top, 42, 0, 0), (3.66, top, 42, 20, 0), (3.92, top + 11, 13, 18, 8), (4.12, top - 10, -9, 22, 12), (4.45, 0, -6, 24, 0), (4.62, 0, -6, 0, 0)]
         return FigMove(seconds: 5) { t in body.pose(t).with { p in walk(&p.legL, 12, left, t); walk(&p.legR, 12, right, t) } }

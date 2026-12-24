@@ -157,11 +157,15 @@ extension FigMoves {
     /// A front squat that goes straight on into a press.
     static let thruster: FigMove = .rep(out: 1.6, hold: 0.25, back: 1.6, rest: 0.2) { u in
         stand.with { p in
-            let up = ramp(u, 0, 0.62), push = ramp(u, 0.46, 1)
-            p.hips = Vec(0, mix(50, 95, up), mix3(-20, -14, -1, up)); p.lean = mix(26, -1, up); p.bend = 2 * (1 - up); p.chin = mix(-13, 2, up) - 8 * sin(.pi * push)
+            // The bar rides up on the front of the shoulders; the elbows come down under it as it leaves them.
+            let up = ramp(u, 0, 0.62), push = ramp(u, 0.46, 1), free = ramp(u, 0.34, 0.86)
+            p.hips = Vec(0, mix(50, 95, up), mix3(-18, -12.6, -1, up)); p.lean = mix(20, -1, up)
+            // The head moves back out of the bar's way.
+            p.chin = mix(-10, 2, up) - 12 * ramp(u, 0.28, 0.5) * (1 - ramp(u, 0.64, 0.9))
             p.legs.at = Vec(17, 0, -2.5); p.legs.toeOut = 20; p.legs.knee = Vec(0.12, 0, 0)
-            let s = shoulder(p.hips, p.lean), rack = trunk(p.hips, p.lean, up: 50.5, out: 18.5)
-            onBar(&p, 25.5, mix3(rack, Vec(0, s.y + 34, s.z + 20), Vec(0, s.y + 61, s.z + 1), push), elbows: mix(Vec(0.35, -0.7, 0.8), Vec(1, 0, 0.5), push), wrist: mix(34, 6, push)); p.arms.straight = lock(1 - push)
+            let s = shoulder(p.hips, p.lean), rack = trunk(p.hips, p.lean, up: 54.6, out: 10.2)
+            onBar(&p, 28, mix3(rack, Vec(0, s.y + 34, s.z + 20), Vec(0, s.y + 60, s.z + 1), push), elbows: mix(Vec(-0.2, -0.56, 0.81), Vec(1, -0.2, 0.45), free), wrist: mix(88, 6, free))
+            p.arms.fist = mix(0.8, 1, free); p.arms.reach = 14 * (1 - free); p.arms.straight = lock(1 - push)
         }
     }
     .with { $0.barbell(plate: 17) }

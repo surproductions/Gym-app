@@ -208,16 +208,19 @@ enum FigMoves {
             stand.with { p in
                 let deep: Float = load == .goblet || load == .body ? 47 : 50
                 // Hips back and down together; the weight stays over the middle of the feet.
-                let lean: Float = load == .goblet || load == .front ? 26 : (load == .body ? 34 : 38)
-                p.hips = Vec(0, mix(95, deep, u), mix3(-1, load == .goblet || load == .front ? -14 : -16, load == .goblet || load == .front ? -20 : -23, u))
-                p.lean = mix(load == .bar ? 5 : 1, lean, u); p.bend = 2 * u; p.chin = -lean * 0.5 * u
+                let lean: Float = load == .front ? 20 : (load == .goblet ? 26 : (load == .body ? 34 : 38))
+                let back: Float = load == .front ? -18 : (load == .goblet ? -20 : -23)
+                p.hips = Vec(0, mix(95, deep, u), mix3(-1, back * 0.7, back, u))
+                p.lean = mix(load == .bar ? 5 : 1, lean, u); p.bend = (load == .front ? -3 : 2) * u; p.chin = -lean * 0.5 * u
                 p.legs.at = Vec(17, 0, -2.5); p.legs.toeOut = 20; p.legs.knee = Vec(0.12, 0, 0)
                 switch load {
                 case .bar: barOnBack(&p)
                 case .goblet:
                     p.arms.mode = .grip; p.arms.space = .chest; p.arms.at = Vec(6.4, 6, 30); p.arms.axis = Vec(0, 1, 0.12); p.arms.toward = Vec(0.5, -1, 0); p.arms.wrist = 6
                 case .front:
-                    p.arms.mode = .grip; p.arms.space = .chest; p.arms.at = Vec(25, 16.8, 16.8); p.arms.axis = Vec(-1, 0, 0); p.arms.toward = Vec(0.25, -0.35, 1); p.arms.wrist = 62; p.arms.fist = 0.8
+                    // The bar lies on the front of the shoulders, close to the throat, and the elbows point forward: the
+                    // hands only keep it there, bent far back.
+                    p.arms.mode = .grip; p.arms.space = .chest; p.arms.at = Vec(29, 19.9, 14.6); p.arms.axis = Vec(-1, 0, 0); p.arms.toward = Vec(-0.25, -0.5, 0.84); p.arms.wrist = 88; p.arms.fist = 0.8; p.arms.reach = 14
                 case .body:
                     p.arms.raise = mix(10, 118, u); p.arms.plane = mix(60, 6, u); p.arms.elbow = 10; p.arms.fist = 0.25; p.arms.turn = -30 * u
                 }

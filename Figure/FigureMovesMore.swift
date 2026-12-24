@@ -88,7 +88,8 @@ extension FigMoves {
                 g.moving({ st in
                     let w = (Float(k) - st.phase * 4 + 400).truncatingRemainder(dividingBy: (ends * 2 / gap).rounded(.up))
                     let z = -ends + w * gap, show = ramp(ends - abs(z), 0, 26)
-                    var m = Mat4.move(Vec(0, 0.12, z)); m.x *= max(0.001, show); m.z *= max(0.001, show)
+                    // At the ends a mark shrinks away. One that's gone waits out of sight: a tiny one would still be a dot.
+                    var m = Mat4.move(Vec(0, show < 0.03 ? -9000 : 0.12, z)); m.x *= max(0.03, show); m.z *= max(0.03, show)
                     return m
                 }) { g.with(.light) { g.mark(Vec(46, 0.24, 1.6)) } }
             }

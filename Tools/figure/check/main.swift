@@ -28,7 +28,8 @@ func picked(_ name: String) -> Bool { words.isEmpty || words.contains { name.con
 struct Job { let name: String; let look: () -> [String] }
 func findings(_ move: FigMove?) -> [String] {
     guard let move else { return ["no movement"] }
-    return checks.check(move).findings.prefix(6).map { "\($0.what) (\(String(format: "%.1f", $0.amount)) at \(String(format: "%.2f", $0.time)) s)" }
+    // Close together: a foot that grazes a box in a jump is there for a thirtieth of a second.
+    return checks.check(move, frames: max(24, Int(move.seconds * 30))).findings.prefix(6).map { "\($0.what) (\(String(format: "%.1f", $0.amount)) at \(String(format: "%.2f", $0.time)) s)" }
 }
 let library = FigLibrary.ids.filter(picked).map { id in Job(name: id) { findings(FigLibrary.move(id)) } }
 let fine = sketches.fine.filter { picked($0.name) }.map { s in Job(name: "sketch of \(s.name)") { findings(s.spec.move(id: s.name)) } }
