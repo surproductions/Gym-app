@@ -392,8 +392,8 @@ final class EdgeCaseTests: XCTestCase {
         snap.waterOz = 64
         snap.waterDay = .now
         let tomorrow = try XCTUnwrap(Calendar.current.date(byAdding: .day, value: 1, to: .now))
-        XCTAssertEqual(snap.waterOz(on: .now), 64)
-        XCTAssertEqual(snap.waterOz(on: tomorrow), 0, "Drawn ahead of time for after midnight")
+        XCTAssertEqual(snap.ounces(on: .now), 64)
+        XCTAssertEqual(snap.ounces(on: tomorrow), 0, "Drawn ahead of time for after midnight")
     }
 
     func testScannedFoodsAreLeftToTheirLabels() throws {

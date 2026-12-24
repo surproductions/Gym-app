@@ -21,7 +21,7 @@ struct WidgetWater {
     let ml: Bool
 
     init(_ snap: WidgetSnapshot?, at date: Date) {
-        oz = snap?.waterOz(on: date) ?? 0
+        oz = snap?.ounces(on: date) ?? 0
         goal = max(1, snap?.waterGoalOz ?? 86)
         ml = snap?.waterInML ?? false
     }

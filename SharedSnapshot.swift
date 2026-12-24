@@ -51,7 +51,7 @@ struct WidgetSnapshot: Codable {
 
     /// Ounces drunk on a day: an earlier day's total counts as zero. The widget's midnight entry is drawn hours ahead,
     /// so this goes by the entry's day and not by the day it is while drawing.
-    func waterOz(on date: Date) -> Double {
+    func ounces(on date: Date) -> Double {
         Calendar.current.isDate(waterDay ?? .distantPast, inSameDayAs: date) ? (waterOz ?? 0) : 0
     }
 
