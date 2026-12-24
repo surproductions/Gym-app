@@ -516,7 +516,8 @@ struct StrengthSection: View {
     /// Weighted lifts you've logged most often (up to 5).
     private var lifts: [Exercise] {
         let counts = Dictionary(grouping: sets.filter { $0.weight > 0 }, by: \.exerciseID).mapValues(\.count)
-        return counts.sorted { $0.value > $1.value }
+        // Ties go by id, so the lift shown first doesn't change from one redraw to the next.
+        return counts.sorted { ($0.value, $1.key) > ($1.value, $0.key) }
             .compactMap { Program.exercise($0.key)?.done(by: person) }
             .filter { !$0.isTimed && !$0.isAssisted }
             .prefix(5).map { $0 }

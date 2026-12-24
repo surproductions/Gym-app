@@ -47,7 +47,10 @@ enum CalendarSync {
         let minutes = d.object(forKey: minutesKey) as? Int ?? 17 * 60
         let length = d.object(forKey: lengthKey) as? Int ?? 60
         let items = plan(trainingDays: trainingDays, next: next, wentToday: wentToday)
-        let sig = "\(minutes)-\(length)-" + items.map { "\(Int($0.date.timeIntervalSince1970))\($0.day.id)\($0.day.exercises.count)" }.joined()
+        // Names and sets too: they're in the events.
+        let days = Program.days.map { d in d.id + d.short + d.title + d.exercises.map { $0.name + $0.scheme }.joined() }
+        let sig = "\(minutes)-\(length)-" + items.map { "\(Int($0.date.timeIntervalSince1970))\($0.day.id)" }.joined()
+            + "-" + days.joined(separator: "|")
         guard sig != d.string(forKey: sigKey) else { return }
 
         removeAll()
@@ -55,7 +58,8 @@ enum CalendarSync {
         var ids: [String] = []
         let cal = Calendar.current
         for item in items {
-            guard let start = cal.date(byAdding: .minute, value: minutes, to: item.date) else { continue }
+            // Today's, once its time has passed, is on the calendar already and stays: adding it again made two.
+            guard let start = cal.date(byAdding: .minute, value: minutes, to: item.date), start > .now else { continue }
             let e = EKEvent(eventStore: store)
             e.calendar = calendar
             e.title = "💪 \(item.day.short) day (Gym Log)"

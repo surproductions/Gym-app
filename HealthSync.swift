@@ -71,6 +71,8 @@ final class HealthStore {
     let store = HKHealthStore()
     /// Active calories burned today (everything Apple Health counted: walking around, workouts, the Watch).
     var activeKcalToday: Double = 0
+    /// The day that number is for.
+    @ObservationIgnored private var activeDay: Date?
     /// Active calories for each day of about the last 6 months, by start of day (for the calorie balance).
     var activeKcalByDay: [Date: Double] = [:]
     /// Walks, runs and other workouts from the last 14 days, newest first.
@@ -116,6 +118,9 @@ final class HealthStore {
         let sum = HKStatisticsQueryDescriptor(predicate: .quantitySample(type: energy, predicate: todayPredicate), options: .cumulativeSum)
         if let r = try? await sum.result(for: store) {
             activeKcalToday = r.sumQuantity()?.doubleValue(for: .kilocalorie()) ?? 0
+            activeDay = startOfDay
+        } else if activeDay != startOfDay {
+            activeKcalToday = 0   // nothing recorded yet today: don't keep showing yesterday's
         }
 
         await loadDailyActive()

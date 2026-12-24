@@ -45,6 +45,8 @@ struct WeightInput: View {
                         .focused($focused)
                         .onAppear { focused = true }
                         .onSubmit(finishEditing)
+                        // As it's typed, so Save or Continue tapped without Done first takes the new number.
+                        .onChange(of: text) { _, t in if let lb = Units.parse(t), lb > 0 { value = lb } }
                     Button("Done", action: finishEditing)
                         .font(.subheadline.weight(.bold))
                         .padding(.horizontal, 14).padding(.vertical, 4)
