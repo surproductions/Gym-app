@@ -113,7 +113,6 @@ enum Keychain {
 // MARK: - Claude + USDA
 
 enum NutritionService {
-    /// Sends the photo (optional) and description to Claude, then refines each item with USDA data when possible.
     /// One Messages API call with the saved key; returns the text of Claude's reply.
     static func askClaude(content: [[String: Any]], maxTokens: Int, noteIfCut: Bool = false) async throws -> String {
         try await send(messages: [["role": "user", "content": content]], system: nil, maxTokens: maxTokens, noteIfCut: noteIfCut)
@@ -157,17 +156,27 @@ enum NutritionService {
         return text
     }
 
-    static func estimate(image: UIImage?, description: String) async throws -> MealEstimate {
+    /// Longest side of a meal photo in pixels: enough to judge portions, small enough to send several.
+    static let photoSide: CGFloat = 1568
 
+    /// What Claude gets to see for a meal: every photo, then the question.
+    static func mealContent(images: [UIImage], description: String) -> [[String: Any]] {
         var content: [[String: Any]] = []
-        if let image, let jpeg = resized(image, maxSide: 1024).jpegData(compressionQuality: 0.7) {
+        for image in images {
+            guard let jpeg = resized(image, maxSide: photoSide).jpegData(compressionQuality: 0.7) else { continue }
             content.append(["type": "image",
                             "source": ["type": "base64", "media_type": "image/jpeg",
                                        "data": jpeg.base64EncodedString()]])
         }
-        content.append(["type": "text", "text": prompt(description)])
+        content.append(["type": "text", "text": prompt(description, photos: content.count)])
+        return content
+    }
 
-        let text = try await askClaude(content: content, maxTokens: 1500)
+    /// Sends the photos (if any) and description to Claude, then refines each item with USDA data when possible.
+    static func estimate(images: [UIImage], description: String) async throws -> MealEstimate {
+        let content = mealContent(images: images, description: description)
+        // Several photos can mean several dishes, so there's room for a longer list.
+        let text = try await askClaude(content: content, maxTokens: images.count > 1 ? 3000 : 1500)
         var estimate = try parse(text)
 
         if NutritionSettings.useUSDA {
@@ -183,10 +192,15 @@ enum NutritionService {
         return estimate
     }
 
-    private static func prompt(_ description: String) -> String {
+    private static func prompt(_ description: String, photos: Int) -> String {
+        let several = photos < 2 ? "" : """
+
+        There are \(photos) photos, all of this one meal. They may show different dishes, or the same food from another side or closer up. \
+        Count each food once, however many photos it is in.
         """
+        return """
         You are a nutrition estimator for a gym app. Estimate the nutrition of this meal.
-        \(description.isEmpty ? "The user gave no description; work from the photo." : "The user says it contains: \(description)")
+        \(description.isEmpty ? "The user gave no description; work from the photo\(photos > 1 ? "s" : "")." : "The user says it contains: \(description)")\(several)
         Estimate realistic portion sizes in grams from the photo and description. Include oils, sauces and drinks if mentioned or visible.
         Reply with ONLY a JSON object, no other text, in exactly this shape:
         {"meal_name": "short name", "items": [{"name": "cooked white rice", "grams": 200, "calories": 260, "protein_g": 5.4, "carbs_g": 57, "fat_g": 0.6, "usda_query": "rice white cooked"}], "notes": "one short sentence about assumptions"}
@@ -294,6 +308,9 @@ enum NutritionService {
         guard side > maxSide else { return image }
         let scale = maxSide / side
         let size = CGSize(width: image.size.width * scale, height: image.size.height * scale)
-        return UIGraphicsImageRenderer(size: size).image { _ in image.draw(in: CGRect(origin: .zero, size: size)) }
+        // One pixel per point. Otherwise the screen's scale comes on top and the picture is three times as large.
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        return UIGraphicsImageRenderer(size: size, format: format).image { _ in image.draw(in: CGRect(origin: .zero, size: size)) }
     }
 }

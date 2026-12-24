@@ -128,7 +128,7 @@ struct FoodView: View {
                             IconBadge(systemName: "fork.knife", tint: .orange, size: 44)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text("Nothing logged yet").font(.subheadline.weight(.semibold))
-                                Text("Snap a photo of your next meal to get an estimate.")
+                                Text("Snap a photo or two of your next meal to get an estimate.")
                                     .font(.caption).foregroundStyle(.secondary)
                             }
                         }
@@ -358,13 +358,22 @@ struct MealRow: View {
 
 // MARK: - Logging a meal
 
+/// A photo of the meal being logged.
+struct MealPhoto: Identifiable {
+    /// More would only make the estimate slower.
+    static let most = 6
+    let id = UUID()
+    let image: UIImage
+}
+
 struct MealLogSheet: View {
     let person: Person
+    @State var photos: [MealPhoto] = []
     @Environment(\.modelContext) private var context
     @Environment(\.dismiss) private var dismiss
 
-    @State private var image: UIImage?
-    @State private var pickerItem: PhotosPickerItem?
+    @State private var picked: [PhotosPickerItem] = []
+    @State private var addingPhotos = false
     @State private var showCamera = false
     @State private var showBarcode = false
     @State private var lookingUp = false
@@ -387,12 +396,7 @@ struct MealLogSheet: View {
         NavigationStack {
             Form {
                 Section {
-                    if let image {
-                        Image(uiImage: image).resizable().scaledToFit()
-                            .frame(maxHeight: 220)
-                            .frame(maxWidth: .infinity)
-                            .clipShape(RoundedRectangle(cornerRadius: 12))
-                    }
+                    if !photos.isEmpty { MealPhotoStrip(photos: $photos) }
                     HStack {
                         if UIImagePickerController.isSourceTypeAvailable(.camera) {
                             Button {
@@ -402,11 +406,13 @@ struct MealLogSheet: View {
                             }
                             .buttonStyle(.bordered)
                         }
-                        PhotosPicker(selection: $pickerItem, matching: .images) {
-                            Label("Choose photo", systemImage: "photo")
+                        PhotosPicker(selection: $picked, maxSelectionCount: max(1, MealPhoto.most - photos.count),
+                                     selectionBehavior: .ordered, matching: .images) {
+                            Label(addingPhotos ? "Adding…" : "Add photos", systemImage: "photo.on.rectangle")
                         }
                         .buttonStyle(.bordered)
                     }
+                    .disabled(addingPhotos || photos.count >= MealPhoto.most)
                     if BarcodeScanner.isAvailable {
                         Button {
                             showBarcode = true
@@ -420,7 +426,7 @@ struct MealLogSheet: View {
                         .disabled(lookingUp)
                     }
                 } footer: {
-                    Text("Scan packaged food for exact label numbers, or use a photo so Claude can judge portion sizes.")
+                    Text("Scan packaged food for exact label numbers, or add up to \(MealPhoto.most) photos so Claude can judge portion sizes: each dish, or the same one from another side.")
                 }
 
                 Section("What's in it?") {
@@ -440,7 +446,7 @@ struct MealLogSheet: View {
                             }
                             .frame(maxWidth: .infinity)
                         }
-                        .disabled(estimating || (image == nil && details.trimmingCharacters(in: .whitespaces).isEmpty))
+                        .disabled(estimating || addingPhotos || (photos.isEmpty && details.trimmingCharacters(in: .whitespaces).isEmpty))
                         if !hasKey {
                             Text("Add your Claude API key in Profile → Settings to use photo estimates.")
                                 .font(.caption).foregroundStyle(.secondary)
@@ -480,14 +486,13 @@ struct MealLogSheet: View {
                 .ignoresSafeArea()
             }
             .fullScreenCover(isPresented: $showCamera) {
-                CameraPicker(image: $image, isPresented: $showCamera).ignoresSafeArea()
+                CameraPicker(isPresented: $showCamera) { add($0) }.ignoresSafeArea()
             }
-            .onChange(of: pickerItem) { _, item in
-                Task {
-                    if let data = try? await item?.loadTransferable(type: Data.self), let img = UIImage(data: data) {
-                        image = img
-                    }
-                }
+            .onChange(of: picked) { _, items in
+                guard !items.isEmpty else { return }
+                // Empty again, so the next pick adds to these instead of starting over.
+                picked = []
+                Task { await load(items) }
             }
         }
     }
@@ -562,6 +567,30 @@ struct MealLogSheet: View {
         }
     }
 
+    private func add(_ image: UIImage) {
+        guard photos.count < MealPhoto.most else { return }
+        let small = NutritionService.resized(image, maxSide: NutritionService.photoSide)
+        withAnimation(Design.spring) { photos.append(MealPhoto(image: small)) }
+    }
+
+    /// Adds the photos picked, in the order they were picked. One that can't be read doesn't stop the others.
+    private func load(_ items: [PhotosPickerItem]) async {
+        addingPhotos = true
+        error = nil
+        defer { addingPhotos = false }
+        var missed = 0
+        for item in items {
+            let data = try? await item.loadTransferable(type: Data.self)
+            // Made smaller right away and off the main thread: six full-size photos would take a lot of memory.
+            let image = await Task.detached(priority: .userInitiated) { () -> UIImage? in
+                guard let data, let full = UIImage(data: data) else { return nil }
+                return NutritionService.resized(full, maxSide: NutritionService.photoSide)
+            }.value
+            if let image { add(image) } else { missed += 1 }
+        }
+        if missed > 0 { error = missed == 1 ? "One photo couldn't be opened." : "\(missed) photos couldn't be opened." }
+    }
+
     private var canSave: Bool {
         manual ? Double(mKcal) != nil : !items.isEmpty
     }
@@ -571,7 +600,7 @@ struct MealLogSheet: View {
         error = nil
         defer { estimating = false }
         do {
-            let e = try await NutritionService.estimate(image: image, description: details)
+            let e = try await NutritionService.estimate(images: photos.map(\.image), description: details)
             items = e.items
             notes = e.notes
             if mealName.isEmpty { mealName = e.name }
@@ -581,7 +610,8 @@ struct MealLogSheet: View {
     }
 
     private func save() {
-        let thumb = image.flatMap { NutritionService.resized($0, maxSide: 400).jpegData(compressionQuality: 0.6) }
+        // The first photo stands for the meal in the list.
+        let thumb = photos.first.flatMap { NutritionService.resized($0.image, maxSide: 400).jpegData(compressionQuality: 0.6) }
         let entry: FoodEntry
         if manual {
             entry = FoodEntry(personID: person.id, name: mealName.isEmpty ? "Meal" : mealName,
@@ -601,10 +631,59 @@ struct MealLogSheet: View {
     }
 }
 
+/// The meal's photos side by side, each with a button to take it out again. A single one is shown larger.
+struct MealPhotoStrip: View {
+    @Binding var photos: [MealPhoto]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if photos.count == 1, let only = photos.first {
+                photo(only, 1)
+                    .frame(maxWidth: .infinity)
+            } else {
+                ScrollView(.horizontal) {
+                    HStack(spacing: 10) {
+                        ForEach(Array(photos.enumerated()), id: \.element.id) { index, p in photo(p, index + 1) }
+                    }
+                }
+                .scrollIndicators(.hidden)
+                Text("\(photos.count) of \(MealPhoto.most) photos").font(.caption).foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private func photo(_ p: MealPhoto, _ number: Int) -> some View {
+        let single = photos.count == 1
+        return Group {
+            if single {
+                Image(uiImage: p.image).resizable().scaledToFit().frame(maxHeight: 220)
+            } else {
+                Image(uiImage: p.image).resizable().scaledToFill().frame(width: 120, height: 120)
+            }
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .accessibilityLabel(single ? "Photo of the meal" : "Photo \(number) of the meal")
+        .overlay(alignment: .topTrailing) {
+            Button {
+                withAnimation(Design.spring) { photos.removeAll { $0.id == p.id } }
+            } label: {
+                Image(systemName: "xmark.circle.fill")
+                    .font(.title2)
+                    .symbolRenderingMode(.palette)
+                    .foregroundStyle(.white, .black.opacity(0.55))
+                    .padding(6)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.borderless)
+            .accessibilityLabel(single ? "Remove photo" : "Remove photo \(number)")
+        }
+    }
+}
+
 /// Wraps the system camera.
 struct CameraPicker: UIViewControllerRepresentable {
-    @Binding var image: UIImage?
     @Binding var isPresented: Bool
+    let onPhoto: (UIImage) -> Void
 
     func makeUIViewController(context: Context) -> UIImagePickerController {
         let picker = UIImagePickerController()
@@ -623,7 +702,7 @@ struct CameraPicker: UIViewControllerRepresentable {
 
         func imagePickerController(_ picker: UIImagePickerController,
                                    didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey: Any]) {
-            parent.image = info[.originalImage] as? UIImage
+            if let image = info[.originalImage] as? UIImage { parent.onPhoto(image) }
             parent.isPresented = false
         }
 

@@ -105,6 +105,15 @@ final class ScreenshotTests: XCTestCase {
                   dark: dark)
         }
         shoot("Settings", NavigationStack { AppSettingsView() }, dark: false)
+        let plates = [UIColor.systemOrange, .systemGreen, .systemBrown].map { color in
+            MealPhoto(image: UIGraphicsImageRenderer(size: CGSize(width: 300, height: 200)).image { c in
+                color.setFill()
+                c.fill(CGRect(x: 0, y: 0, width: 300, height: 200))
+            })
+        }
+        for count in [1, 3] {
+            shoot("Log a meal, photos: \(count)", SheetHost(content: MealLogSheet(person: person, photos: Array(plates.prefix(count)))), dark: count == 3)
+        }
         XCTAssertGreaterThan(page, 0)
     }
 

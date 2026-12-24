@@ -173,6 +173,11 @@ final class AllScreensTests: XCTestCase {
         show("Lift detail", NavigationStack { LiftDetailView(exercise: ex, color: .blue, points: []) })
         show("Day detail", DayDetailSheet(date: .now.addingTimeInterval(-86_400), person: person), asSheet: true)
         show("Log a meal", MealLogSheet(person: person), asSheet: true)
+        let plate = UIGraphicsImageRenderer(size: CGSize(width: 300, height: 200)).image { c in
+            UIColor.orange.setFill()
+            c.fill(CGRect(x: 0, y: 0, width: 300, height: 200))
+        }
+        show("Log a meal with photos", MealLogSheet(person: person, photos: (0..<3).map { _ in MealPhoto(image: plate) }), asSheet: true)
         show("Food settings", FoodSettingsSheet(person: person, suggestedWaterOz: 100, suggestedCalories: 2500,
                                                 suggestedProtein: 150), asSheet: true)
         show("Saved meals", NavigationStack { SavedMealsView(person: person) })
