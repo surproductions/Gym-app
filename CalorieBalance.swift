@@ -293,6 +293,7 @@ struct CalorieBalanceLoader: View {
     }
 
     var body: some View {
+        let _ = DayClock.shared.day   // redraws on a new day
         let useHealth = healthOn && health.available && !health.activeKcalByDay.isEmpty
         let card = CalorieBalanceCard(balance: CalorieBalance(person: person, foods: foods, sessions: sessions,
                                                               bodyWeight: bodyWeights.last?.weight,

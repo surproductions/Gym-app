@@ -6,6 +6,7 @@ import WatchKit
 struct GymLogWatchApp: App {
     @StateObject private var model = WatchModel.shared
     @StateObject private var heart = HeartTracker.shared
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some Scene {
         WindowGroup {
@@ -15,6 +16,7 @@ struct GymLogWatchApp: App {
             .environmentObject(model)
             .environmentObject(heart)
         }
+        .onChange(of: scenePhase) { _, phase in if phase == .active { model.refresh() } }
     }
 }
 
@@ -51,6 +53,23 @@ final class WatchModel: NSObject, ObservableObject, WCSessionDelegate {
         }
     }
 
+    private var lastAsked = Date.distantPast
+
+    /// On opening the app: a new day starts clean, and the iPhone is asked for what's current. It may not have been
+    /// opened since yesterday, and then this still showed yesterday's workout, all ticked off.
+    func refresh() {
+        if let today = ctx?.onNewDay() {
+            ctx = today
+            if !today.inProgress && HeartTracker.shared.running { HeartTracker.shared.stop() }
+        }
+        let s = WCSession.default
+        guard s.activationState == .activated, s.isReachable, Date.now.timeIntervalSince(lastAsked) > 5 else { return }
+        lastAsked = .now
+        s.sendMessage([WatchKeys.action: WatchKeys.refresh], replyHandler: { reply in
+            if let data = reply[WatchKeys.context] as? Data { self.apply(data) }
+        }, errorHandler: { _ in })
+    }
+
     /// Sends right away when the iPhone is reachable, otherwise queues it.
     func send(_ message: [String: Any]) {
         let s = WCSession.default
@@ -83,6 +102,7 @@ final class WatchModel: NSObject, ObservableObject, WCSessionDelegate {
                 nextName = order.first { !$0.done }?.name
             }
             c.inProgress = true
+            c.updated = .now
             ctx = c
         }
         WKInterfaceDevice.current().play(.success)
@@ -98,6 +118,7 @@ final class WatchModel: NSObject, ObservableObject, WCSessionDelegate {
     func addWater(_ oz: Double) {
         send([WatchKeys.action: WatchKeys.addWater, WatchKeys.ounces: oz])
         ctx?.waterOz += oz
+        ctx?.updated = .now
         WKInterfaceDevice.current().play(.click)
     }
 
@@ -125,6 +146,11 @@ final class WatchModel: NSObject, ObservableObject, WCSessionDelegate {
 
     func session(_ session: WCSession, activationDidCompleteWith activationState: WCSessionActivationState, error: Error?) {
         if let data = session.receivedApplicationContext[WatchKeys.context] as? Data { apply(data) }
+        DispatchQueue.main.async { self.refresh() }
+    }
+
+    func sessionReachabilityDidChange(_ session: WCSession) {
+        if session.isReachable { DispatchQueue.main.async { self.refresh() } }
     }
 
     func session(_ session: WCSession, didReceiveApplicationContext applicationContext: [String: Any]) {

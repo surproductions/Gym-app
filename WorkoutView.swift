@@ -282,7 +282,8 @@ struct WorkoutView: View {
                 }
             }
             .sheet(item: $swapSlot) { slot in
-                SwapSheet(slot: slot, current: effective(slot)) { choice, permanent in
+                SwapSheet(slot: slot, current: effective(slot),
+                          taken: slots.filter { $0.id != slot.id }.map { effective($0).name }) { choice, permanent in
                     applySwap(slot: slot, to: choice, permanent: permanent)
                 }
                 .presentationDetents([.medium, .large])
@@ -294,8 +295,8 @@ struct WorkoutView: View {
             .sheet(isPresented: $showOptions) {
                 WorkoutOptionsSheet()
             }
-            .modifier(WorkoutMoments(showRest: $showRestSheet, summary: $summary, tint: day.color,
-                                     onAddRest: { addRest(30) }, onSkipRest: { stopRest() }))
+            .modifier(WorkoutMoments(showRest: $showRestSheet, summary: $summary, tint: day.color, dayID: selectedDayID,
+                                     onAddRest: { addRest(30) }, onSkipRest: { stopRest() }, onNewDay: pickNextDay))
             .fullScreenCover(item: $focus) { t in focusScreen(t) }
             .sheet(isPresented: $showAllDone) { allDoneSheet }
             #if DEBUG
@@ -441,7 +442,7 @@ struct WorkoutView: View {
         withAnimation(Design.spring) {
             slideForward = Program.index(of: d.id) > Program.index(of: day.id)
             selectedDayID = d.id
-            dayPickedOn = Self.todayKey
+            dayPickedOn = TrainingSettings.todayKey
         }
     }
 
@@ -958,7 +959,7 @@ struct WorkoutView: View {
 
     /// Today's exercises as they're done today. It reads the options itself; naming them here redraws on a change.
     private var plan: TodayPlan {
-        _ = (travelMode, travelGearRaw, shortOnTimeRaw)
+        _ = (travelMode, travelGearRaw, shortOnTimeRaw, DayClock.shared.day)
         return TodayPlan(day: day, session: activeSession, person: person?.id)
     }
 
@@ -997,18 +998,7 @@ struct WorkoutView: View {
     private func applySwap(slot: Exercise, to choice: Exercise, permanent: Bool) {
         guard let p = person else { return }
         if permanent {
-            let store = ProgramStore.shared
-            if let d = store.days.firstIndex(where: { $0.exercises.contains { $0.id == slot.id } }),
-               let e = store.days[d].exercises.firstIndex(where: { $0.id == slot.id }) {
-                var updated = choice
-                updated.sets = slot.sets
-                updated.reps = choice.id == slot.id ? slot.reps : choice.reps
-                store.days[d].exercises[e] = updated
-                store.extras.removeAll { $0.id == choice.id }
-                if choice.id != slot.id, !store.extras.contains(where: { $0.id == slot.id }) {
-                    store.extras.append(slot)   // keep the old exercise's history visible
-                }
-            }
+            ProgramStore.shared.replace(slot, with: choice)
             if let s = activeSession {
                 var sw = s.swaps
                 sw[slot.id] = nil
@@ -1203,17 +1193,12 @@ struct WorkoutView: View {
 
     // MARK: Actions
 
-    private static var todayKey: String {
-        let c = Calendar.current.dateComponents([.year, .month, .day], from: .now)
-        return "\(c.year ?? 0)-\(c.month ?? 0)-\(c.day ?? 0)"
-    }
-
     /// With no workout going and nothing logged today, preselect the next day in the rotation.
     private func pickNextDay() {
-        guard let p = person, activeSession == nil, dayPickedOn != Self.todayKey else { return }
-        let finished = Planner.finishedSorted(sessions, personID: p.id)
-        if finished.contains(where: { Calendar.current.isDateInToday($0.startedAt) }) { return }
-        selectedDayID = Planner.nextDay(finished: finished).id
+        guard let p = person, activeSession == nil else { return }
+        let next = Planner.dayToStart(finished: Planner.finishedSorted(sessions, personID: p.id),
+                                      picked: selectedDayID, pickedOn: dayPickedOn).id
+        if next != selectedDayID { selectedDayID = next }
     }
 
     /// Home's Start workout: pick that day and start it (unless a workout is already going).
@@ -1224,7 +1209,7 @@ struct WorkoutView: View {
         guard let p = person, activeSession == nil else { return }
         if Program.days.contains(where: { $0.id == dayID }) {
             selectedDayID = dayID
-            dayPickedOn = Self.todayKey
+            dayPickedOn = TrainingSettings.todayKey
         }
         // Start on the next pass, once the list shows the chosen day.
         DispatchQueue.main.async {
@@ -1401,8 +1386,12 @@ struct WorkoutView: View {
     private var liveSignature: String {
         guard let s = activeSession else { return "none" }
         let setCount = allSets.count
+        // A swap changes the name shown, and a typed weight the weight.
+        let swaps = s.swaps.sorted { $0.key < $1.key }.map { $0.key + $0.value }.joined()
+        let from = earlier
+        let weights = entries.reversed().prefix(while: { $0.date >= from }).reduce(0.0) { $0 + $1.weight }
         // startedAt too: Resume now on an unfinished workout restarts its clock and brings the lock-screen activity back.
-        return "\(s.id)-\(s.startedAt.timeIntervalSince1970)-\(s.completedIDs.count)-\(setCount)-\(restEnd)-\(restKind)-\(slots.count)-\(travelMode)"
+        return "\(s.id)-\(s.startedAt.timeIntervalSince1970)-\(s.completedIDs.count)-\(setCount)-\(restEnd)-\(restKind)-\(slots.count)-\(travelMode)-\(swaps)-\(weights)"
     }
 
     private func syncLive() {
@@ -2354,6 +2343,8 @@ extension View {
 struct SwapSheet: View {
     let slot: Exercise
     let current: Exercise
+    /// The other exercises in this workout: doing one of them twice would mix up their sets.
+    var taken: [String] = []
     let onPick: (Exercise, Bool) -> Void
 
     @Environment(\.dismiss) private var dismiss
@@ -2365,7 +2356,11 @@ struct SwapSheet: View {
         // Swaps used before for this slot (or any custom exercise) come first.
         let used = ProgramStore.shared.extras.map(\.name)
         names = used.filter { !names.contains($0) && $0 != slot.name } + names
-        return names
+        return names.filter { !isTaken($0) }
+    }
+
+    private func isTaken(_ name: String) -> Bool {
+        taken.contains { $0.caseInsensitiveCompare(name.trimmingCharacters(in: .whitespaces)) == .orderedSame }
     }
 
     var body: some View {
@@ -2392,7 +2387,10 @@ struct SwapSheet: View {
                             .submitLabel(.done)
                             .onSubmit(useCustom)
                         Button("Use", action: useCustom)
-                            .disabled(custom.trimmingCharacters(in: .whitespaces).isEmpty)
+                            .disabled(custom.trimmingCharacters(in: .whitespaces).isEmpty || isTaken(custom))
+                    }
+                    if isTaken(custom) {
+                        Text("That one is already in this workout.").font(.caption).foregroundStyle(.secondary)
                     }
                 }
             }
@@ -2406,7 +2404,7 @@ struct SwapSheet: View {
 
     private func useCustom() {
         let name = custom.trimmingCharacters(in: .whitespaces)
-        guard !name.isEmpty else { return }
+        guard !name.isEmpty, !isTaken(name) else { return }
         onPick(ProgramStore.shared.exerciseNamed(name, like: slot), permanent)
         dismiss()
     }
@@ -2446,11 +2444,16 @@ struct WorkoutMoments: ViewModifier {
     @Binding var showRest: Bool
     @Binding var summary: WorkoutSummary?
     let tint: Color
+    let dayID: String
     let onAddRest: () -> Void
     let onSkipRest: () -> Void
+    let onNewDay: () -> Void
 
     func body(content: Content) -> some View {
         content
+            // Left open overnight: move on to the day that's up next.
+            .onChange(of: DayClock.shared.day) { _, _ in onNewDay() }
+            .onChange(of: dayID) { _, _ in PhoneBridge.shared.pushSoon() }
             .sheet(isPresented: $showRest) {
                 RestTimerSheet(tint: tint, onAdd: onAddRest, onSkip: onSkipRest)
             }

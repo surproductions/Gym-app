@@ -107,6 +107,7 @@ struct CalendarView: View {
     }
 
     var body: some View {
+        let _ = DayClock.shared.day   // redraws on a new day
         let ix = makeIndex()
         NavigationStack {
             ScrollView {
@@ -130,6 +131,10 @@ struct CalendarView: View {
             .profileToolbar()
             .themedBackground(fallback: Color(.systemGroupedBackground))
             .task { await health.refresh() }
+            // Showing this month when a new one begins: go along with it.
+            .onChange(of: DayClock.shared.day) { old, new in
+                if month == cal.startOfMonth(for: old) { month = cal.startOfMonth(for: new) }
+            }
             .sheet(item: $selected) { key in
                 if let p = person {
                     DayDetailSheet(date: key.date, person: p, healthWorkouts: healthWorkouts(on: key.date))

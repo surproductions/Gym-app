@@ -163,7 +163,6 @@ struct ContentView: View {
                     context.insert(me)
                     activePersonID = me.id.uuidString
                 }
-                PhoneBridge.shared.activate()
                 ingestWidgetWater()
                 syncWater()
                 AIMoves.shared.autoCreate()
@@ -191,9 +190,15 @@ struct ContentView: View {
             .onChange(of: waterSignature) { _, _ in syncWater(); PhoneBridge.shared.pushContext() }
             // The Watch shows weights in the same unit, and the same exercises.
             .onChange(of: watchOptions) { _, _ in PhoneBridge.shared.pushContext() }
+            // A new day while the app is open: what's up next, today's water and the reminders start over.
+            .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in
+                DayClock.shared.refresh()
+            }
+            .onChange(of: DayClock.shared.day) { _, _ in syncWater() }
         watched
             .onChange(of: scenePhase) { _, phase in
                 if phase == .active {
+                    DayClock.shared.openedApp()
                     ingestWidgetWater()
                     syncWater()
                     Task {
@@ -205,6 +210,7 @@ struct ContentView: View {
                     }
                 }
                 if phase == .background {
+                    DayClock.shared.leftApp()
                     AutoBackup.run(context: context)
                     FriendsBackground.schedule()
                 }
@@ -276,7 +282,9 @@ struct ContentView: View {
         let setSum: Double = loggedSets.reduce(0) { $0 + $1.weight * Double($1.reps) }
         let names = people.map(\.name).joined()
         let waterSum: Double = water.reduce(0) { $0 + $1.ounces }
-        return "\(sessionSignature)#\(entries.count)-\(w)#\(bodies.count)-\(b)#\(names)#\(loggedSets.count)-\(setSum)#\(foods.count)#\(water.count)-\(waterSum)"
+        // A meal corrected afterwards counts too, not only a new one.
+        let foodSum: Double = foods.reduce(0) { $0 + $1.calories + $1.protein }
+        return "\(sessionSignature)#\(entries.count)-\(w)#\(bodies.count)-\(b)#\(names)#\(loggedSets.count)-\(setSum)#\(foods.count)-\(foodSum)#\(water.count)-\(waterSum)"
     }
 
     /// Changes whenever today's water or the water settings change.
@@ -286,9 +294,16 @@ struct ContentView: View {
         return "\(today)#\(goals)#\(waterReminders)#\(waterStart)-\(waterEnd)-\(waterInterval)#\(waterInML)#\(activePersonID)#\(trainingDaysRaw)"
     }
 
-    /// Workout options that change what the Watch shows, besides anything logged.
+    /// What changes the Watch's list of exercises, besides anything logged: workout options, swaps, the program itself
+    /// and what a weight means. (The Workout tab tells it when another day is picked.)
     private var watchOptions: String {
-        "\(useKg)-\(travelMode)-\(travelGear)-\(shortOnTime)-\(autoProgress)-\(autoProgressSessions)"
+        let program = Program.days.map { d in
+            "\(d.id)\(d.title)" + d.exercises.map { "\($0.id)\($0.name)\($0.sets)\($0.reps)" }.joined()
+        }.joined()
+        let swaps = (liveSession?.swaps ?? [:]).sorted { $0.key < $1.key }.map { $0.key + $0.value }.joined()
+        let loads = LoadKinds.shared.all.sorted { $0.key < $1.key }.map { $0.key + $0.value }.joined()
+        return "\(useKg)-\(travelMode)-\(travelGear)-\(shortOnTime)-\(autoProgress)-\(autoProgressSessions)"
+            + "-\(program)-\(swaps)-\(loads)"
     }
 
     private var activePerson: Person? { people.first { $0.id.uuidString == activePersonID } ?? people.first }

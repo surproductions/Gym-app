@@ -31,7 +31,7 @@ struct HomeView: View {
                     Text("Home")
                 } else if let p = person {
                     HomeContent(person: p, data: data(for: p), tab: $tab)
-                        .id("\(p.id)-\(planIDRaw)-\(trainingDaysRaw)-\(store.days.count)")
+                        .id("\(p.id)-\(planIDRaw)-\(trainingDaysRaw)-\(store.days.count)-\(DayClock.shared.day.timeIntervalSince1970)")
                 }
             }
             // Design B's sky behind Home (unless the theme has its own background), with glass cards on it.
@@ -278,8 +278,8 @@ private struct HomeContent: View {
 private struct HomeGreeting: View {
     let name: String
 
-    private var greeting: String {
-        switch Calendar.current.component(.hour, from: .now) {
+    private func greeting(_ now: Date) -> String {
+        switch Calendar.current.component(.hour, from: now) {
         case 5..<12: return "Good Morning"
         case 12..<17: return "Good Afternoon"
         default: return "Good Evening"
@@ -287,11 +287,14 @@ private struct HomeGreeting: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 2) {
-            Text(Date.now.formatted(.dateTime.weekday(.wide).month(.wide).day()).uppercased())
-                .font(.caption.weight(.bold))
-                .foregroundStyle(.secondary)
-            Text("\(greeting), \(name)").font(.title2.bold()).lineLimit(1).minimumScaleFactor(0.7)
+        // On the clock, like the sky behind it: left open since last night, it still says Good Morning.
+        TimelineView(.everyMinute) { tl in
+            VStack(alignment: .leading, spacing: 2) {
+                Text(tl.date.formatted(.dateTime.weekday(.wide).month(.wide).day()).uppercased())
+                    .font(.caption.weight(.bold))
+                    .foregroundStyle(.secondary)
+                Text("\(greeting(tl.date)), \(name)").font(.title2.bold()).lineLimit(1).minimumScaleFactor(0.7)
+            }
         }
         .padding(.horizontal, 4)
     }
@@ -714,7 +717,8 @@ struct FriendsHomeCard: View {
             }
             if let e = store.error { Text(e).font(.caption).foregroundStyle(.red).padding(.horizontal, 4) }
         }
-        .task { await store.refresh() }
+        // Again whenever the app is opened, not only when Home comes up.
+        .task(id: DayClock.shared.opens) { await store.refresh() }
         .sheet(isPresented: $showJoin) {
             JoinFriendsSheet(defaultName: person.name) { name, w, b, f in
                 Task { await store.join(name: name, workouts: w, body: b, food: f); await store.refresh() }

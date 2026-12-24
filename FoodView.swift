@@ -66,6 +66,7 @@ struct FoodView: View {
     var proteinTarget: Double { person?.proteinTarget ?? FoodTargets.suggestedProtein(person: person, goal: person?.goalWeight, bodyWeight: latestBodyWeight) }
 
     var body: some View {
+        let _ = DayClock.shared.day   // redraws on a new day
         NavigationStack {
             List {
                 if people.count > 1 {

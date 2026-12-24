@@ -85,7 +85,10 @@ struct WaterCard: View {
         return max(0, (column - 64) / 2)
     }
 
-    private var today: [WaterEntry] { water.filter { Calendar.current.isDateInToday($0.date) } }
+    private var today: [WaterEntry] {
+        _ = DayClock.shared.day   // empties on a new day
+        return water.filter { Calendar.current.isDateInToday($0.date) }
+    }
     private var total: Double { today.reduce(0) { $0 + $1.ounces } }
     private var goal: Double { Goals.waterGoal(person: person, bodyWeight: bodyWeight) }
 
@@ -283,6 +286,7 @@ struct GoalsCard: View {
     }
 
     var body: some View {
+        let _ = DayClock.shared.day   // redraws on a new day
         let list = rows(today: .now)
         let doneCount = list.filter(\.done).count
         VStack(alignment: .leading, spacing: 12) {

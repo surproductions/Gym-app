@@ -40,6 +40,26 @@ struct FeedEvent: Identifiable {
     let reaction: String   // what the 🔥 says, e.g. "your Push day"
 }
 
+extension CardioItem {
+    /// "run", "bike ride", "yoga workout".
+    var activity: String {
+        switch kind {
+        case "Walk", "Run", "Hike", "Swim": kind.lowercased()
+        case "Bike": "bike ride"
+        case "Workout": "workout"
+        case "HIIT": "HIIT workout"
+        default: "\(kind.lowercased()) workout"
+        }
+    }
+
+    /// "went for a run", or "did a yoga workout": nobody goes for a yoga.
+    var sentence: String {
+        let out = ["Walk", "Run", "Hike", "Swim", "Bike"].contains(kind)
+        let article = "aeiou".contains(activity.prefix(1)) ? "an" : "a"
+        return "\(out ? "went for" : "did") \(article) \(activity)"
+    }
+}
+
 enum Feed {
     static func events(_ friends: [FriendRow], days: Int = 14) -> [FeedEvent] {
         let cal = Calendar.current
@@ -60,7 +80,7 @@ enum Feed {
             }
             for c in s.cardio ?? [] where c.start >= since {
                 out.append(FeedEvent(id: "\(f.id)-c-\(c.id)", friend: f, date: c.start, icon: c.icon, color: .green,
-                                     title: "\(f.name) went for a \(c.kind.lowercased())", detail: c.summary, reaction: "your \(c.kind.lowercased())"))
+                                     title: "\(f.name) \(c.sentence)", detail: c.summary, reaction: "your \(c.activity)"))
             }
             if let t = s.targets {
                 for d in s.food ?? [] where d.date >= since && !cal.isDateInToday(d.date) {
@@ -275,7 +295,7 @@ struct RecapView: View {
             } header: {
                 Text("Week of \(weekLabel)")
             } footer: {
-                Text("Food and water count days you hit your goals. Resets every Monday.")
+                Text("Food and water count days you hit your goals. Resets every \(Recap.weekStart.formatted(.dateTime.weekday(.wide))).")
             }
         }
         .navigationTitle("Weekly recap")

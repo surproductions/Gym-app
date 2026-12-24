@@ -23,6 +23,12 @@ enum Planner {
         return Program.days[(i + 1) % Program.days.count]
     }
 
+    /// The day a workout started now would be: the one picked by hand today or done today, otherwise the next one.
+    static func dayToStart(finished: [Session], picked: String, pickedOn: String) -> WorkoutDay {
+        let doneToday = finished.contains { Calendar.current.isDateInToday($0.startedAt) }
+        return pickedOn == TrainingSettings.todayKey || doneToday ? Program.day(picked) : nextDay(finished: finished)
+    }
+
     static func finishedSorted(_ sessions: [Session], personID: UUID) -> [Session] {
         sessions.filter { $0.personID == personID && $0.isFinished }
             .sorted { $0.startedAt < $1.startedAt }
@@ -119,7 +125,8 @@ enum Reminders {
 
         let cal = Calendar.current
         let finished = Planner.finishedSorted(sessions, personID: person.id)
-        let wentToday = finished.contains { cal.isDateInToday($0.startedAt) }
+        // Also while today's workout is still going: no "time for the gym" in the middle of it.
+        let wentToday = sessions.contains { $0.personID == person.id && cal.isDateInToday($0.startedAt) }
         let next = Planner.nextDay(finished: finished)
         let today = cal.startOfDay(for: .now)
         let hour = minutesOfDay / 60, minute = minutesOfDay % 60
@@ -192,6 +199,8 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
     func application(_ application: UIApplication,
                      didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
         UNUserNotificationCenter.current().delegate = self
+        // Here rather than in a screen: iOS can start the app in the background just for a set logged on the Watch.
+        PhoneBridge.shared.activate()
         WorkoutNudges.registerCategory()
         FriendsBackground.register()
         PushRegistration.registerIfAllowed()

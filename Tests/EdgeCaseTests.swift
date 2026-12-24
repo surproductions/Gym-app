@@ -10,7 +10,7 @@ final class EdgeCaseTests: XCTestCase {
     private var saved: [String: Any?] = [:]
     private let keys = [TrainingSettings.travelKey, TrainingSettings.travelGearKey, TrainingSettings.shortOnTimeKey,
                         TrainingSettings.splitModeKey, TrainingSettings.autoProgressKey,
-                        TrainingSettings.autoProgressSessionsKey, Units.key, "trainingDays"]
+                        TrainingSettings.autoProgressSessionsKey, Units.key, "trainingDays", "selectedDayID", "dayPickedOn"]
 
     override func setUp() async throws {
         try await super.setUp()
@@ -118,7 +118,116 @@ final class EdgeCaseTests: XCTestCase {
         XCTAssertEqual(Planner.nextDay(finished: [done]).id, MissedDays.weekdayDay(for: tomorrow, trainingDays: all).id)
     }
 
+    // MARK: A new day
+
+    func testTheScreensMoveOnToANewDay() {
+        let today = Calendar.current.startOfDay(for: .now)
+        let clock = DayClock(now: daysAgo(1))
+        XCTAssertEqual(clock.day, Calendar.current.startOfDay(for: daysAgo(1)))
+        clock.openedApp()
+        XCTAssertEqual(clock.day, today)
+        XCTAssertEqual(clock.opens, 0, "Something was only in front of the app for a moment")
+        clock.leftApp()
+        clock.openedApp()
+        clock.openedApp()
+        XCTAssertEqual(clock.opens, 1)
+    }
+
+    func testTheDayToStart() throws {
+        let days = Program.days
+        try XCTSkipIf(days.count < 3)
+        let yesterday = Session(personID: UUID(), dayID: days[0].id, totalCount: 1, startedAt: daysAgo(1))
+        yesterday.endedAt = daysAgo(1).addingTimeInterval(3600)
+        // Still on yesterday's day from last night: up next is the one after it.
+        XCTAssertEqual(Planner.dayToStart(finished: [yesterday], picked: days[0].id, pickedOn: "2020-1-1").id, days[1].id)
+        // Picked by hand today: that one.
+        XCTAssertEqual(Planner.dayToStart(finished: [yesterday], picked: days[2].id, pickedOn: TrainingSettings.todayKey).id,
+                       days[2].id)
+        // Done today: it stays on the one you did.
+        let done = Session(personID: UUID(), dayID: days[1].id, totalCount: 1)
+        done.endedAt = .now
+        XCTAssertEqual(Planner.dayToStart(finished: [yesterday, done], picked: days[1].id, pickedOn: "").id, days[1].id)
+    }
+
+    // MARK: Friends
+
+    func testAFriendsCardioReadsLikeASentence() {
+        func sentence(_ kind: String) -> String {
+            CardioItem(id: UUID(), kind: kind, start: .now, minutes: 30, miles: nil, kcal: nil).sentence
+        }
+        XCTAssertEqual(sentence("Run"), "went for a run")
+        XCTAssertEqual(sentence("Bike"), "went for a bike ride")
+        XCTAssertEqual(sentence("Yoga"), "did a yoga workout")
+        XCTAssertEqual(sentence("Elliptical"), "did an elliptical workout")
+        XCTAssertEqual(sentence("Workout"), "did a workout")
+    }
+
+    // MARK: Swapping from now on
+
+    func testASwapFromNowOnReachesEveryDay() throws {
+        let store = ProgramStore.shared
+        let days = store.days, extras = store.extras
+        defer { store.days = days; store.extras = extras }
+        store.days = PlanLibrary.ppl6.days
+        store.extras = []
+        // On both push days, and one of them has its own number of sets.
+        let slot = try XCTUnwrap(store.days[3].exercises.first { $0.id == "incdb" })
+        store.days[3].exercises[0].sets = 5
+        let other = store.exerciseNamed("Incline machine press", like: slot)
+        store.replace(slot, with: other)
+        XCTAssertEqual(store.days[0].exercises.map(\.id), ["bench", "ohp", other.id, "lateral", "pushdown"])
+        XCTAssertEqual(store.days[3].exercises.map(\.id), [other.id, "dbohp", "pushup", "lateral", "ohext"])
+        XCTAssertEqual(store.days[0].exercises[2].sets, 3)
+        XCTAssertEqual(store.days[3].exercises[0].sets, 5)
+        XCTAssertEqual(store.extras.map(\.id), ["incdb"], "The old one's history stays")
+
+        // A day never gets the same exercise twice.
+        let bench = store.days[0].exercises[0]
+        store.replace(bench, with: other)
+        XCTAssertEqual(store.days[0].exercises[0].id, "bench")
+        XCTAssertFalse(store.extras.contains { $0.id == "bench" }, "It's still in the program")
+    }
+
     // MARK: The Watch
+
+    func testTheWatchStartsANewDayClean() throws {
+        let done = WatchExercise(id: "bench", exerciseID: "bench", name: "Bench press", scheme: "3 × 8", weight: 135,
+                                 setsDone: 3, targetSets: 3, rest: 90, timed: false, assisted: false, lastReps: 8,
+                                 repTop: 8, done: true)
+        var c = WatchContext(personName: "Test", dayTitle: "Push", colorIndex: 0, inProgress: false, exercises: [done],
+                             waterOz: 40, waterGoalOz: 90, inML: false, updated: .now)
+        XCTAssertNil(c.onNewDay(), "From today: as it is")
+        let midnight = Calendar.current.startOfDay(for: .now).addingTimeInterval(86_400)
+        c.updated = midnight.addingTimeInterval(-3600)
+        let morning = try XCTUnwrap(c.onNewDay(midnight.addingTimeInterval(8 * 3600)))
+        XCTAssertEqual(morning.waterOz, 0)
+        XCTAssertEqual(morning.exercises[0].setsDone, 0)
+        XCTAssertFalse(morning.exercises[0].done)
+        XCTAssertEqual(morning.exercises[0].weight, 135)
+        XCTAssertNil(morning.onNewDay(midnight.addingTimeInterval(9 * 3600)), "Only once")
+        // Past midnight in the middle of a workout: only the water starts over.
+        c.inProgress = true
+        let late = try XCTUnwrap(c.onNewDay(midnight.addingTimeInterval(600)))
+        XCTAssertTrue(late.inProgress)
+        XCTAssertEqual(late.exercises[0].setsDone, 3)
+        XCTAssertEqual(late.waterOz, 0)
+    }
+
+    func testASetFromTheWatchOpensTheDayItBelongsTo() throws {
+        let ctx = try store()
+        let p = Person(name: "Test")
+        ctx.insert(p)
+        try ctx.save()
+        let days = Program.days
+        UserDefaults.standard.set(days[0].id, forKey: "selectedDayID")
+        UserDefaults.standard.set(TrainingSettings.todayKey, forKey: "dayPickedOn")
+        // The Watch was still showing another day than the iPhone would start.
+        let only = try XCTUnwrap(days[1].exercises.first { e in !days[0].exercises.contains { $0.id == e.id } })
+        let s = PhoneBridge.session(ctx, person: p, slotID: only.id)
+        XCTAssertEqual(s.dayID, days.first { $0.exercises.contains { $0.id == only.id } }?.id)
+        // From then on it's the workout that's going.
+        XCTAssertEqual(PhoneBridge.session(ctx, person: p, slotID: days[0].exercises[0].id).id, s.id)
+    }
 
     func testASetThatArrivesLateGoesToItsWorkout() throws {
         let ctx = try store()

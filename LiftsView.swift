@@ -83,6 +83,7 @@ struct LiftsView: View {
     private var myWater: [WaterEntry] { water.filter { $0.personID == personID } }
 
     var body: some View {
+        let _ = DayClock.shared.day   // redraws on a new day
         NavigationStack {
             List {
                 if people.count > 1 {

@@ -32,10 +32,25 @@ final class PhoneBridge: NSObject, WCSessionDelegate {
     @MainActor
     func pushContext() {
         guard WCSession.isSupported(), WCSession.default.activationState == .activated,
-              WCSession.default.isWatchAppInstalled,
-              let ctx = buildContext(),
-              let data = try? JSONEncoder().encode(ctx) else { return }
+              WCSession.default.isWatchAppInstalled, let data = contextData() else { return }
         try? WCSession.default.updateApplicationContext([WatchKeys.context: data])
+    }
+
+    @MainActor
+    private func contextData() -> Data? {
+        buildContext().flatMap { try? JSONEncoder().encode($0) }
+    }
+
+    @MainActor private var pending: Task<Void, Never>?
+
+    /// A moment from now, for something that can change several times in a row (swiping through the days).
+    @MainActor
+    func pushSoon() {
+        pending?.cancel()
+        pending = Task {
+            try? await Task.sleep(nanoseconds: 800_000_000)
+            if !Task.isCancelled { pushContext() }
+        }
     }
 
     @MainActor
@@ -115,7 +130,7 @@ final class PhoneBridge: NSObject, WCSessionDelegate {
                   let reps = message[WatchKeys.reps] as? Int, reps > 0 else { return }
             if let id, let n = try? context.fetchCount(FetchDescriptor<SetEntry>(predicate: #Predicate { $0.id == id })),
                n > 0 { return }   // sent twice
-            let s = Self.session(context, person: person, at: date)
+            let s = Self.session(context, person: person, at: date, slotID: slotID)
             // As many sets as planned today (fewer when short on time).
             if let today = TodayPlan(day: Program.day(s.dayID), session: s, person: person.id).exercise(slotID: slotID),
                today.id == ex.id { ex.sets = today.sets }
@@ -142,7 +157,7 @@ final class PhoneBridge: NSObject, WCSessionDelegate {
             LiveHeart.shared.bpm = nil
         case WatchKeys.toggleDone:
             guard let slotID = message[WatchKeys.slotID] as? String else { return }
-            let s = Self.session(context, person: person, at: date)
+            let s = Self.session(context, person: person, at: date, slotID: slotID)
             let done = message[WatchKeys.done] as? Bool ?? !s.completedIDs.contains(slotID)
             s.completedIDs = s.completedIDs.filter { $0 != slotID } + (done ? [slotID] : [])
         default:
@@ -154,9 +169,10 @@ final class PhoneBridge: NSObject, WCSessionDelegate {
 
     /// The workout something done on the Watch at `date` belongs to: the one in progress, or a new one. A workout left
     /// open from an earlier day is saved as it was first, like Finish & save on the iPhone, so today's sets don't land
-    /// in it. What arrives late goes to the workout it was part of, even if that has been finished since.
+    /// in it. What arrives late goes to the workout it was part of, even if that has been finished since. A new one is
+    /// for the day that has the exercise done (`slotID`): the Watch may still be showing an earlier day's.
     @MainActor
-    static func session(_ context: ModelContext, person: Person, at date: Date = .now) -> Session {
+    static func session(_ context: ModelContext, person: Person, at date: Date = .now, slotID: String? = nil) -> Session {
         let cal = Calendar.current
         let sessions = ((try? context.fetch(FetchDescriptor<Session>())) ?? []).filter { $0.personID == person.id }
         let late = Date.now.timeIntervalSince(date) > 120
@@ -174,7 +190,9 @@ final class PhoneBridge: NSObject, WCSessionDelegate {
         // Started on the iPhone after this was done: a workout of its own, already over.
         let superseded = open.map { !$0.isStale && late && $0.startedAt > date } ?? false
         if let open, !open.isStale, !superseded { return open }
-        let day = dayForNewWorkout(sessions, person: person, closing: open)
+        let next = dayForNewWorkout(sessions, person: person, closing: open)
+        let has = { (d: WorkoutDay) in slotID == nil || d.exercises.contains { $0.id == slotID } }
+        let day = has(next) ? next : Program.days.first(where: has) ?? next
         if let stale = open, stale.isStale {
             let sets = (try? context.fetch(FetchDescriptor<SetEntry>())) ?? []
             let end = stale.staleEnd(sets: sets)
@@ -191,14 +209,17 @@ final class PhoneBridge: NSObject, WCSessionDelegate {
         return s
     }
 
-    /// The day a new workout from the Watch is for: the one picked on the iPhone, or, when a workout from an earlier
-    /// day is still open (and gets saved first), the one after it in the rotation.
+    /// The day a new workout from the Watch is for: the one the Workout tab would start (picked by hand today, or up
+    /// next), or, when a workout from an earlier day is still open (and gets saved first), the one after it.
     @MainActor
     private static func dayForNewWorkout(_ sessions: [Session], person: Person, closing open: Session?) -> WorkoutDay {
+        let finished = Planner.finishedSorted(sessions, personID: person.id)
         guard let stale = open, stale.isStale else {
-            return Program.day(UserDefaults.standard.string(forKey: "selectedDayID") ?? "d1")
+            let d = UserDefaults.standard
+            return Planner.dayToStart(finished: finished, picked: d.string(forKey: "selectedDayID") ?? "d1",
+                                      pickedOn: d.string(forKey: "dayPickedOn") ?? "")
         }
-        return Planner.nextDay(finished: Planner.finishedSorted(sessions, personID: person.id) + [stale])
+        return Planner.nextDay(finished: finished + [stale])
     }
 
     @MainActor
@@ -244,6 +265,13 @@ final class PhoneBridge: NSObject, WCSessionDelegate {
 
     func session(_ session: WCSession, didReceiveMessage message: [String: Any], replyHandler: @escaping ([String: Any]) -> Void) {
         Task { @MainActor in
+            // The Watch app was opened and asks what's current.
+            if message[WatchKeys.action] as? String == WatchKeys.refresh {
+                var reply: [String: Any] = [:]
+                if let data = self.contextData() { reply[WatchKeys.context] = data }
+                replyHandler(reply)
+                return
+            }
             self.handle(message)
             replyHandler(["ok": true])
         }

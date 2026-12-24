@@ -34,9 +34,30 @@ struct WatchContext: Codable {
     var inKg: Bool? = nil
 }
 
+extension WatchContext {
+    /// This on a later day, before the iPhone has sent anything new: no water yet and, unless the workout is still
+    /// going (past midnight), nothing logged or ticked. nil when it's from today.
+    func onNewDay(_ now: Date = .now) -> WatchContext? {
+        guard updated < now, !Calendar.current.isDate(updated, inSameDayAs: now) else { return nil }
+        var c = self
+        c.updated = now
+        c.waterOz = 0
+        if !inProgress || now.timeIntervalSince(updated) > 3 * 3600 {
+            c.inProgress = false
+            for i in c.exercises.indices {
+                c.exercises[i].setsDone = 0
+                c.exercises[i].done = false
+            }
+        }
+        return c
+    }
+}
+
 enum WatchKeys {
     static let context = "ctx"
     static let action = "action"
+    /// "What's current?", asked when the Watch app is opened; the answer comes back in the reply.
+    static let refresh = "refresh"
     static let logSet = "logSet"
     static let addWater = "addWater"
     static let toggleDone = "toggleDone"

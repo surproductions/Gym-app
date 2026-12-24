@@ -102,7 +102,8 @@ struct RestTimerSheet: View {
                         Button("+30s", action: onAdd)
                             .buttonStyle(SecondaryButtonStyle())
                     }
-                    Button(secs > 0 ? "Skip rest" : "Start next set") {
+                    Button(secs > 0 ? "Skip rest" : restKind == "next" ? "Start next exercise"
+                           : restKind == "done" ? "Done" : "Start next set") {
                         onSkip()
                         dismiss()
                     }

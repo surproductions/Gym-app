@@ -126,6 +126,27 @@ final class ProgramStore {
         for i in extras.indices where extras[i].id == id && extras[i].load != kind { extras[i].load = kind }
     }
 
+    /// Swaps an exercise for another from now on, on every day it's on (a 6-day split has some on two). A day that has
+    /// the other one already keeps both as they are.
+    func replace(_ slot: Exercise, with choice: Exercise) {
+        guard choice.id != slot.id else { return }
+        var new = days
+        for d in new.indices where !new[d].exercises.contains(where: { $0.id == choice.id }) {
+            for e in new[d].exercises.indices where new[d].exercises[e].id == slot.id {
+                var updated = choice
+                updated.sets = new[d].exercises[e].sets
+                new[d].exercises[e] = updated
+            }
+        }
+        guard new != days else { return }
+        days = new
+        extras.removeAll { $0.id == choice.id }
+        // Keep the old exercise's history visible.
+        if !new.contains(where: { $0.exercises.contains { $0.id == slot.id } }), !extras.contains(where: { $0.id == slot.id }) {
+            extras.append(slot)
+        }
+    }
+
     /// Finds an existing exercise by name (program or extras) or creates a new extra for it.
     func exerciseNamed(_ name: String, like template: Exercise) -> Exercise {
         let trimmed = name.trimmingCharacters(in: .whitespaces)
