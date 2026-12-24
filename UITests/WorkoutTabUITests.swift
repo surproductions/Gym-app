@@ -112,6 +112,7 @@ final class WorkoutTabUITests: XCTestCase {
         guard let check else { return XCTFail("No Log set 1 further down the list") }
         let dayCard = app.staticTexts["Day 1 of 5"]
         XCTAssertFalse(dayCard.exists && dayCard.isHittable, "The day card should have scrolled away")
+        let before = check.frame
         check.tap()
         if !floating.waitForExistence(timeout: 10) {
             // What is there instead, for the log.
@@ -120,7 +121,7 @@ final class WorkoutTabUITests: XCTestCase {
             let first = checks.allElementsBoundByIndex.first { $0.isHittable }
             let clockAt = clock.exists ? "\(clock.frame)" : "none", firstAt = first.map { "\($0.frame)" } ?? "none"
             return XCTFail("The workout started, but its clock is nowhere on screen. Card's clock: \(clockAt), Finish: \(finish), "
-                + "day card: \(dayCard.exists), first check: \(firstAt)")
+                + "day card: \(dayCard.exists), first check: \(firstAt), tapped at \(before)")
         }
         tries = 0
         while floating.exists && tries < 10 {

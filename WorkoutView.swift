@@ -87,16 +87,24 @@ struct WorkoutView: View {
                     Section { staleCard(s) }
                 }
 
-                if let s = activeSession {
-                    if staleSession == nil { Section { progressCard(s) } }
-                } else {
-                    // The plan's days in order on a rail, then the chosen day as a card (swipe it for the next day).
-                    Section { dayRail }
-                        .listRowBackground(Color.clear)
-                        .listRowInsets(EdgeInsets(top: 6, leading: 0, bottom: 2, trailing: 0))
-                    Section { dayCard }
-                        .listRowBackground(Color.clear)
-                        .listRowInsets(EdgeInsets())
+                if staleSession == nil {
+                    // One row that changes what it shows. As rows of their own, the cards coming and going above the
+                    // exercises could throw the list back to the top when a workout starts from further down.
+                    Section {
+                        VStack(spacing: 24) {
+                            if let s = activeSession {
+                                progressCard(s)
+                                    .padding(16)
+                                    .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 26, style: .continuous))
+                            } else {
+                                // The plan's days in order on a rail, then the chosen day as a card (swipe it for the next day).
+                                dayRail.padding(.top, 6)
+                                dayCard
+                            }
+                        }
+                    }
+                    .listRowBackground(Color.clear)
+                    .listRowInsets(EdgeInsets())
                 }
 
                 if let note = missedNote {
