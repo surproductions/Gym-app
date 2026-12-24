@@ -115,11 +115,12 @@ final class WorkoutTabUITests: XCTestCase {
         check.tap()
         if !floating.waitForExistence(timeout: 10) {
             // What is there instead, for the log.
-            let clock = app.staticTexts["Workout time"].firstMatch, finish = app.buttons["Finish workout"]
+            let clock = app.staticTexts["Workout time"].firstMatch
+            let finish = app.buttons.matching(NSPredicate(format: "label == 'Finish workout'")).count
             let first = checks.allElementsBoundByIndex.first { $0.isHittable }
-            return XCTFail("The workout started, but its clock is nowhere on screen. Card's clock: \(clock.exists ? "\(clock.frame)" : "none"), "
-                + "Finish: \(finish.count), day card: \(dayCard.exists), first check: \(first.map { "\($0.frame)" } ?? "none"), "
-                + "rest or log bar: \(app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'done'")).count)")
+            let clockAt = clock.exists ? "\(clock.frame)" : "none", firstAt = first.map { "\($0.frame)" } ?? "none"
+            return XCTFail("The workout started, but its clock is nowhere on screen. Card's clock: \(clockAt), Finish: \(finish), "
+                + "day card: \(dayCard.exists), first check: \(firstAt)")
         }
         tries = 0
         while floating.exists && tries < 10 {
