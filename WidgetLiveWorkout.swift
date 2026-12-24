@@ -11,7 +11,8 @@ struct RestCountdown: View {
 
     var body: some View {
         if let end = info.restEnd, !stale, end > .now {
-            Text(timerInterval: Date.now...end, countsDown: true)
+            // The rest can run out between the check above and here.
+            Text(timerInterval: Date.now...max(end, .now), countsDown: true)
                 .font(font.monospacedDigit())
                 .foregroundStyle(.orange)
         } else {

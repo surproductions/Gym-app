@@ -66,9 +66,9 @@ struct CalorieBalance {
         let isToday = cal.isDate(start, inSameDayAs: now)
         let fraction = isToday ? min(1, max(0, now.timeIntervalSince(start) / 86_400)) : 1
         let resting = restingPerDay * fraction
-        if let activeByDay {
-            return resting + (activeByDay[start] ?? 0)
-        }
+        // A day Apple Health has nothing for (no permission to read it, or the Watch wasn't worn) gets the estimate:
+        // nobody burns only what they do lying still.
+        if let active = activeByDay?[start], active > 0 { return resting + active }
         // Everyday walking around (about 20% on top of rest) plus lifting at about 5 kcal a minute.
         return resting * 1.2 + (gym[start] ?? 0) * 5
     }

@@ -265,7 +265,8 @@ struct FoodView: View {
     /// Calories for the last 7 days against the target line.
     private var weekChart: some View {
         let days = pastDays
-        let onTarget = days.filter { $0.kcal >= calorieTarget * 0.95 }.count
+        let losing = Goals.isLosing(goal: person?.goalWeight, bodyWeight: latestBodyWeight)
+        let onTarget = days.filter { Goals.caloriesMet($0.kcal, target: calorieTarget, losing: losing) }.count
         let count = Double(max(1, days.count))
         let avgKcal = Int(days.reduce(0.0) { $0 + $1.kcal } / count)
         let avgProtein = Int(days.reduce(0.0) { $0 + $1.protein } / count)
@@ -275,7 +276,7 @@ struct FoodView: View {
             Chart {
                 ForEach(days, id: \.day) { d in
                     BarMark(x: .value("Day", d.day, unit: .day), y: .value("kcal", d.kcal), width: .ratio(0.55))
-                        .foregroundStyle(d.kcal >= calorieTarget * 0.95 ? Color.green : Color.orange)
+                        .foregroundStyle(Goals.caloriesMet(d.kcal, target: calorieTarget, losing: losing) ? Color.green : Color.orange)
                         .cornerRadius(6)
                 }
                 RuleMark(y: .value("Target", calorieTarget))
@@ -441,7 +442,7 @@ struct MealLogSheet: View {
                         } label: {
                             HStack {
                                 if estimating { ProgressView().padding(.trailing, 6) }
-                                Text(estimating ? "Estimating…" : (items.isEmpty ? "Estimate with Claude" : "Estimate again"))
+                                Text(estimating ? "Estimating…" : (items.allSatisfy(\.isScanned) ? "Estimate with Claude" : "Estimate again"))
                                     .bold()
                             }
                             .frame(maxWidth: .infinity)
@@ -455,6 +456,9 @@ struct MealLogSheet: View {
                             Text(error).font(.caption).foregroundStyle(.red)
                         }
                     }
+                } else if let error {
+                    // A photo or barcode can fail here too.
+                    Section { Text(error).font(.caption).foregroundStyle(.red) }
                 }
 
                 if !items.isEmpty && !manual { resultSections }
@@ -592,7 +596,12 @@ struct MealLogSheet: View {
     }
 
     private var canSave: Bool {
-        manual ? Double(mKcal) != nil : !items.isEmpty
+        manual ? typed(mKcal) != nil : !items.isEmpty
+    }
+
+    /// A typed number. The decimal key is a comma on many phones.
+    private func typed(_ text: String) -> Double? {
+        Double(text.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: ",", with: ".")).map { max(0, $0) }
     }
 
     private func estimate() async {
@@ -600,10 +609,14 @@ struct MealLogSheet: View {
         error = nil
         defer { estimating = false }
         do {
-            let e = try await NutritionService.estimate(images: photos.map(\.image), description: details)
-            items = e.items
+            // What was scanned has exact numbers, so it stays, and Claude only looks at the rest.
+            let scanned = items.filter(\.isScanned)
+            let e = try await NutritionService.estimate(images: photos.map(\.image), description: details,
+                                                        scanned: scanned.map(\.name))
+            // Taken again: another barcode can have been scanned, or one removed, in the meantime.
+            items = items.filter(\.isScanned) + e.items
             notes = e.notes
-            if mealName.isEmpty { mealName = e.name }
+            if mealName.isEmpty || scanned.contains(where: { $0.name == mealName }) { mealName = e.name }
         } catch {
             self.error = error.localizedDescription
         }
@@ -615,8 +628,8 @@ struct MealLogSheet: View {
         let entry: FoodEntry
         if manual {
             entry = FoodEntry(personID: person.id, name: mealName.isEmpty ? "Meal" : mealName,
-                              calories: Double(mKcal) ?? 0, protein: Double(mProtein) ?? 0,
-                              carbs: Double(mCarbs) ?? 0, fat: Double(mFat) ?? 0, photo: thumb)
+                              calories: typed(mKcal) ?? 0, protein: typed(mProtein) ?? 0,
+                              carbs: typed(mCarbs) ?? 0, fat: typed(mFat) ?? 0, photo: thumb)
         } else {
             let json = (try? JSONEncoder().encode(items)).flatMap { String(data: $0, encoding: .utf8) } ?? "[]"
             entry = FoodEntry(personID: person.id, name: mealName.isEmpty ? "Meal" : mealName,
@@ -772,8 +785,9 @@ struct FoodSettingsSheet: View {
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") {
-                        person.calorieTarget = Double(calories)
-                        person.proteinTarget = Double(protein)
+                        // Blank or 0 goes back to the suggested target.
+                        person.calorieTarget = Double(calories).flatMap { $0 > 0 ? $0 : nil }
+                        person.proteinTarget = Double(protein).flatMap { $0 > 0 ? $0 : nil }
                         dismiss()
                     }
                 }

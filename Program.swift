@@ -284,11 +284,19 @@ enum Units {
     }
 }
 
-/// A stored (pound) weight as text in the display unit: "135" or "61.2".
+/// A stored (pound) weight as text in the display unit: "135" or "61.2". Quarters keep both decimals ("11.25"), since
+/// that's how small plates add up: rounded, each tap of + would drift a little further off.
 func formatWeight(_ value: Double?) -> String {
     guard let lb = value else { return "" }
-    let v = Units.isKg ? (Units.show(lb) * 10).rounded() / 10 : lb
-    return v == v.rounded() ? String(Int(v)) : String(format: "%.1f", v)
+    let shown = Units.show(lb), quarter = (shown * 4).rounded() / 4
+    return formatNumber(abs(shown - quarter) < 0.005 ? quarter : (shown * 10).rounded() / 10)
+}
+
+/// A number with only the decimals it needs, two at most: "5", "2.5", "1.25".
+func formatNumber(_ v: Double) -> String {
+    let hundredths = Int((v * 100).rounded())
+    if hundredths % 100 == 0 { return String(hundredths / 100) }
+    return String(format: hundredths % 10 == 0 ? "%.1f" : "%.2f", Double(hundredths) / 100)
 }
 
 /// A weight in pounds, whatever the display unit (for text sent to Claude and spreadsheet exports, which say "lb").

@@ -71,15 +71,21 @@ struct WidgetSnapshot: Codable {
 
 /// Water shared between the app and the widget's "+ glass" button.
 enum WaterShared {
-    static let pendingKey = "pendingWaterOz"
-    static let glassOz = 8.0
+    /// Older builds kept one number here, without the days it was drunk on.
+    static let oldPendingKey = "pendingWaterOz"
+    /// "seconds since 1970|ounces" for each glass.
+    static let pendingKey = "pendingWaterList"
     static let mlPerOz = 29.5735
+    /// What the widget's button adds: the amount written on it.
+    static func glassOz(ml: Bool) -> Double { ml ? 250 / mlPerOz : 8 }
 
     /// Called by the widget: remembers water to add and bumps the widget's own number right away.
-    static func addFromWidget(_ oz: Double) {
+    static func addFromWidget() {
         guard let d = UserDefaults(suiteName: AppGroup.id) else { return }
-        d.set(d.double(forKey: pendingKey) + oz, forKey: pendingKey)
-        if var snap = WidgetSnapshot.load() {
+        let snap = WidgetSnapshot.load()
+        let oz = glassOz(ml: snap?.waterInML ?? false)
+        d.set((d.stringArray(forKey: pendingKey) ?? []) + ["\(Date.now.timeIntervalSince1970)|\(oz)"], forKey: pendingKey)
+        if var snap {
             let today = Calendar.current.isDateInToday(snap.waterDay ?? .distantPast)
             snap.waterOz = (today ? (snap.waterOz ?? 0) : 0) + oz
             snap.waterDay = .now
@@ -87,12 +93,22 @@ enum WaterShared {
         }
     }
 
-    /// Called by the app: takes the water added from the widget so it can be saved for real.
-    static func takePending() -> Double {
-        guard let d = UserDefaults(suiteName: AppGroup.id) else { return 0 }
-        let v = d.double(forKey: pendingKey)
-        if v > 0 { d.set(0, forKey: pendingKey) }
-        return v
+    /// Called by the app: takes the water added from the widget so it can be saved for real, each glass at the time
+    /// it was tapped (the app may not open until the next day).
+    static func takePending(from defaults: UserDefaults? = UserDefaults(suiteName: AppGroup.id)) -> [(date: Date, oz: Double)] {
+        guard let d = defaults else { return [] }
+        var out = (d.stringArray(forKey: pendingKey) ?? []).compactMap { line -> (date: Date, oz: Double)? in
+            let parts = line.split(separator: "|").compactMap { Double($0) }
+            guard parts.count == 2, parts[1] > 0 else { return nil }
+            return (Date(timeIntervalSince1970: parts[0]), parts[1])
+        }
+        d.removeObject(forKey: pendingKey)
+        let old = d.double(forKey: oldPendingKey)
+        if old > 0 {
+            d.removeObject(forKey: oldPendingKey)
+            out.append((.now, old))
+        }
+        return out
     }
 
     static func format(_ oz: Double, ml: Bool) -> String {

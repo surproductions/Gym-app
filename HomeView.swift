@@ -160,7 +160,8 @@ struct HomeData {
         var out = [
             HomeGoal(title: "Water", done: waterToday >= waterGoal),
             HomeGoal(title: "Protein", done: proteinToday >= proteinTarget),
-            HomeGoal(title: "Calories", done: kcalToday >= calorieTarget * 0.95),
+            HomeGoal(title: "Calories", done: Goals.caloriesMet(
+                kcalToday, target: calorieTarget, losing: Goals.isLosing(goal: person.goalWeight, bodyWeight: bodyWeight))),
         ]
         if Goals.isTrainingDay(.now) || trained(.now) { out.append(HomeGoal(title: "Workout", done: trained(.now))) }
         return out

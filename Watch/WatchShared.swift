@@ -45,6 +45,10 @@ enum WatchKeys {
     static let weight = "weight"
     static let reps = "reps"
     static let ounces = "oz"
+    /// When it happened, a name of its own (so a repeat is recognised), and ticked or not.
+    static let date = "date"
+    static let id = "id"
+    static let done = "done"
     // heart rate from the Watch's workout
     static let heartLive = "heartLive"
     static let heartSummary = "heartSummary"

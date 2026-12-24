@@ -64,7 +64,7 @@ enum Feed {
             }
             if let t = s.targets {
                 for d in s.food ?? [] where d.date >= since && !cal.isDateInToday(d.date) {
-                    if d.protein >= t.protein * 0.95 && d.kcal >= t.kcal * 0.95 {
+                    if t.met(by: d) {
                         out.append(FeedEvent(id: "\(f.id)-f-\(d.date.timeIntervalSince1970)", friend: f, date: d.date.addingTimeInterval(22 * 3600),
                                              icon: "fork.knife.circle.fill", color: .pink,
                                              title: "\(f.name) hit their food goals", detail: "\(Int(d.kcal)) kcal · \(Int(d.protein)) g protein",
@@ -185,7 +185,7 @@ enum Recap {
         r.prs = (s.prs ?? []).filter { $0.date >= start }.count
         r.cardioMinutes = (s.cardio ?? []).filter { $0.start >= start }.reduce(0) { $0 + $1.minutes }
         if let t = s.targets {
-            r.foodDays = (s.food ?? []).filter { $0.date >= start && $0.kcal >= t.kcal * 0.95 && $0.protein >= t.protein * 0.95 }.count
+            r.foodDays = (s.food ?? []).filter { $0.date >= start && t.met(by: $0) }.count
         }
         if let g = s.waterGoal {
             r.waterDays = (s.water ?? []).filter { $0.date >= start && $0.oz >= g }.count

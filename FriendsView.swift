@@ -155,7 +155,7 @@ struct FriendsSection: View {
             }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("Ask your friend for the 6-letter code on their People tab.")
+            Text("Ask your friend for the 6-letter code under Profile → Friends in Gym Log.")
         }
         .alert(addResult ?? "", isPresented: Binding(get: { addResult != nil }, set: { if !$0 { addResult = nil } })) {
             Button("OK", role: .cancel) {}
@@ -627,8 +627,7 @@ struct FriendDetailView: View {
     }
 
     private func hit(_ d: FriendSnapshot.DayFood) -> Bool {
-        guard let t = current.snapshot?.targets else { return false }
-        return d.kcal >= t.kcal * 0.95 && d.protein >= t.protein * 0.95
+        current.snapshot?.targets?.met(by: d) ?? false
     }
 
     private func stat(_ value: String, _ label: String) -> some View {

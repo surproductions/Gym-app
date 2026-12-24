@@ -42,13 +42,12 @@ final class PhoneBridge: NSObject, WCSessionDelegate {
     private func buildContext() -> WatchContext? {
         let context = AppModel.container.mainContext
         guard let person = activePerson(context) else { return nil }
-        let cal = Calendar.current
         let sessions = ((try? context.fetch(FetchDescriptor<Session>())) ?? []).filter { $0.personID == person.id }
         // A workout left open from an earlier day isn't in progress (the iPhone shows it as unfinished): the Watch
         // shows the workout it would start, and logging from the Watch saves the old one first.
         let open = sessions.first { !$0.isFinished }
         let live = open?.isStale == true ? nil : open
-        let day = live.map { Program.day($0.dayID) } ?? dayForNewWorkout(sessions, person: person, closing: open)
+        let day = live.map { Program.day($0.dayID) } ?? Self.dayForNewWorkout(sessions, person: person, closing: open)
         let sets = ((try? context.fetch(FetchDescriptor<SetEntry>())) ?? []).filter { $0.personID == person.id }
         let weights = ((try? context.fetch(FetchDescriptor<WeightEntry>(sortBy: [SortDescriptor(\.date)]))) ?? [])
             .filter { $0.personID == person.id }
@@ -56,12 +55,19 @@ final class PhoneBridge: NSObject, WCSessionDelegate {
         let bodies = ((try? context.fetch(FetchDescriptor<BodyWeight>(sortBy: [SortDescriptor(\.date)]))) ?? [])
             .filter { $0.personID == person.id }
 
-        let exercises = day.exercises.map { slot -> WatchExercise in
-            let ex = (live?.swaps[slot.id].flatMap(Program.exercise) ?? slot).done(by: person.id)
-            let today = sets.filter { $0.exerciseID == ex.id && cal.isDateInToday($0.date) && live?.includes($0) ?? true }
-            let last = sets.filter { $0.exerciseID == ex.id }.max { $0.date < $1.date }
+        // The same exercises, set counts and weights as the Workout tab: swaps, travel mode, short on time and
+        // auto-progression included.
+        let plan = TodayPlan(day: day, session: live, person: person.id)
+        let from = Session.currentSets(from: live), earlier = Session.earlierSets(before: live)
+        let exercises = plan.slots.map { slot -> WatchExercise in
+            let ex = plan.exercise(for: slot)
+            let mySets = sets.filter { $0.exerciseID == ex.id }.sorted { $0.date < $1.date }
+            let myWeights = weights.filter { $0.exerciseID == ex.id }
+            let auto = Progression.auto(for: ex, sets: mySets, weights: myWeights, sessions: sessions, since: earlier)
+            let today = mySets.filter { $0.date >= from }
+            let last = mySets.last
             return WatchExercise(id: slot.id, exerciseID: ex.id, name: ex.name, scheme: ex.scheme,
-                                 weight: weights.last { $0.exerciseID == ex.id && $0.load(in: ex) == ex.load }?.weight,
+                                 weight: auto?.new ?? myWeights.last { $0.load(in: ex) == ex.load }?.weight,
                                  setsDone: today.count, targetSets: ex.sets, rest: ex.rest,
                                  timed: ex.isTimed, assisted: ex.isAssisted, lastReps: last?.reps, repTop: ex.repTop,
                                  done: live?.completedIDs.contains(slot.id) ?? false,
@@ -87,18 +93,33 @@ final class PhoneBridge: NSObject, WCSessionDelegate {
     private func handle(_ message: [String: Any]) {
         let context = AppModel.container.mainContext
         guard let person = activePerson(context) else { return }
+        // When it was done on the Watch: with the iPhone out of reach it can arrive hours later. Never in the future,
+        // whatever the Watch's clock says.
+        let sent = (message[WatchKeys.date] as? Double).map { Date(timeIntervalSince1970: $0) }
+        let date = min(Date.now, sent ?? Date.now)
+        let id = (message[WatchKeys.id] as? String).flatMap(UUID.init(uuidString:))
         switch message[WatchKeys.action] as? String {
         case WatchKeys.addWater:
             if let oz = message[WatchKeys.ounces] as? Double, oz > 0 {
-                context.insert(WaterEntry(personID: person.id, ounces: oz))
+                if let id, let n = try? context.fetchCount(FetchDescriptor<WaterEntry>(predicate: #Predicate { $0.id == id })),
+                   n > 0 { return }   // sent twice
+                let entry = WaterEntry(personID: person.id, ounces: oz, date: date)
+                if let id { entry.id = id }
+                context.insert(entry)
             }
         case WatchKeys.logSet:
             guard let slotID = message[WatchKeys.slotID] as? String,
                   let exID = message[WatchKeys.exerciseID] as? String,
-                  let ex = Program.exercise(exID)?.done(by: person.id),
+                  var ex = Program.exercise(exID)?.done(by: person.id),
                   let weight = message[WatchKeys.weight] as? Double,
                   let reps = message[WatchKeys.reps] as? Int, reps > 0 else { return }
-            logSet(context, person: person, slotID: slotID, ex: ex, weight: weight, reps: reps)
+            if let id, let n = try? context.fetchCount(FetchDescriptor<SetEntry>(predicate: #Predicate { $0.id == id })),
+               n > 0 { return }   // sent twice
+            let s = Self.session(context, person: person, at: date)
+            // As many sets as planned today (fewer when short on time).
+            if let today = TodayPlan(day: Program.day(s.dayID), session: s, person: person.id).exercise(slotID: slotID),
+               today.id == ex.id { ex.sets = today.sets }
+            Self.logSet(context, in: s, person: person, slotID: slotID, ex: ex, weight: weight, reps: reps, at: date, id: id)
         case WatchKeys.heartLive:
             if let bpm = message[WatchKeys.bpm] as? Double {
                 LiveHeart.shared.bpm = bpm
@@ -121,8 +142,9 @@ final class PhoneBridge: NSObject, WCSessionDelegate {
             LiveHeart.shared.bpm = nil
         case WatchKeys.toggleDone:
             guard let slotID = message[WatchKeys.slotID] as? String else { return }
-            let s = session(context, person: person)
-            s.completedIDs = s.completedIDs.contains(slotID) ? s.completedIDs.filter { $0 != slotID } : s.completedIDs + [slotID]
+            let s = Self.session(context, person: person, at: date)
+            let done = message[WatchKeys.done] as? Bool ?? !s.completedIDs.contains(slotID)
+            s.completedIDs = s.completedIDs.filter { $0 != slotID } + (done ? [slotID] : [])
         default:
             return
         }
@@ -130,15 +152,30 @@ final class PhoneBridge: NSObject, WCSessionDelegate {
         pushContext()
     }
 
-    /// The workout in progress, or a new one. A workout left open from an earlier day is saved as it was first,
-    /// like Finish & save on the iPhone, so today's sets don't land in it.
+    /// The workout something done on the Watch at `date` belongs to: the one in progress, or a new one. A workout left
+    /// open from an earlier day is saved as it was first, like Finish & save on the iPhone, so today's sets don't land
+    /// in it. What arrives late goes to the workout it was part of, even if that has been finished since.
     @MainActor
-    private func session(_ context: ModelContext, person: Person) -> Session {
+    static func session(_ context: ModelContext, person: Person, at date: Date = .now) -> Session {
+        let cal = Calendar.current
         let sessions = ((try? context.fetch(FetchDescriptor<Session>())) ?? []).filter { $0.personID == person.id }
+        let late = Date.now.timeIntervalSince(date) > 120
+        if late, let match = sessions
+            .filter({ s in
+                guard s.startedAt <= date.addingTimeInterval(60) else { return false }
+                if let end = s.endedAt { return date <= end.addingTimeInterval(600) }
+                return cal.isDate(date, inSameDayAs: s.startedAt) || date.timeIntervalSince(s.startedAt) < 3 * 3600
+            })
+            .max(by: { $0.startedAt < $1.startedAt }) {
+            if let end = match.endedAt, date > end { match.endedAt = date }
+            return match
+        }
         let open = sessions.first(where: { !$0.isFinished })
-        if let open, !open.isStale { return open }
+        // Started on the iPhone after this was done: a workout of its own, already over.
+        let superseded = open.map { !$0.isStale && late && $0.startedAt > date } ?? false
+        if let open, !open.isStale, !superseded { return open }
         let day = dayForNewWorkout(sessions, person: person, closing: open)
-        if let stale = open {
+        if let stale = open, stale.isStale {
             let sets = (try? context.fetch(FetchDescriptor<SetEntry>())) ?? []
             let end = stale.staleEnd(sets: sets)
             stale.endedAt = end
@@ -147,7 +184,9 @@ final class PhoneBridge: NSObject, WCSessionDelegate {
             let start = stale.startedAt
             Task { await HealthStore.shared.saveGymWorkout(start: start, end: end, bodyWeightLb: bw) }
         }
-        let s = Session(personID: person.id, dayID: day.id, totalCount: day.exercises.count)
+        let s = Session(personID: person.id, dayID: day.id,
+                        totalCount: TodayPlan(day: day, session: nil, person: person.id).slots.count, startedAt: date)
+        if superseded { s.endedAt = date.addingTimeInterval(60) }
         context.insert(s)
         return s
     }
@@ -155,7 +194,7 @@ final class PhoneBridge: NSObject, WCSessionDelegate {
     /// The day a new workout from the Watch is for: the one picked on the iPhone, or, when a workout from an earlier
     /// day is still open (and gets saved first), the one after it in the rotation.
     @MainActor
-    private func dayForNewWorkout(_ sessions: [Session], person: Person, closing open: Session?) -> WorkoutDay {
+    private static func dayForNewWorkout(_ sessions: [Session], person: Person, closing open: Session?) -> WorkoutDay {
         guard let stale = open, stale.isStale else {
             return Program.day(UserDefaults.standard.string(forKey: "selectedDayID") ?? "d1")
         }
@@ -163,25 +202,32 @@ final class PhoneBridge: NSObject, WCSessionDelegate {
     }
 
     @MainActor
-    private func logSet(_ context: ModelContext, person: Person, slotID: String, ex: Exercise, weight: Double, reps: Int) {
-        let s = session(context, person: person)
+    static func logSet(_ context: ModelContext, in s: Session, person: Person, slotID: String, ex: Exercise,
+                       weight: Double, reps: Int, at date: Date = .now, id: UUID? = nil) {
         let cal = Calendar.current
-        let sets = ((try? context.fetch(FetchDescriptor<SetEntry>())) ?? [])
-            .filter { $0.personID == person.id && $0.exerciseID == ex.id && cal.isDateInToday($0.date) && s.includes($0) }
+        let date = max(date, s.startedAt)
+        let sets = ((try? context.fetch(FetchDescriptor<SetEntry>())) ?? []).filter {
+            $0.personID == person.id && $0.exerciseID == ex.id && s.includes($0)
+                && $0.date <= (s.endedAt ?? .distantFuture)
+        }
         let stamp = LoadKinds.shared.stamp(for: ex, person: person.id)
-        context.insert(SetEntry(personID: person.id, exerciseID: ex.id,
-                                setIndex: (sets.map(\.setIndex).max() ?? 0) + 1, weight: weight, reps: reps, loadKind: stamp))
+        let entry = SetEntry(personID: person.id, exerciseID: ex.id, setIndex: (sets.map(\.setIndex).max() ?? 0) + 1,
+                             weight: weight, reps: reps, date: date, loadKind: stamp)
+        if let id { entry.id = id }
+        context.insert(entry)
 
         // Keep the working weight in step with the phone's logic.
         let all = sets.filter { $0.load(in: ex) == ex.load }.map(\.weight) + [weight]
         let working = Progression.working(all, for: ex) ?? weight
-        let todayWeights = ((try? context.fetch(FetchDescriptor<WeightEntry>())) ?? [])
-            .filter { $0.personID == person.id && $0.exerciseID == ex.id && cal.isDateInToday($0.date) }
-        if let e = todayWeights.first {
+        let thatDay = ((try? context.fetch(FetchDescriptor<WeightEntry>())) ?? []).filter {
+            $0.personID == person.id && $0.exerciseID == ex.id
+                && (cal.isDate($0.date, inSameDayAs: date) || ($0.date >= s.startedAt && $0.date <= date))
+        }
+        if let e = thatDay.max(by: { $0.date < $1.date }) {
             e.weight = working
             e.loadKind = stamp
         } else {
-            context.insert(WeightEntry(personID: person.id, exerciseID: ex.id, weight: working, loadKind: stamp))
+            context.insert(WeightEntry(personID: person.id, exerciseID: ex.id, weight: working, date: date, loadKind: stamp))
         }
         if sets.count + 1 >= ex.sets, !s.completedIDs.contains(slotID) { s.completedIDs = s.completedIDs + [slotID] }
     }

@@ -39,6 +39,18 @@ enum Goals {
         water.filter { Calendar.current.isDate($0.date, inSameDayAs: date) }.reduce(0) { $0 + $1.ounces }
     }
 
+    /// Whether a day's eating meets the calorie goal: close to it or above when gaining or holding weight. When losing
+    /// weight the goal is a limit, so it's met by staying near it: not over, and not by barely eating (or logging).
+    static func caloriesMet(_ kcal: Double, target: Double, losing: Bool) -> Bool {
+        losing ? kcal >= target * 0.75 && kcal <= target * 1.05 : kcal >= target * 0.95
+    }
+
+    /// The goal weight is below today's.
+    static func isLosing(goal: Double?, bodyWeight: Double?) -> Bool {
+        guard let goal, let bodyWeight else { return false }
+        return goal < bodyWeight - 1
+    }
+
     /// Days in a row the check passes, counting back from today (today counts only once it's met).
     static func streak(_ met: (Date) -> Bool, skip: (Date) -> Bool = { _ in false }) -> Int {
         let cal = Calendar.current
@@ -227,6 +239,9 @@ struct GoalsCard: View {
     private func kcal(_ d: Date) -> Double {
         foods.filter { Calendar.current.isDate($0.date, inSameDayAs: d) }.reduce(0) { $0 + $1.calories }
     }
+    private func caloriesMet(_ d: Date) -> Bool {
+        Goals.caloriesMet(kcal(d), target: calorieTarget, losing: Goals.isLosing(goal: person.goalWeight, bodyWeight: bodyWeight))
+    }
     private func protein(_ d: Date) -> Double {
         foods.filter { Calendar.current.isDate($0.date, inSameDayAs: d) }.reduce(0) { $0 + $1.protein }
     }
@@ -255,9 +270,9 @@ struct GoalsCard: View {
             GoalRow(title: "Protein", icon: "bolt.heart.fill", color: .red, done: protein(today) >= proteinTarget,
                     detail: "\(Int(protein(today))) of \(Int(proteinTarget)) g",
                     streak: Goals.streak { protein($0) >= proteinTarget }),
-            GoalRow(title: "Calories", icon: "flame.fill", color: .orange, done: kcal(today) >= calorieTarget * 0.95,
+            GoalRow(title: "Calories", icon: "flame.fill", color: .orange, done: caloriesMet(today),
                     detail: "\(Int(kcal(today))) of \(Int(calorieTarget)) kcal",
-                    streak: Goals.streak { kcal($0) >= calorieTarget * 0.95 }),
+                    streak: Goals.streak(caloriesMet)),
         ]
         if Goals.isTrainingDay(today) || trained(today) {
             out.append(GoalRow(title: "Workout", icon: "dumbbell.fill", color: .green, done: trained(today),
@@ -373,11 +388,20 @@ struct WaterSettingsSection: View {
             Text("Leave the goal blank to use the suggestion: about half your body weight in ounces, plus 16 oz on training days. Reminders are skipped when you're on pace and stop once you hit your goal.")
         }
         .onAppear {
-            goalText = person.waterGoal.map { inML ? "\(Int(($0 * WaterShared.mlPerOz).rounded()))" : formatWeight($0) } ?? ""
+            showGoal()
         }
+        // The goal typed in one unit reads as that many of the other otherwise.
+        .onChange(of: inML) { _, _ in showGoal() }
         .onChange(of: remindersOn) { _, on in
             if on { Task { if !(await Reminders.requestPermission()) { remindersOn = false } } }
         }
+    }
+
+    private func showGoal() { goalText = Self.goalText(person.waterGoal, ml: inML) }
+
+    /// The goal as typed text. Ounces of water, not a weight: kilograms being on mustn't change it.
+    static func goalText(_ oz: Double?, ml: Bool) -> String {
+        oz.map { ml ? "\(Int(($0 * WaterShared.mlPerOz).rounded()))" : formatNumber(($0 * 10).rounded() / 10) } ?? ""
     }
 
     private func minutesBinding(_ minutes: Binding<Int>) -> Binding<Date> {
@@ -437,7 +461,7 @@ enum WaterReminders {
         guard WaterSettings.remindersOn else { return }
         let content = UNMutableNotificationContent()
         content.title = "Great workout 💪"
-        content.body = "Drink about 16 oz of water to help you recover."
+        content.body = "Drink about \(WaterSettings.inML ? "500 ml" : "16 oz") of water to help you recover."
         content.sound = .default
         UNUserNotificationCenter.current().add(UNNotificationRequest(
             identifier: postWorkoutID, content: content,

@@ -260,8 +260,6 @@ struct PlateCalculatorSheet: View {
     }
 
     private func formatShown(_ v: Double) -> String {
-        let r = (v * 100).rounded() / 100
-        if r == r.rounded() { return String(Int(r)) }
-        return String(format: r * 10 == (r * 10).rounded() ? "%.1f" : "%.2f", r)
+        formatNumber(v)
     }
 }

@@ -69,6 +69,15 @@ final class CalorieBalanceTests: XCTestCase {
         XCTAssertTrue(b.usesHealth)
     }
 
+    /// Health is on but has nothing for the day (reading not allowed, or the Watch not worn): the estimate.
+    func testADayWithoutHealthDataIsEstimated() throws {
+        let ctx = try makeStore().mainContext
+        let p = person(ctx)
+        let foods = [meal(p, 2500, day(-1), ctx)]
+        let b = CalorieBalance(person: p, foods: foods, sessions: [], bodyWeight: 180, activeByDay: [:], now: noon)
+        XCTAssertEqual(b.week.burned, b.restingPerDay * 1.5 * 1.2, accuracy: 1)
+    }
+
     func testEstimateWithoutHealthCountsWorkouts() throws {
         let ctx = try makeStore().mainContext
         let p = person(ctx)

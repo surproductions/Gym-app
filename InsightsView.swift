@@ -69,7 +69,7 @@ struct VolumeSection: View {
         } header: {
             Text("Sets per muscle this week")
         } footer: {
-            Text("About 10–20 hard sets per muscle each week builds muscle well. Orange means under 10, green is in range, red is over 20. Set which muscles an exercise works in People → Edit program.")
+            Text("About 10–20 hard sets per muscle each week builds muscle well. Orange means under 10, green is in range, red is over 20. Set which muscles an exercise works in Profile → Training → Edit program.")
         }
     }
 

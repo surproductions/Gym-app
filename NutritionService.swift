@@ -18,6 +18,10 @@ struct FoodItem: Identifiable, Codable, Hashable {
     /// Search term Claude suggested for the USDA lookup.
     var usdaQuery: String? = nil
 
+    /// From a barcode, with the numbers on its label.
+    static let scanned = "Label"
+    var isScanned: Bool { source == Self.scanned }
+
     var calories: Double { kcalPerGram * grams }
     var protein: Double { proteinPerGram * grams }
     var carbs: Double { carbsPerGram * grams }
@@ -160,7 +164,7 @@ enum NutritionService {
     static let photoSide: CGFloat = 1568
 
     /// What Claude gets to see for a meal: every photo, then the question.
-    static func mealContent(images: [UIImage], description: String) -> [[String: Any]] {
+    static func mealContent(images: [UIImage], description: String, scanned: [String] = []) -> [[String: Any]] {
         var content: [[String: Any]] = []
         for image in images {
             guard let jpeg = resized(image, maxSide: photoSide).jpegData(compressionQuality: 0.7) else { continue }
@@ -168,16 +172,18 @@ enum NutritionService {
                             "source": ["type": "base64", "media_type": "image/jpeg",
                                        "data": jpeg.base64EncodedString()]])
         }
-        content.append(["type": "text", "text": prompt(description, photos: content.count)])
+        content.append(["type": "text", "text": prompt(description, photos: content.count, scanned: scanned)])
         return content
     }
 
     /// Sends the photos (if any) and description to Claude, then refines each item with USDA data when possible.
-    static func estimate(images: [UIImage], description: String) async throws -> MealEstimate {
-        let content = mealContent(images: images, description: description)
+    /// `scanned` are the foods already added from their barcodes.
+    static func estimate(images: [UIImage], description: String, scanned: [String] = []) async throws -> MealEstimate {
+        let content = mealContent(images: images, description: description, scanned: scanned)
         // Several photos can mean several dishes, so there's room for a longer list.
         let text = try await askClaude(content: content, maxTokens: images.count > 1 ? 3000 : 1500)
-        var estimate = try parse(text)
+        // With everything on the photo scanned already, an empty list is a fine answer.
+        var estimate = try parse(text, emptyIsFine: !scanned.isEmpty)
 
         if NutritionSettings.useUSDA {
             await withTaskGroup(of: (Int, FoodItem?).self) { group in
@@ -192,7 +198,11 @@ enum NutritionService {
         return estimate
     }
 
-    private static func prompt(_ description: String, photos: Int) -> String {
+    private static func prompt(_ description: String, photos: Int, scanned: [String]) -> String {
+        let already = scanned.isEmpty ? "" : """
+
+        Already logged from their labels, so leave them out of your list even if you see them: \(scanned.joined(separator: "; ")).
+        """
         let several = photos < 2 ? "" : """
 
         There are \(photos) photos, all of this one meal. They may show different dishes, or the same food from another side or closer up. \
@@ -200,7 +210,7 @@ enum NutritionService {
         """
         return """
         You are a nutrition estimator for a gym app. Estimate the nutrition of this meal.
-        \(description.isEmpty ? "The user gave no description; work from the photo\(photos > 1 ? "s" : "")." : "The user says it contains: \(description)")\(several)
+        \(description.isEmpty ? "The user gave no description; work from the photo\(photos > 1 ? "s" : "")." : "The user says it contains: \(description)")\(several)\(already)
         Estimate realistic portion sizes in grams from the photo and description. Include oils, sauces and drinks if mentioned or visible.
         Reply with ONLY a JSON object, no other text, in exactly this shape:
         {"meal_name": "short name", "items": [{"name": "cooked white rice", "grams": 200, "calories": 260, "protein_g": 5.4, "carbs_g": 57, "fat_g": 0.6, "usda_query": "rice white cooked"}], "notes": "one short sentence about assumptions"}
@@ -208,11 +218,11 @@ enum NutritionService {
         """
     }
 
-    private static func parse(_ text: String) throws -> MealEstimate {
+    static func parse(_ text: String, emptyIsFine: Bool = false) throws -> MealEstimate {
         guard let start = text.firstIndex(of: "{"), let end = text.lastIndex(of: "}"),
               let data = String(text[start...end]).data(using: .utf8),
               let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let rawItems = obj["items"] as? [[String: Any]], !rawItems.isEmpty else { throw NutritionError.unreadable }
+              let rawItems = obj["items"] as? [[String: Any]], emptyIsFine || !rawItems.isEmpty else { throw NutritionError.unreadable }
 
         func num(_ v: Any?) -> Double { (v as? NSNumber)?.doubleValue ?? Double(v as? String ?? "") ?? 0 }
         let items: [FoodItem] = rawItems.compactMap { r in
@@ -227,7 +237,7 @@ enum NutritionService {
             item.usdaQuery = r["usda_query"] as? String ?? ""
             return item
         }
-        guard !items.isEmpty else { throw NutritionError.unreadable }
+        guard emptyIsFine || !items.isEmpty else { throw NutritionError.unreadable }
         return MealEstimate(name: obj["meal_name"] as? String ?? "Meal", items: items, notes: obj["notes"] as? String ?? "")
     }
 
@@ -300,7 +310,7 @@ enum NutritionService {
                         proteinPerGram: (num("proteins_100g") ?? 0) / 100,
                         carbsPerGram: (num("carbohydrates_100g") ?? 0) / 100,
                         fatPerGram: (num("fat_100g") ?? 0) / 100,
-                        source: "Label")
+                        source: FoodItem.scanned)
     }
 
     static func resized(_ image: UIImage, maxSide: CGFloat) -> UIImage {

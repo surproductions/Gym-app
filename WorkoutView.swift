@@ -161,7 +161,7 @@ struct WorkoutView: View {
                             onSetWeight: { setWeight($0, for: ex) },
                             onRest: { rest(after: slot, session: activeSession, finished: false, manual: true) },
                             onLogSet: { w, r in logSet(slot: slot, ex: ex, weight: w, reps: r) },
-                            onDeleteSet: { deleteSet($0, ex: ex) },
+                            onDeleteSet: { deleteSet($0, slot: slot, ex: ex) },
                             onSwap: { swapSlot = slot },
                             onTips: { tipsFor = ex },
                             onStart: exerciseFullScreen ? { focus = FocusTarget(slotID: slot.id) } : nil,
@@ -940,21 +940,9 @@ struct WorkoutView: View {
 
     // MARK: Swaps
 
-    /// The exercise actually being done in this slot: a swap for this workout, the travel version, or the original.
-    private func baseExercise(_ slot: Exercise) -> Exercise {
-        if let id = activeSession?.swaps[slot.id], let ex = Program.exercise(id) { return ex }
-        if travelMode, let alt = TravelCatalog.plan(for: day.exercises, gear: TravelGear(rawValue: travelGearRaw) ?? .dumbbells)[slot.id] {
-            return alt
-        }
-        return slot
-    }
-
-    /// Same, with sets trimmed when short on time.
-    private func effective(_ slot: Exercise) -> Exercise {
-        var ex = baseExercise(slot).done(by: person?.id)
-        if let sets = plan.sets[slot.id] { ex.sets = sets }
-        return ex
-    }
+    /// The exercise actually being done in this slot: a swap for this workout, the travel version, or the original,
+    /// with sets trimmed when short on time.
+    private func effective(_ slot: Exercise) -> Exercise { plan.exercise(for: slot) }
 
     private var shortMinutes: Int? {
         _ = shortOnTimeRaw
@@ -968,14 +956,10 @@ struct WorkoutView: View {
         }
     }
 
-    /// Today's slots (fewer when short on time) and any trimmed set counts.
-    private var plan: (slots: [Exercise], sets: [String: Int]) {
-        let all = day.exercises
-        guard let m = shortMinutes else { return (all, [:]) }
-        let planned = ShortOnTime.plan(all.map(baseExercise), minutes: m)
-        var sets: [String: Int] = [:]
-        for (i, p) in planned.enumerated() { sets[all[i].id] = p.sets }
-        return (Array(all.prefix(planned.count)), sets)
+    /// Today's exercises as they're done today. It reads the options itself; naming them here redraws on a change.
+    private var plan: TodayPlan {
+        _ = (travelMode, travelGearRaw, shortOnTimeRaw)
+        return TodayPlan(day: day, session: activeSession, person: person?.id)
     }
 
     private var slots: [Exercise] { plan.slots }
@@ -1050,31 +1034,35 @@ struct WorkoutView: View {
         return lookups.sets(allSets, person: p.id)[ex.id] ?? []
     }
 
-    /// Today's sets, only this workout's while one is going: a second workout the same day starts from zero.
+    /// Today's sets, only this workout's while one is going: a second workout the same day starts from zero, and one
+    /// that runs past midnight keeps the sets from before it.
     private func todaySets(for ex: Exercise, in session: Session? = nil) -> [SetEntry] {
-        let s = session ?? activeSession
-        return setsFor(ex).filter { Calendar.current.isDateInToday($0.date) && s?.includes($0) ?? true }
-            .sorted { $0.setIndex < $1.setIndex }
+        let from = Session.currentSets(from: session ?? activeSession)
+        return setsFor(ex).filter { $0.date >= from }.sorted { $0.setIndex < $1.setIndex }
     }
+
+    /// Everything logged before this counts as last time or earlier.
+    private var earlier: Date { Session.earlierSets(before: activeSession) }
 
     /// -1 when the set can't be compared (a different kind of weight), so it never wins.
     private func score(_ s: SetEntry, _ ex: Exercise) -> Double { s.score(in: ex) ?? -1 }
 
     private func bestBeforeToday(for ex: Exercise) -> Double? {
-        setsFor(ex).filter { !Calendar.current.isDateInToday($0.date) }.compactMap { $0.score(in: ex) }.max()
+        let before = earlier
+        return setsFor(ex).filter { $0.date < before }.compactMap { $0.score(in: ex) }.max()
     }
 
     /// The sets from the last day this exercise was done (before today), in order: the Previous column.
     private func previousSets(for ex: Exercise) -> [SetEntry] {
-        let cal = Calendar.current
-        let older = setsFor(ex).filter { !cal.isDateInToday($0.date) }
+        let cal = Calendar.current, before = earlier
+        let older = setsFor(ex).filter { $0.date < before }
         guard let lastDay = older.last.map({ cal.startOfDay(for: $0.date) }) else { return [] }
         return older.filter { cal.isDate($0.date, inSameDayAs: lastDay) }.sorted { $0.setIndex < $1.setIndex }
     }
 
     private func lastTimeText(for ex: Exercise) -> String? {
-        let cal = Calendar.current
-        let older = setsFor(ex).filter { !cal.isDateInToday($0.date) }
+        let cal = Calendar.current, before = earlier
+        let older = setsFor(ex).filter { $0.date < before }
         guard let lastDay = older.last.map({ cal.startOfDay(for: $0.date) }) else {
             guard let prev = previousEntry(for: ex) else { return nil }
             return "Last time: \(loadText(prev.weight, ex.load)) · \(prev.date.formatted(.dateTime.month(.abbreviated).day()))"
@@ -1155,7 +1143,7 @@ struct WorkoutView: View {
             nextName: nextSlot.map { effective($0).name },
             onSetWeight: { setWeight($0, for: ex) },
             onLogSet: { w, r in logSet(slot: slot, ex: ex, weight: w, reps: r) },
-            onDeleteSet: { deleteSet($0, ex: ex) },
+            onDeleteSet: { deleteSet($0, slot: slot, ex: ex) },
             onStartRest: { rest(after: slot, session: activeSession, finished: false, manual: true) },
             onAddRest: { addRest(30) },
             onSkipRest: { stopRest() },
@@ -1182,10 +1170,17 @@ struct WorkoutView: View {
         if id != slot.id { withAnimation(Design.spring) { focus = FocusTarget(slotID: id) } }
     }
 
-    private func deleteSet(_ set: SetEntry, ex: Exercise) {
+    private func deleteSet(_ set: SetEntry, slot: Exercise, ex: Exercise) {
+        let remaining = todaySets(for: ex).filter { $0.id != set.id }
         context.delete(set)
-        let remaining = todaySets(for: ex).filter { $0.id != set.id && $0.load(in: ex) == ex.load }
-        if let top = Progression.working(remaining.map(\.weight), for: ex) { setWeight(top, for: ex) }
+        // The rest close up, so the next one isn't "set 4" after two.
+        for (i, s) in remaining.enumerated() where s.setIndex != i + 1 { s.setIndex = i + 1 }
+        let alike = remaining.filter { $0.load(in: ex) == ex.load }
+        if let top = Progression.working(alike.map(\.weight), for: ex) { setWeight(top, for: ex) }
+        // It was ticked off because its last set went in: without that set there's one to do again.
+        if let s = activeSession, remaining.count == ex.sets - 1, s.completedIDs.contains(slot.id) {
+            withAnimation(Design.spring) { s.completedIDs = s.completedIDs.filter { $0 != slot.id } }
+        }
     }
 
     /// Assisted, added weight or a plain weight, from the exercise's card or the full-screen mode.
@@ -1199,7 +1194,8 @@ struct WorkoutView: View {
     /// The first added weight, once every rep was done with no help at all.
     private func firstAddedWeight(for ex: Exercise) -> Double? {
         guard ex.isAssisted, LoadKind.commonlyBoth(ex.name), todaySets(for: ex).isEmpty else { return nil }
-        let older = setsFor(ex).filter { !Calendar.current.isDateInToday($0.date) && $0.load(in: ex) == ex.load }
+        let before = earlier
+        let older = setsFor(ex).filter { $0.date < before && $0.load(in: ex) == ex.load }
         guard Progression.mastered(older, for: ex, sessions: max(1, autoProgressSessions)) == 0,
               (latestEntry(for: ex)?.weight ?? 0) == 0 else { return nil }
         return Units.progressionStepLb(ex.step)
@@ -1376,42 +1372,22 @@ struct WorkoutView: View {
     }
 
     private func previousEntry(for ex: Exercise) -> WeightEntry? {
-        history(for: ex).last { !Calendar.current.isDateInToday($0.date) && $0.load(in: ex) == ex.load }
+        let before = earlier
+        return history(for: ex).last { $0.date < before && $0.load(in: ex) == ex.load }
     }
 
-    /// Suggest going up (or, on assisted moves, less help) when the last workout hit the top of the rep range on
-    /// every set at one weight, or (without set logs) when the exercise was finished at the same weight two workouts in a row.
-    private func suggestion(for ex: Exercise, sessionsNeeded: Int = 1) -> Double? {
-        guard let p = person, let current = latestEntry(for: ex)?.weight, current > 0 else { return nil }
-        let cal = Calendar.current
-
-        let older = setsFor(ex).filter { !cal.isDateInToday($0.date) && $0.load(in: ex) == ex.load }
-        if !older.isEmpty {
-            guard let w = Progression.mastered(older, for: ex, sessions: sessionsNeeded), w >= current else { return nil }
-            return Progression.next(after: w, for: ex)
-        }
-
-        let doneDays = Set(sessions
-            .filter { $0.personID == p.id && $0.isFinished && $0.completedIDs.contains(ex.id)
-                && !cal.isDateInToday($0.startedAt) }
-            .map { cal.startOfDay(for: $0.startedAt) })
-            .sorted(by: >)
-        guard doneDays.count >= 2 else { return nil }
-        let hist = history(for: ex).filter { $0.load(in: ex) == ex.load }
-        func weight(onDay day: Date) -> Double? {
-            guard let endOfDay = cal.date(byAdding: .day, value: 1, to: day) else { return nil }
-            return hist.last { $0.date < endOfDay }?.weight
-        }
-        guard weight(onDay: doneDays[0]) == current, weight(onDay: doneDays[1]) == current else { return nil }
-        return Progression.next(after: current, for: ex)
+    /// Suggest going up (or, on assisted moves, less help): see `Progression.suggestion`.
+    private func suggestion(for ex: Exercise) -> Double? {
+        guard let p = person else { return nil }
+        return Progression.suggestion(for: ex, sets: setsFor(ex), weights: history(for: ex),
+                                      sessions: sessions.filter { $0.personID == p.id }, since: earlier)
     }
 
     /// Auto-progression: the new weight to use today, if it's time to go up and nothing's logged yet today.
     private func autoTarget(for ex: Exercise) -> (weight: Double, note: String)? {
-        guard autoProgress, ex.load != .added || !ex.isTimed,
-              !history(for: ex).contains(where: { Calendar.current.isDateInToday($0.date) && $0.load(in: ex) == ex.load }),
-              let old = latestEntry(for: ex)?.weight,
-              let new = suggestion(for: ex, sessionsNeeded: max(1, autoProgressSessions)) else { return nil }
+        guard autoProgress, let p = person,
+              let (old, new) = Progression.auto(for: ex, sets: setsFor(ex), weights: history(for: ex),
+                                                sessions: sessions.filter { $0.personID == p.id }, since: earlier) else { return nil }
         let times = autoProgressSessions <= 1 ? "last time" : "\(autoProgressSessions) times in a row"
         let note = ex.isAssisted
             ? "Auto: less help, \(formatWeight(old)) → \(formatWeight(new)) \(Units.unit) (you hit every rep \(times))"
@@ -1424,7 +1400,7 @@ struct WorkoutView: View {
     /// Changes whenever something the Lock Screen timer or workout widget shows changes.
     private var liveSignature: String {
         guard let s = activeSession else { return "none" }
-        let setCount = allSets.filter { Calendar.current.isDateInToday($0.date) }.count
+        let setCount = allSets.count
         // startedAt too: Resume now on an unfinished workout restarts its clock and brings the lock-screen activity back.
         return "\(s.id)-\(s.startedAt.timeIntervalSince1970)-\(s.completedIDs.count)-\(setCount)-\(restEnd)-\(restKind)-\(slots.count)-\(travelMode)"
     }
@@ -1459,9 +1435,15 @@ struct WorkoutView: View {
 
     private func setWeight(_ value: Double?, for ex: Exercise) {
         guard let p = person else { return }
-        let todays = history(for: ex).filter { Calendar.current.isDateInToday($0.date) }
+        // Straight from the store: the list's own copy only catches up after this runs, so typing a weight and logging
+        // it in one go would write today's weight twice, and later changes would go to the one that isn't shown.
+        let pid = p.id, id = ex.id, from = earlier
+        let todays = (try? context.fetch(FetchDescriptor<WeightEntry>(
+            predicate: #Predicate { $0.personID == pid && $0.exerciseID == id && $0.date >= from },
+            sortBy: [SortDescriptor(\.date)]))) ?? []
         if let v = value {
-            if let e = todays.first {
+            if let e = todays.last {
+                todays.dropLast().forEach { context.delete($0) }
                 e.weight = v
                 e.loadKind = LoadKinds.shared.stamp(for: ex, person: p.id)
             } else {
@@ -1571,7 +1553,7 @@ struct ExerciseRow: View {
     /// −/+ step in the display unit (5 lb, or 2.5 kg).
     private var weightStep: Double { Units.stepShown(forLbStep: exercise.step) }
     private var repStep: Int { exercise.isTimed ? 5 : 1 }
-    private var repRange: ClosedRange<Int> { 1...(exercise.isTimed ? 600 : 100) }
+    private var repRange: ClosedRange<Int> { 1...(exercise.isTimed ? 900 : 100) }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
@@ -1924,7 +1906,7 @@ struct ExerciseRow: View {
     }
 
     private func formatShown(_ v: Double) -> String {
-        v == v.rounded() ? "\(Int(v)) \(Units.unit)" : String(format: "%.1f %@", v, Units.unit)
+        "\(formatNumber(v)) \(Units.unit)"
     }
 
     private func quickChip(_ title: String, action: @escaping () -> Void) -> some View {

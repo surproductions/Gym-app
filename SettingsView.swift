@@ -105,6 +105,11 @@ struct SettingsView: View {
         sessions.filter { $0.personID == p.id }.forEach { context.delete($0) }
         entries.filter { $0.personID == p.id }.forEach { context.delete($0) }
         bodyWeights.filter { $0.personID == p.id }.forEach { context.delete($0) }
+        // Sets, meals and water too: "their history" is all of it.
+        let id = p.id
+        try? context.delete(model: SetEntry.self, where: #Predicate { $0.personID == id })
+        try? context.delete(model: FoodEntry.self, where: #Predicate { $0.personID == id })
+        try? context.delete(model: WaterEntry.self, where: #Predicate { $0.personID == id })
         context.delete(p)
         personToDelete = nil
     }

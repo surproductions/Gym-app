@@ -20,6 +20,10 @@ struct BackupFile: Codable {
         var id: UUID; var personID: UUID; var dayID: String
         var startedAt: Date; var endedAt: Date?; var completedIDs: [String]; var totalCount: Int
         var swaps: [String: String]? = nil
+        /// From the Apple Watch, when heart rate was tracked. Older versions of the app skip these.
+        var avgHeartRate: Double? = nil
+        var maxHeartRate: Double? = nil
+        var activeCalories: Double? = nil
     }
     struct SetRec: Codable {
         var id: UUID; var personID: UUID; var exerciseID: String; var date: Date
@@ -229,7 +233,8 @@ enum Backup {
             sessions: sessions.map {
                 .init(id: $0.id, personID: $0.personID, dayID: $0.dayID, startedAt: $0.startedAt,
                       endedAt: $0.endedAt, completedIDs: $0.completedIDs, totalCount: $0.totalCount,
-                      swaps: $0.swaps.isEmpty ? nil : $0.swaps)
+                      swaps: $0.swaps.isEmpty ? nil : $0.swaps, avgHeartRate: $0.avgHeartRate,
+                      maxHeartRate: $0.maxHeartRate, activeCalories: $0.activeCalories)
             },
             weights: weights.map { .init(personID: $0.personID, exerciseID: $0.exerciseID, weight: $0.weight, date: $0.date, loadKind: $0.loadKind) },
             bodyWeights: bodies.map { .init(personID: $0.personID, weight: $0.weight, date: $0.date) },
@@ -464,6 +469,9 @@ enum Backup {
             session.endedAt = s.endedAt
             session.completedIDs = s.completedIDs
             session.swaps = s.swaps ?? [:]
+            session.avgHeartRate = s.avgHeartRate
+            session.maxHeartRate = s.maxHeartRate
+            session.activeCalories = s.activeCalories
             context.insert(session)
             if s.endedAt != nil { addedWorkouts += 1 }
         }

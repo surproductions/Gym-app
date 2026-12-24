@@ -65,6 +65,19 @@ final class Session {
     /// Whether a set belongs to this workout, not to one done earlier the same day.
     func includes(_ set: SetEntry) -> Bool { set.date >= startedAt }
 
+    /// From when sets count as this workout's: its start, also when it runs past midnight. With no workout going
+    /// (or one left open from an earlier day), from the start of today.
+    static func currentSets(from open: Session?) -> Date {
+        let today = Calendar.current.startOfDay(for: .now)
+        guard let open, !open.isStale else { return today }
+        return open.startedAt
+    }
+
+    /// Before when sets count as an earlier day's: today's start, or this workout's when it began before midnight.
+    static func earlierSets(before open: Session?) -> Date {
+        min(Calendar.current.startOfDay(for: .now), currentSets(from: open))
+    }
+
     /// When a workout left open from an earlier day ended, for saving it as it was: two minutes after its last set
     /// that day, or an hour after it started.
     func staleEnd(sets: [SetEntry]) -> Date {

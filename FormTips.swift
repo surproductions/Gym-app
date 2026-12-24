@@ -107,7 +107,7 @@ struct FormTipsSheet: View {
                 }
                 Section {
                     if exercise.muscleGroups.isEmpty {
-                        Text("No muscles set for this exercise yet. Pick them in People → Edit program, or create its animation with AI below and Claude fills them in.")
+                        Text("No muscles set for this exercise yet. Pick them in Profile → Training → Edit program, or create its animation with AI below and Claude fills them in.")
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
                     } else {

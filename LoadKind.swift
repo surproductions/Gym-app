@@ -266,12 +266,59 @@ enum Progression {
             let day = sets.filter { cal.isDate($0.date, inSameDayAs: d) }
             // A set rated "Max" (nothing left) means the weight isn't ready to change yet.
             guard day.count >= ex.sets, let w = day.first?.weight,
-                  day.allSatisfy({ $0.weight == w && $0.reps >= top }),
+                  day.allSatisfy({ same($0.weight, w) && $0.reps >= top }),
                   !day.contains(where: { $0.effort == Effort.max.rawValue }) else { return nil }
-            if let weight, weight != w { return nil }
-            weight = w
+            if let weight, !same(weight, w) { return nil }
+            weight = weight ?? w
         }
         return weight
+    }
+
+    /// The same weight, give or take what's lost showing it to a tenth: 135 lb logged on the Watch and 61.2 kg typed
+    /// on the iPhone. The smallest real step (0.5 lb) is well above this.
+    static func same(_ a: Double, _ b: Double) -> Bool { abs(a - b) < 0.2 }
+
+    /// The next weight, when the last `sessionsNeeded` workouts before `since` hit the top of the rep range on every
+    /// set at one weight or, without set logs, when the exercise was finished at the same weight two workouts in a
+    /// row. nil when it isn't time, or when you've already moved on yourself.
+    /// `sets` and `weights` are this person's for this exercise, oldest first.
+    static func suggestion(for ex: Exercise, sets: [SetEntry], weights: [WeightEntry], sessions: [Session],
+                           since: Date, sessionsNeeded: Int = 1) -> Double? {
+        let alike = weights.filter { $0.load(in: ex) == ex.load }
+        guard let current = alike.last?.weight, current > 0 else { return nil }
+        let older = sets.filter { $0.date < since && $0.load(in: ex) == ex.load }
+        if !older.isEmpty {
+            guard let w = mastered(older, for: ex, sessions: sessionsNeeded) else { return nil }
+            // Less help than that already (or more weight): that's the step up, so nothing more to suggest.
+            guard same(w, current) || (ex.isAssisted ? w < current : w > current) else { return nil }
+            return next(after: w, for: ex)
+        }
+
+        let cal = Calendar.current
+        let doneDays = Set(sessions
+            .filter { $0.isFinished && $0.completedIDs.contains(ex.id) && $0.startedAt < since }
+            .map { cal.startOfDay(for: $0.startedAt) })
+            .sorted(by: >)
+        guard doneDays.count >= 2 else { return nil }
+        func weight(onDay day: Date) -> Double? {
+            guard let endOfDay = cal.date(byAdding: .day, value: 1, to: day) else { return nil }
+            return alike.last { $0.date < endOfDay }?.weight
+        }
+        guard let last = weight(onDay: doneDays[0]), let before = weight(onDay: doneDays[1]),
+              same(last, current), same(before, current) else { return nil }
+        return next(after: current, for: ex)
+    }
+
+    /// Auto-progression: the weight to start today on instead of the last one. nil when it's off, it isn't time, or
+    /// a weight was already set today.
+    static func auto(for ex: Exercise, sets: [SetEntry], weights: [WeightEntry], sessions: [Session],
+                     since: Date) -> (old: Double, new: Double)? {
+        guard TrainingSettings.autoProgress, ex.load != .added || !ex.isTimed,
+              !weights.contains(where: { $0.date >= since && $0.load(in: ex) == ex.load }),
+              let old = weights.last(where: { $0.load(in: ex) == ex.load })?.weight,
+              let new = suggestion(for: ex, sets: sets, weights: weights, sessions: sessions, since: since,
+                                   sessionsNeeded: TrainingSettings.autoProgressSessions) else { return nil }
+        return (old, new)
     }
 
     /// The day's working weight: the least help, or the most weight.

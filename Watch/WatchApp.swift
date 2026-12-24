@@ -55,6 +55,9 @@ final class WatchModel: NSObject, ObservableObject, WCSessionDelegate {
     func send(_ message: [String: Any]) {
         let s = WCSession.default
         guard s.activationState == .activated else { return }
+        // When it was done and a name of its own: the iPhone may get it much later, or twice.
+        let message = message.merging([WatchKeys.date: Date.now.timeIntervalSince1970,
+                                       WatchKeys.id: UUID().uuidString]) { mine, _ in mine }
         if s.isReachable {
             s.sendMessage(message, replyHandler: { _ in }, errorHandler: { _ in s.transferUserInfo(message) })
         } else {
@@ -99,7 +102,7 @@ final class WatchModel: NSObject, ObservableObject, WCSessionDelegate {
     }
 
     func toggleDone(_ ex: WatchExercise) {
-        send([WatchKeys.action: WatchKeys.toggleDone, WatchKeys.slotID: ex.id])
+        send([WatchKeys.action: WatchKeys.toggleDone, WatchKeys.slotID: ex.id, WatchKeys.done: !ex.done])
         if var c = ctx, let i = c.exercises.firstIndex(where: { $0.id == ex.id }) {
             c.exercises[i].done.toggle()
             ctx = c
@@ -243,7 +246,8 @@ struct RestRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             Text("REST").font(.caption2).foregroundStyle(.secondary)
-            Text(timerInterval: Date.now...end, countsDown: true)
+            // The rest can be over by the time the Watch wakes up and draws this.
+            Text(timerInterval: Date.now...max(end, .now), countsDown: true)
                 .font(.title2.bold().monospacedDigit())
                 .foregroundStyle(.orange)
             Text(label).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
@@ -333,8 +337,9 @@ struct ExerciseScreen: View {
             .onAppear {
                 guard !loaded else { return }
                 loaded = true
-                // In kilograms, to a tenth like the iPhone shows it (135 lb is 61.2 kg).
-                weight = kg ? (WatchUnits.show(ex.weight ?? 0, kg: true) * 10).rounded() / 10 : (ex.weight ?? 0)
+                // In kilograms, to a tenth like the iPhone shows it (135 lb is 61.2 kg), or a quarter (11.25).
+                let shown = WatchUnits.show(ex.weight ?? 0, kg: kg), quarter = (shown * 4).rounded() / 4
+                weight = abs(shown - quarter) < 0.005 ? quarter : (shown * 10).rounded() / 10
                 reps = ex.lastReps ?? ex.repTop ?? (ex.timed ? 30 : 8)
             }
         } else {

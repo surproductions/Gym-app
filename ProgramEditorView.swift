@@ -1,7 +1,7 @@
 import SwiftData
 import SwiftUI
 
-/// People tab → Edit program. Changes save on the phone right away.
+/// Profile → Training → Edit program. Changes save on the phone right away.
 struct ProgramEditorView: View {
     @State private var store = ProgramStore.shared
     @State private var confirmReset = false
@@ -118,6 +118,8 @@ struct DayEditorView: View {
         guard !name.isEmpty else { return }
         // Reuse an existing exercise with that name so its history carries over.
         if let existing = Program.allExercises.first(where: { $0.name.lowercased() == name.lowercased() }) {
+            // Already on this day: twice would share one tick and one set count.
+            guard !day.exercises.contains(where: { $0.id == existing.id }) else { newName = ""; return }
             day.exercises.append(existing)
             ProgramStore.shared.extras.removeAll { $0.id == existing.id }
         } else {

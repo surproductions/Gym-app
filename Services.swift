@@ -10,7 +10,11 @@ enum Planner {
     /// The day after the most recent finished workout's day. `finished` must be sorted oldest → newest.
     static func nextDay(finished: [Session]) -> WorkoutDay {
         if TrainingSettings.splitMode == .weekdays {
-            return MissedDays.weekdayDay(for: .now, trainingDays: Goals.trainingDays)
+            // Today's workout is done already: the next one is the next gym day's.
+            let cal = Calendar.current
+            let doneToday = finished.last.map { cal.isDateInToday($0.startedAt) } ?? false
+            let day = doneToday ? cal.date(byAdding: .day, value: 1, to: .now) ?? .now : .now
+            return MissedDays.weekdayDay(for: day, trainingDays: Goals.trainingDays)
         }
         // After switching plans the last day isn't in the program any more: start the new plan at day 1.
         guard let last = finished.last, let i = Program.days.firstIndex(where: { $0.id == last.dayID }) else {
@@ -130,7 +134,10 @@ enum Reminders {
             if offset == 0 && wentToday { continue }
 
             let content = UNMutableNotificationContent()
-            content.title = isFirst ? "\(next.short) day today 💪" : "Gym day 💪"
+            // On fixed weekdays each day has its own workout, so all of them can say which.
+            let named = TrainingSettings.splitMode == .weekdays
+                ? MissedDays.weekdayDay(for: day, trainingDays: trainingDays) : isFirst ? next : nil
+            content.title = named.map { "\($0.short) day today 💪" } ?? "Gym day 💪"
             content.body = messages.randomElement() ?? messages[0]
             content.sound = .default
             let comps = cal.dateComponents([.year, .month, .day, .hour, .minute], from: fire)

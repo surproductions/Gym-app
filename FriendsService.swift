@@ -41,7 +41,15 @@ struct FriendSnapshot: Codable {
     }
     struct Point: Codable { var date: Date; var value: Double }
     struct DayFood: Codable { var date: Date; var kcal: Double; var protein: Double }
-    struct Targets: Codable { var kcal: Double; var protein: Double }
+    struct Targets: Codable {
+        var kcal: Double; var protein: Double
+        /// Losing weight, so calories are a limit. Optional: older versions don't send it.
+        var losing: Bool? = nil
+
+        func met(by d: DayFood) -> Bool {
+            Goals.caloriesMet(d.kcal, target: kcal, losing: losing ?? false) && d.protein >= protein * 0.95
+        }
+    }
     struct DayWater: Codable { var date: Date; var oz: Double }
 
     static func build(person: Person, sessions: [Session], sets: [SetEntry], weights: [WeightEntry],
@@ -120,7 +128,7 @@ struct FriendSnapshot: Codable {
             updated: now, goalWeight: person.goalWeight,
             streak: Streak(weeks: weeks, weekDone: thisWeek, weekPlanned: planned),
             workouts: workouts, prs: Array(prs.prefix(40)), lifts: Array(lifts.prefix(25)),
-            body: body, food: food, targets: Targets(kcal: kcal, protein: protein),
+            body: body, food: food, targets: Targets(kcal: kcal, protein: protein, losing: Goals.isLosing(goal: person.goalWeight, bodyWeight: lastBW)),
             water: waterList, waterGoal: Goals.waterGoal(person: person, bodyWeight: lastBW),
             live: live, cardio: Array(cardio.filter { $0.kind != "Strength" }.prefix(30)))
     }

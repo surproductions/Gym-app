@@ -214,18 +214,49 @@ struct SavedMealsView: View {
 }
 
 struct SavedMealEditor: View {
-    @State var meal: SavedMeal
+    @State private var meal: SavedMeal
+    // Typed as text: a number field only hands over its number once you leave it, so the last one typed before
+    // tapping Save would be lost.
+    @State private var kcal: String
+    @State private var protein: String
+    @State private var carbs: String
+    @State private var fat: String
     let onSave: (SavedMeal) -> Void
     @Environment(\.dismiss) private var dismiss
+
+    init(meal: SavedMeal, onSave: @escaping (SavedMeal) -> Void) {
+        func text(_ v: Double) -> String { v > 0 ? "\(Int(v.rounded()))" : "" }
+        _meal = State(initialValue: meal)
+        _kcal = State(initialValue: text(meal.kcal))
+        _protein = State(initialValue: text(meal.protein))
+        _carbs = State(initialValue: text(meal.carbs))
+        _fat = State(initialValue: text(meal.fat))
+        self.onSave = onSave
+    }
+
+    /// The meal with what's typed. A number that wasn't touched keeps its decimals.
+    private var edited: SavedMeal {
+        func number(_ text: String, _ old: Double) -> Double {
+            let v = Double(text.filter(\.isNumber)) ?? 0
+            return v == old.rounded() ? old : v
+        }
+        var m = meal
+        m.name = m.name.trimmingCharacters(in: .whitespaces)
+        m.kcal = number(kcal, meal.kcal)
+        m.protein = number(protein, meal.protein)
+        m.carbs = number(carbs, meal.carbs)
+        m.fat = number(fat, meal.fat)
+        return m
+    }
 
     var body: some View {
         NavigationStack {
             Form {
                 TextField("Name (e.g. Chicken & rice)", text: $meal.name)
-                number("Calories", $meal.kcal, "kcal")
-                number("Protein", $meal.protein, "g")
-                number("Carbs", $meal.carbs, "g")
-                number("Fat", $meal.fat, "g")
+                number("Calories", $kcal, "kcal")
+                number("Protein", $protein, "g")
+                number("Carbs", $carbs, "g")
+                number("Fat", $fat, "g")
                 Toggle("Favorite", isOn: $meal.favorite)
             }
             .navigationTitle(meal.name.isEmpty ? "New meal" : meal.name)
@@ -235,7 +266,7 @@ struct SavedMealEditor: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Save") {
-                        onSave(meal)
+                        onSave(edited)
                         dismiss()
                     }
                     .disabled(meal.name.trimmingCharacters(in: .whitespaces).isEmpty)
@@ -244,11 +275,11 @@ struct SavedMealEditor: View {
         }
     }
 
-    private func number(_ label: String, _ value: Binding<Double>, _ unit: String) -> some View {
+    private func number(_ label: String, _ value: Binding<String>, _ unit: String) -> some View {
         HStack {
             Text(label)
             Spacer()
-            TextField("0", value: value, format: .number.precision(.fractionLength(0)))
+            TextField("0", text: value)
                 .keyboardType(.numberPad)
                 .multilineTextAlignment(.trailing)
                 .frame(width: 90)

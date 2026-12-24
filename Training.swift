@@ -208,6 +208,37 @@ enum TravelCatalog {
     }
 }
 
+// MARK: - Today's exercises
+
+/// A day's exercises the way they're done today: swaps for this workout, the travel versions, what the weight means
+/// for this person, and fewer or shorter when short on time. The Workout tab and the Watch both go by this.
+struct TodayPlan {
+    /// The program's exercises that are on today (the last ones are dropped when short on time).
+    let slots: [Exercise]
+    private let doing: [String: Exercise]
+
+    init(day: WorkoutDay, session: Session?, person: UUID?) {
+        let travel = TrainingSettings.travelMode
+            ? TravelCatalog.plan(for: day.exercises, gear: TrainingSettings.travelGear) : [:]
+        let swaps = session?.swaps ?? [:]
+        let base = day.exercises.map { slot in
+            swaps[slot.id].flatMap { Program.exercise($0) } ?? travel[slot.id] ?? slot
+        }
+        let short = ShortOnTime.todayMinutes.map { ShortOnTime.plan(base, minutes: $0) }
+        var doing: [String: Exercise] = [:]
+        for (i, slot) in day.exercises.enumerated() {
+            var ex = base[i].done(by: person)
+            if let short, i < short.count { ex.sets = short[i].sets }
+            doing[slot.id] = ex
+        }
+        self.doing = doing
+        slots = Array(day.exercises.prefix(short?.count ?? day.exercises.count))
+    }
+
+    func exercise(for slot: Exercise) -> Exercise { doing[slot.id] ?? slot }
+    func exercise(slotID: String) -> Exercise? { doing[slotID] }
+}
+
 // MARK: - Gym music
 
 enum GymMusic {

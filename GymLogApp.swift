@@ -71,6 +71,11 @@ struct ContentView: View {
     @AppStorage("dismissedUpdateBuild") private var dismissedUpdateBuild = 0
     @State private var update: AppRelease?
     @AppStorage(TrainingSettings.splitModeKey) private var splitMode = SplitMode.shift.rawValue
+    @AppStorage(TrainingSettings.travelKey) private var travelMode = false
+    @AppStorage(TrainingSettings.travelGearKey) private var travelGear = ""
+    @AppStorage(TrainingSettings.shortOnTimeKey) private var shortOnTime = ""
+    @AppStorage(TrainingSettings.autoProgressKey) private var autoProgress = true
+    @AppStorage(TrainingSettings.autoProgressSessionsKey) private var autoProgressSessions = 1
     @AppStorage(ThemeSettings.key) private var themeID = Theme.classic.id
     @State private var tab: AppTab = .home
     @AppStorage(Units.key) private var useKg = false
@@ -184,8 +189,8 @@ struct ContentView: View {
             .onChange(of: calendarNonce) { _, _ in sync() }
             .onChange(of: splitMode) { _, _ in sync() }
             .onChange(of: waterSignature) { _, _ in syncWater(); PhoneBridge.shared.pushContext() }
-            // The Watch shows weights in the same unit.
-            .onChange(of: useKg) { _, _ in PhoneBridge.shared.pushContext() }
+            // The Watch shows weights in the same unit, and the same exercises.
+            .onChange(of: watchOptions) { _, _ in PhoneBridge.shared.pushContext() }
         watched
             .onChange(of: scenePhase) { _, phase in
                 if phase == .active {
@@ -281,6 +286,11 @@ struct ContentView: View {
         return "\(today)#\(goals)#\(waterReminders)#\(waterStart)-\(waterEnd)-\(waterInterval)#\(waterInML)#\(activePersonID)#\(trainingDaysRaw)"
     }
 
+    /// Workout options that change what the Watch shows, besides anything logged.
+    private var watchOptions: String {
+        "\(useKg)-\(travelMode)-\(travelGear)-\(shortOnTime)-\(autoProgress)-\(autoProgressSessions)"
+    }
+
     private var activePerson: Person? { people.first { $0.id.uuidString == activePersonID } ?? people.first }
 
     /// The active person's workout in progress, if any.
@@ -298,9 +308,10 @@ struct ContentView: View {
 
     /// Saves water added with the widget's button.
     private func ingestWidgetWater() {
-        let oz = WaterShared.takePending()
-        guard oz > 0, let p = activePerson else { return }
-        context.insert(WaterEntry(personID: p.id, ounces: oz))
+        guard let p = activePerson else { return }
+        for glass in WaterShared.takePending() {
+            context.insert(WaterEntry(personID: p.id, ounces: glass.oz, date: glass.date))
+        }
     }
 
     private func syncWater() {

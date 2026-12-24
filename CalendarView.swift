@@ -556,9 +556,11 @@ struct DayDetailSheet: View {
 
     private func save() {
         let day = Program.day(dayID)
-        let start = Calendar.current.date(bySettingHour: 17, minute: 0, second: 0, of: date) ?? date
+        // 5 PM, or for today, a workout that ended just now: never one in the future.
+        let start = min(Calendar.current.date(bySettingHour: 17, minute: 0, second: 0, of: date) ?? date,
+                        max(Calendar.current.startOfDay(for: date), .now.addingTimeInterval(Double(-minutes) * 60)))
         let s = Session(personID: person.id, dayID: day.id, totalCount: day.exercises.count, startedAt: start)
-        let count = didAll ? day.exercises.count : min(doneCount, day.exercises.count - 1)
+        let count = didAll ? day.exercises.count : max(0, min(doneCount, day.exercises.count - 1))
         s.completedIDs = Array(day.exercises.prefix(count).map(\.id))
         s.endedAt = start.addingTimeInterval(Double(minutes) * 60)
         context.insert(s)

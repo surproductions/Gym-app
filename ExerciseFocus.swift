@@ -342,7 +342,7 @@ struct ExerciseFocusView: View {
         }
     }
 
-    private func formatStep(_ v: Double) -> String { v == v.rounded() ? "\(Int(v))" : String(format: "%.1f", v) }
+    private func formatStep(_ v: Double) -> String { formatNumber(v) }
 
     private func quickChip(_ title: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {

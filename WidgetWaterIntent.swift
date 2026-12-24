@@ -2,13 +2,13 @@ import AppIntents
 import SwiftUI
 import WidgetKit
 
-/// "+ glass" button on the widgets. Adds 8 oz; the app saves it for real next time it opens.
+/// "+ glass" button on the widgets. Adds 8 oz (250 ml); the app saves it for real next time it opens.
 struct AddWaterIntent: AppIntent {
     static var title: LocalizedStringResource = "Add a glass of water"
-    static var description = IntentDescription("Logs 8 oz of water in Gym Log.")
+    static var description = IntentDescription("Logs a glass of water (8 oz or 250 ml) in Gym Log.")
 
     func perform() async throws -> some IntentResult {
-        WaterShared.addFromWidget(WaterShared.glassOz)
+        WaterShared.addFromWidget()
         WidgetCenter.shared.reloadAllTimelines()
         return .result()
     }
