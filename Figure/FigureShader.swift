@@ -22,7 +22,7 @@ enum FigureShader {
         uint tag;        // moving part, material << 8, and how thick a round bar or cable is << 16 (in tenths of a millimeter)
     };
 
-    // Matches FigureScene.uniforms in FigureGear.swift.
+    // Matches FigScene.uniforms in FigureScene.swift.
     struct Scene {
         float4x4 clip;
         float4 eye;           // and the floor's center, z

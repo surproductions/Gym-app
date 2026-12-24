@@ -24,12 +24,6 @@ final class FigureArtist {
 
     static let samples = 4
     static let pixel = MTLPixelFormat.bgra8Unorm
-    /// The picture's colors before they're smoothed, and the depths, never leave the chip on a phone.
-    #if targetEnvironment(simulator)
-    static let scratch = MTLStorageMode.private
-    #else
-    static let scratch = MTLStorageMode.memoryless
-    #endif
 
     init?() {
         guard let device = MTLCreateSystemDefaultDevice(), device.supportsTextureSampleCount(Self.samples),
@@ -148,7 +142,9 @@ final class FigureArtist {
             d.height = height
             d.sampleCount = Self.samples
             d.usage = .renderTarget
-            d.storageMode = Self.scratch
+            // In ordinary memory, though a phone's chip could keep these to itself (`memoryless`): it then gives up on a
+            // picture with more triangles than it can hold at once, and the simulator can't show that.
+            d.storageMode = .private
             return device.makeTexture(descriptor: d)
         }
         guard width > 0, height > 0, let c = texture(Self.pixel), let d = texture(.depth32Float) else { return nil }
@@ -184,8 +180,7 @@ final class FigureArtist {
 
     /// Several pictures side by side on one sheet, `columns` to a row. Waits for the chip: not for the main thread.
     ///
-    /// Each is drawn by itself and then put in its place. Two dozen bodies at once are more triangles than a phone's chip
-    /// can hold, and with nowhere to put the half-finished picture (`scratch`) it would give up on all of them.
+    /// Each is drawn by itself and then put in its place, so the chip has one body at a time to deal with, not two dozen.
     func sheet(_ stage: FigureStage, _ scenes: [FigScene], width: Int, height: Int, columns: Int) -> CGImage? {
         let rows = (scenes.count + columns - 1) / columns
         let w = width * columns, h = height * rows
