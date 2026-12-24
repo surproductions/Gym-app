@@ -234,6 +234,9 @@ struct WorkoutView: View {
             // The clock and Finish are in the workout card. Once that has scrolled away, a small box with the same
             // corners and margins floats in with them, so there's only ever one of each on screen.
             .overlay(alignment: .top) {
+                // Set right here, not once the change has gone through: the card coming in has the say from its first
+                // moment, the one going out no longer does. Nothing is drawn from it, so this redraws nothing.
+                let _ = (clock.isLive = activeSession != nil)
                 VStack(spacing: 0) {
                     Color.clear.frame(height: 0)
                         .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { clock.listTop = $0 }
@@ -244,10 +247,11 @@ struct WorkoutView: View {
                             LiveTimerBar(session: s, tint: day.color, done: doneCount(s), total: slots.count,
                                          now: currentSlot(in: s).map { effective($0).name }) { finish(s) }
                         }
+                        .transition(.move(edge: .top).combined(with: .opacity))
                     }
                 }
+                .animation(Design.spring, value: activeSession == nil)
             }
-            .onChange(of: activeSession == nil, initial: true) { _, none in clock.isLive = !none }
             .safeAreaInset(edge: .bottom) {
                 VStack(spacing: 6) {
                     if focusedField != nil {
