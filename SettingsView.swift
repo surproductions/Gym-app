@@ -25,6 +25,12 @@ struct SettingsView: View {
         people.first { $0.id.uuidString == activePersonID } ?? people.first
     }
 
+    /// The plan you're on, "Custom plan" once the program has been edited (the same as on the Training page).
+    private var planName: String {
+        _ = planID   // redraws after a switch
+        return PlanLibrary.currentName
+    }
+
     var body: some View {
         NavigationStack {
             Form {
@@ -62,7 +68,7 @@ struct SettingsView: View {
                     NavigationLink { TrainingSettingsView() } label: {
                         ProfileMenuRow(title: "Training", subtitle: "Days and program",
                                        systemImage: "dumbbell.fill", tint: .orange,
-                                       value: PlanLibrary.plan(planID)?.name)
+                                       value: planName)
                     }
                     if let p = person {
                         NavigationLink { FriendsPage(person: p) } label: {
