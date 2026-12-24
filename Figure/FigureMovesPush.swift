@@ -178,21 +178,24 @@ extension FigMoves {
         .seen(-36, swing: 20)
     }
 
+    /// Where a landmine holds the far end of the bar.
+    private static let mine = Vec(0, 6, 176)
+
     static let landminePress: FigMove = .rep(out: 1.1, hold: 0.35, back: 1.3) { u in
         stand.with { p in
-            p.hips = Vec(0, 93, mix(-4, 1, u)); p.lean = mix(6, 13, u); p.chin = -6
+            p.hips = Vec(0, 93, mix(-6, 2, u)); p.lean = mix(4, 14, u); p.chin = -6
             p.legL.at = Vec(12, 0, 14); p.legR.at = Vec(12, 0, -24); p.legR.heel = mix(10, 22, u); p.legR.toeOut = 10
-            // Both hands cup the end of the bar and push it up and away.
-            p.arms.mode = .grip; p.arms.at = mix3(Vec(5.2, 139, 27), Vec(5.2, 156, 41), Vec(5.2, 172, 54), u); p.arms.axis = Vec(-0.35, 0.9, 0.5); p.arms.toward = Vec(0.8, -1, -0.1); p.arms.wrist = 18; p.arms.fist = 0.85
-            p.arms.straight = lock(1 - u)
+            // One hand above the other on the bar's end, which swings up around its other end on the floor.
+            let a = rad(mix(41, 58, u)), d = Vec(0, sin(a), -cos(a)), at = mine + d * 199
+            p.arms.mode = .grip; p.arms.axis = d; p.arms.toward = mix(Vec(0.75, -1, -0.15), Vec(0.7, -1, -0.2), u); p.arms.wrist = 6; p.arms.thick = 0.95
+            p.armL.at = at + d * 5.3; p.armR.at = at - d * 5.3
         }
     }
     .with { g in
-        let anchor = Vec(0, 6, 176)
-        g.moving({ st in let m = (st.grip[0] + st.grip[1]) / 2; return .along(m - anchor, at: m) }) {
-            g.with(.chrome) { g.rod(Vec(-16, 0, 0), Vec(12, 0, 0), 2.4, sides: 20); g.rod(Vec(-198, 0, 0), Vec(-16, 0, 0), 1.4, sides: 16) }
-            g.with(.hub) { g.rod(Vec(-18, 0, 0), Vec(-16, 0, 0), 3.6, sides: 22) }
-            g.plate(Vec(-19.5 + 9, 0, 0), along: Vec(1, 0, 0), 15, 4)
+        g.moving({ st in let m = (st.grip[0] + st.grip[1]) / 2; return .along(m - mine, at: m) }) {
+            g.with(.chrome) { g.rod(Vec(-21, 0, 0), Vec(11, 0, 0), 2.4, sides: 20); g.rod(Vec(-198, 0, 0), Vec(-21, 0, 0), 1.4, sides: 16) }
+            g.with(.hub) { g.rod(Vec(-23, 0, 0), Vec(-21, 0, 0), 3.6, sides: 22) }
+            g.plate(Vec(-16, 0, 0), along: Vec(1, 0, 0), 15, 4)
         }
         g.post(Vec(0, 2.5, 178), Vec(34, 5, 34)); g.with(.hub) { g.rod(Vec(-5, 6, 176), Vec(5, 6, 176), 4) }
     }
@@ -214,25 +217,28 @@ extension FigMoves {
         .rep(out: 1.2, hold: 0.2, back: 0.9, rest: 0.3) { u in
             FigPose().with { p in
                 let hand: Float = style == .incline ? 44 : 0, foot: Float = style == .decline ? 40 : 0
-                // The ankles turn about the balls of the feet as the body tips.
-                let heel: Float = style == .incline ? 58 : 74
-                let ankle = Vec(0, foot + 3.67, 0) + Quat(heel, about: Vec(1, 0, 0)) * Vec(0, 5.88, -13.68)
+                // The ankles turn about the balls of the feet, which carries the body a little forward on the way down.
+                func tip(_ u: Float) -> Float { style == .incline ? 58 : (style == .pseudo ? 74 : mix(70, 87, u)) }
+                func ankle(_ u: Float) -> Vec { Vec(0, foot + 3.67, 0) + Quat(tip(u), about: Vec(1, 0, 0)) * Vec(0, 5.88, -13.68) }
+                // Body length is fixed, so the shoulders travel on an arc around the feet.
+                func ahead(_ y: Float, _ a: Vec) -> Float { a.z + (130.9 * 130.9 - (y - a.y) * (y - a.y)).squareRoot() }
                 // Straight arms at the top.
                 let above: Float
-                switch style { case .close: above = 57.7; case .pseudo: above = 55.7; case .incline: above = 57.1; case .decline: above = 59.7; case .regular: above = 58.4 }
-                let top = hand + above, low: Float = hand + (style == .close || style == .pseudo ? 26 : 23.5)
-                let y = mix(top, low, u)
-                // Body length is fixed, so the shoulders travel on an arc around the feet.
-                let z = ankle.z + (130.9 * 130.9 - (y - ankle.y) * (y - ankle.y)).squareRoot()
-                (p.hips, p.lean) = plank(shoulderY: y, shoulderZ: z, ankle: ankle)
+                switch style { case .close: above = 55.6; case .pseudo: above = 55.7; case .incline: above = 57.1; case .decline: above = 58; case .regular: above = 57.4 }
+                let top = hand + above, low: Float = hand + (style == .close || style == .pseudo ? 26 : (style == .decline ? 25 : 23.5))
+                let y = mix(top, low, u), heel = tip(u)
+                (p.hips, p.lean) = plank(shoulderY: y, shoulderZ: ahead(y, ankle(u)), ankle: ankle(u))
                 p.chin = -14; p.bend = 1
                 p.legs.at = Vec(8, foot, -13.7); p.legs.toeOut = 0; p.legs.heel = heel; p.legs.knee = Vec(0, -1, 0)
-                let reach = ankle.z + (130.9 * 130.9 - (top - ankle.y) * (top - ankle.y)).squareRoot()
+                // The hands stand beside the lower chest at the bottom, so the forearms stay close to upright.
+                let reach = ahead(top, ankle(0))
                 p.arms.mode = .flat; p.arms.palm = Vec(0, -1, 0); p.arms.fist = 0
                 switch style {
-                case .close: p.arms.at = Vec(8.5, hand, reach + 3); p.arms.axis = Vec(-0.45, 0, 1); p.arms.toward = Vec(0.45, -1, -0.6)
-                case .pseudo: p.arms.at = Vec(24, hand, reach - 15); p.arms.axis = Vec(1, 0, -0.35); p.arms.toward = Vec(0.4, -1, -0.8)
-                default: p.arms.at = Vec(27, hand, reach + 5); p.arms.axis = Vec(0.12, 0, 1); p.arms.toward = Vec(0.75, -0.9, -0.6)
+                case .close: p.arms.at = Vec(8.5, hand, reach - 6); p.arms.axis = Vec(-0.45, 0, 1); p.arms.toward = Vec(0.5, -0.6, -0.9)
+                case .pseudo: p.arms.at = Vec(24, hand, reach - 15); p.arms.axis = Vec(1, 0, -0.35); p.arms.toward = Vec(0.15, -0.9, -0.9)
+                case .incline: p.arms.at = Vec(28, hand, reach + 5); p.arms.axis = Vec(0.12, 0, 1); p.arms.toward = Vec(0.5, -0.6, -0.9)
+                case .decline: p.arms.at = Vec(30, hand, reach - 5); p.arms.axis = Vec(0.12, 0, 1); p.arms.toward = Vec(0.25, -0.3, -1)
+                case .regular: p.arms.at = Vec(29, hand, reach); p.arms.axis = Vec(0.12, 0, 1); p.arms.toward = Vec(0.35, -0.3, -1)
                 }
             }
         }
@@ -252,11 +258,11 @@ extension FigMoves {
         FigPose().with { p in
             // Straight legs that tip forward over the balls of the feet while the shoulders come down in front of the hands.
             p.legs.at = Vec(9, 0, -59); p.legs.heel = mix(36, 56, u); p.legs.toeOut = 0
-            let ankle = toes(p.legs.heel) + Vec(0, 0, 13.68 + p.legs.at.z), neck = mix3(Vec(0, 54.4, 18.6), Vec(0, 44, 38), Vec(0, 34, 49), u)
+            let ankle = toes(p.legs.heel) + Vec(0, 0, 13.68 + p.legs.at.z), neck = mix3(Vec(0, 60, 17), Vec(0, 47, 42), Vec(0, 34, 58), u)
             p.hips = FigureBody.reach(neck, ankle, 45.2, 85.9, toward: Vec(0, 1, 0)).0
             let d = neck - p.hips
             p.lean = deg(atan2(d.z, d.y)) - 1; p.bend = 2; p.chin = mix(-8, -22, u)
-            p.arms.mode = .flat; p.arms.at = Vec(24, 0, 55); p.arms.axis = Vec(-0.1, 0, 1); p.arms.palm = Vec(0, -1, 0); p.arms.fist = 0; p.arms.toward = Vec(1, -0.25, -0.5)
+            p.arms.mode = .flat; p.arms.at = Vec(27, 0, 44); p.arms.axis = Vec(0.1, 0, 1); p.arms.palm = Vec(0, -1, 0); p.arms.fist = 0; p.arms.toward = Vec(0.4, -0.9, -0.2)
         }
     }
     .seen(-96, swing: 16, pitch: 9)
@@ -282,7 +288,8 @@ extension FigMoves {
         FigPose().with { p in
             p.hips = Vec(0, mix(48.8, 25, u), mix(1.1, 2, u)); p.lean = mix(-4, 3, u); p.chin = 0
             p.legs.at = Vec(10, 1.4, 63); p.legs.toeOut = 6; p.legs.tip = -8; p.legs.knee = Vec(0, 1, 0)
-            p.arms.mode = .flat; p.arms.at = Vec(23, 42, -16.5); p.arms.axis = Vec(0.12, 0, 1); p.arms.palm = Vec(0, -1, 0); p.arms.fist = 0.3; p.arms.toward = Vec(0.25, 0, -1); p.arms.shrug = 8 * u
+            // The palms rest on the edge, the fingers hang over it.
+            p.arms.mode = .flat; p.arms.at = Vec(23, 42, -16.5); p.arms.axis = Vec(0.12, -0.3, 1); p.arms.palm = Vec(0, -1, -0.3); p.arms.fist = 0.3; p.arms.toward = Vec(0.25, 0, -1); p.arms.shrug = 8 * u
         }
     }
     .with { crossBench($0, z: -27, top: 42) }

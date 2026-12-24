@@ -105,7 +105,10 @@ extension FigMoves {
     static let burpee: FigMove = {
         let floor = Vec(24, 0, 50), back = toes(74), y: Float = 58.4
         let ankle = Vec(0, back.y, floor.z - 4 - (130.9 * 130.9 - (y - back.y) * (y - back.y)).squareRoot())
-        func hands(_ p: inout FigPose, _ at: Vec, fingers: Vec, palm: Vec, elbow: Vec) { p.arms = FigArm(); p.arms.mode = .flat; p.arms.at = at; p.arms.axis = fingers; p.arms.palm = palm; p.arms.toward = elbow; p.arms.fist = 0.1 }
+        func hands(_ p: inout FigPose, _ at: Vec, fingers: Vec, palm: Vec, elbow: Vec) {
+            p.arms = FigArm(); p.arms.mode = .flat; p.arms.at = at; p.arms.axis = fingers; p.arms.palm = palm; p.arms.toward = elbow
+            p.arms.fist = at.y < 1 ? 0.05 : 0.4
+        }
         let stand = FigPose().with { p in
             p.hips = Vec(0, 95.2, 0)
             hands(&p, Vec(27, 83, 4), fingers: Vec(0, -1, 0.1), palm: Vec(-1, 0, 0), elbow: Vec(0.6, 0, -1))

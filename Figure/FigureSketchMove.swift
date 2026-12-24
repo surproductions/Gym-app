@@ -107,8 +107,8 @@ extension FigSketch {
                 p.side = v[2]; p.legs.at = Vec(13, 0, -2.5)
                 if gear == .barbell {
                     // A bar slides up the front of the body, led by the elbows.
-                    let up = ramp(v[0], 10, 86), y = mix(79.5, 129, up)
-                    FigMoves.onBar(&p, 17, Vec(0, y, FigMoves.mix3(18.5, 19.5, 20.5, up)), elbows: mix(Vec(1, 0, -0.3), Vec(1, 0.7, 0.1), up), wrist: mix(4, -14, up))
+                    let up = ramp(v[0], 10, 86), y = mix(79.5, 119, up)
+                    FigMoves.onBar(&p, 23, Vec(0, y, FigMoves.mix3(17.5, 18.5, 21, up)), elbows: mix(Vec(1, 0, -0.3), Vec(1, 0.6, 0.1), up), wrist: mix(4, -8, up))
                     return
                 }
                 var a = FigArm()
@@ -156,7 +156,7 @@ extension FigSketch {
 private struct SketchBody {
     typealias P = SIMD2<Float>
     typealias Key = SIMD32<Float>
-    enum Hand { case free, bar, dip, flat, tap, wall, held, forearm, head }
+    enum Hand { case free, bar, dip, chair, flat, tap, wall, held, forearm, head }
     enum Foot { case free, planted, stepping, kneeling }
     enum Rest { case none, back, front, seat, recline, prone, slope }
 
@@ -177,8 +177,10 @@ private struct SketchBody {
     var rest = Rest.none, restTop: Float = 0
     /// The shoulders stay on something while the hips move (a hip thrust).
     var bridge = false, bridgeTop: Float = 0
-    /// One straight line from the ankles to the shoulders, on hands and toes.
+    /// One straight line from the ankles to the shoulders, on hands and toes, and how far the heels tip over the toes: the
+    /// body rolls forward a little on the way down.
     var plank = false
+    var tips: [Float] = []
     /// Hips and shoulders at each moment, how much of the trunk's lean is the spine rounding, the fixed spots of feet and
     /// hands and what they are on.
     var hip: [P] = [], top: [P] = [], curl: [Float] = []
@@ -375,7 +377,11 @@ private struct SketchBody {
             var kind = Hand.free
             for prop in s.props {
                 if case .pullBar(let b) = prop, Self.long(b - hand[0]) < 8 { kind = .bar }
-                if case .dipBar(let b) = prop, Self.long(b - hand[0]) < 8 { kind = .dip }
+                if case .dipBar(let b) = prop, Self.long(b - hand[0]) < 8 {
+                    // With level forearms it's the stand for knee raises: the arms rest on pads.
+                    let level = (0..<n).allSatisfy { abs(FigSketch.wrap(FigSketch.angle(hand[$0] - el[$0]) - 90)) < 35 }
+                    kind = level ? .chair : .dip
+                }
                 if case .wall(let x) = prop, abs(x - hand[0].x) < 6 { kind = .wall }
             }
             if kind == .free, let on = down[0], s.frames[0].gear == .none || k == 1 {
@@ -448,10 +454,12 @@ private struct SketchBody {
     /// A straight body on hands and toes: how high the shoulders are says everything.
     private mutating func line(_ holding: [Int]) {
         let k = holding.first ?? 0, foot = spotTop[0] ?? 0, floor = palmTop[k] ?? 0, long: Float = 130.9
-        let ankle = P(-13.68, foot) + Self.ankle(75)
+        let press = pushes(k), high = (0..<m).map { press ? Self.long(reachOfArm(k, $0)) * 57.4 : -reachOfArm(k, $0).y * Self.flat }, most = high.max() ?? 0
         for i in 0..<m {
-            var y = floor + (hands[k] == .forearm ? 34.2 : min(55.8, max(19, -reachOfArm(k, i).y * Self.flat)))
+            var y = floor + (hands[k] == .forearm ? 34.2 : min(press ? 57.4 : 55.8, max(press ? (foot > 0 ? 25 : 23) : 19, high[i])))
             if hands.contains(.tap) { y = floor + 55.5 }
+            tips.append(!press ? 75 : (floor > 0 ? 58 : mix(70, 87, ramp(most - high[i], 0, 34))))
+            let ankle = P(-13.68, foot) + Self.ankle(tips[i])
             let dy = min(long * 0.96, max(-long * 0.5, y - ankle.y)), d = P((long * long - dy * dy).squareRoot(), dy) / long
             hip[i] = ankle + d * 85.6; top[i] = ankle + d * long
         }
@@ -460,6 +468,11 @@ private struct SketchBody {
             var c: Float = 0
             for i in 0..<m { c += top[i].x + (hands[q] == .forearm ? 35.5 : (hands[q] == .tap ? 4 : reachOfArm(q, i).x * Self.flat)) }
             palm[q] = P(c / Float(m), palmTop[q] ?? 0)
+            // In a push-up the hands stand where straight arms put them at the top.
+            if hands[q] == .flat, pushes(q), let i = (0..<m).max(by: { high[$0] < high[$1] }) {
+                let off = max(-14, min(8, reachOfArm(q, i).x * Self.flat * 0.5))
+                palm[q].x = top[i].x + (floor > 0 ? max(off, 5) : (foot > 0 ? min(off, -5) : off))
+            }
         }
         // Straight arms at the top need the hands under the shoulders.
         for q in holding where hands[q] == .flat {
@@ -468,6 +481,12 @@ private struct SketchBody {
                 if out > 0 { palm[q].x -= (v.x > 0 ? 1 : -1) * min(abs(v.x), out * Self.long(v) / max(6, abs(v.x))) }
             }
         }
+    }
+
+    /// A hand that the arm bends and stretches over, as in a push-up.
+    private func pushes(_ k: Int) -> Bool {
+        let e = (0..<m).map { at($0, Self.elbow, k) }
+        return hands[k] == .flat && meanLean > 40 && meanLean < 112 && (e.max() ?? 0) - (e.min() ?? 0) > 30
     }
 
     /// Lying or sitting: the hips stay.
@@ -517,6 +536,14 @@ private struct SketchBody {
             let turns = (0..<m).map { at($0, Self.raise, q) }, behind = -(turns.min() ?? 0), above = turns.max() ?? 0
             return [.flat, .wall, .tap].contains(hands[q]) ? Self.flat * (1 - 0.055 * ramp(behind, 5, 45) - 0.034 * ramp(above, 90, 165)) : (Self.upper + Self.fore) * 0.995
         }
+        // Nor does it come closer than an arm folds: with the chin over a bar, or deep in a dip.
+        let near: [Float] = hands.map { $0 == .bar ? 25 : ($0 == .dip ? 38 : 0) }
+        // From the shoulder to a hand that holds on. In a dip the shoulders come forward over the hands on the way down.
+        func hold(_ q: Int, _ i: Int) -> P {
+            if hands[q] == .chair { return P(38, -26) }
+            let r = reachOfArm(q, i)
+            return r * long[q] + girdle(q, i) - (hands[q] == .dip ? P(11 * ramp(1 - Self.long(r), 0.05, 0.5), 0) : P())
+        }
         // A hand that only touches down in some poses doesn't carry the body.
         let holding = holding.filter { hands[$0] != .tap || hands[1 - $0] == .tap }
         for _ in 0..<60 {
@@ -528,7 +555,7 @@ private struct SketchBody {
             }
             for q in holding {
                 var c = P()
-                for i in 0..<m { c += top[i] + girdle(q, i) + reachOfArm(q, i) * long[q] }
+                for i in 0..<m { c += top[i] + hold(q, i) }
                 palm[q] = P(c.x / count, palmTop[q] ?? c.y / count)
             }
             if bridge {
@@ -538,9 +565,10 @@ private struct SketchBody {
             }
             // Where the body is, from where those are.
             for i in 0..<m {
-                var d = Self.way(lean(i)), h = P(), t = P()
+                let dip = hands.contains(.dip) ? 12 * ramp(1 - Self.long(reachOfArm(hands[0] == .dip ? 0 : 1, i)), 0.05, 0.5) : 0
+                var d = Self.way(lean(i) + dip), h = P(), t = P()
                 for k in standing { h += spot[k] - footing(i, k) }
-                for q in holding { t += palm[q] - reachOfArm(q, i) * long[q] - girdle(q, i) }
+                for q in holding { t += palm[q] - hold(q, i) }
                 if !standing.isEmpty { h /= Float(standing.count) }
                 if !holding.isEmpty { t /= Float(holding.count) }
                 if bridge {
@@ -560,9 +588,9 @@ private struct SketchBody {
                 for _ in 0..<3 {
                     for k in standing where feet[k] == .planted { pull(i, k) }
                     for q in holding {
-                        let v = palm[q] - top[i] - girdle(q, i), l = Self.long(v)
-                        guard l > long[q] else { continue }
-                        top[i] += v * (1 - long[q] / l)
+                        let v = palm[q] - top[i] - girdle(q, i), l = max(1, Self.long(v))
+                        guard l > long[q] || l < near[q] else { continue }
+                        top[i] += v * (1 - (l > long[q] ? long[q] : near[q]) / l)
                         let e = top[i] - hip[i], w = e * (1 - Self.trunk / max(1, Self.long(e)))
                         hip[i] += w * 0.5; top[i] -= w * 0.5
                     }
@@ -818,7 +846,15 @@ private struct SketchBody {
         if way.together {
             // How much room what they hold needs behind it.
             let thick: Float = way.upright ? 19.5 : (way.mine ? 9.5 : (way.wide < 22 ? 4.9 : 1.7))
-            way.path = grips(wide: way.wide, thick: thick, fore: way.upright ? 28.5 : Self.fore, legs: !way.between)
+            way.path = grips(wide: way.wide, thick: thick, fore: way.upright ? 29.7 : Self.fore, legs: !way.between)
+            if way.upright {
+                // Arms drawn about straight stay that way: rounding the corners of the way took a little off its ends.
+                let out = way.wide - 20.8, long = ((Self.upper + 29.7) * (Self.upper + 29.7) - out * out).squareRoot() * (rest == .back ? 1.015 : 0.985)
+                for i in all {
+                    let root = top[i] + girdle(0, i), v = way.path[i] - root, l = max(1, Self.long(v))
+                    if l < long { way.path[i] = root + v * mix(1, long / l, 1 - ramp(at(i, Self.elbow), 15, 55)) }
+                }
+            }
         }
         if way.between {
             // From in front of the hips down and back between the knees.
@@ -876,7 +912,9 @@ private struct SketchBody {
             let st = body.solve(p)
             for o in body.outline { far = max(far, side * st.place(o.at, on: o.bone, body).z) }
         }
-        return side * (drawn < far + 24 ? far + 2.4 : drawn)
+        // An elbow that swings past needs a little air.
+        let air: Float = hands.contains(.tap) ? 5 : 2.4
+        return side * (drawn < far + 24 ? far + air : drawn)
     }
 
     /// The end of a landmine's bar goes around its other end on the floor.
@@ -992,6 +1030,9 @@ private struct SketchBody {
             a.mode = .grip; a.axis = Vec(0, 0, 1); a.wrist = 14
             a.at = Vec(27, palm[k].y, palm[k].x); a.toward = Self.elbows(toward(palm[k]), out: 0.35)
             return a
+        case .chair:
+            a.mode = .grip; a.at = Vec(26, palm[k].y, palm[k].x); a.axis = Vec(0, 1, 0.1); a.toward = Vec(0.4, -1, -0.5); a.wrist = 4; a.shrug = 5
+            return a
         case .flat where (rest == .back || bridge) && (palmTop[k] ?? 0) == 0:
             // Beside the hips, palms on the floor.
             a.mode = .flat; a.fist = 0; a.at = Vec(31, 0.9, palm[k].x); a.axis = Vec(0.1, 0, 1); a.palm = Vec(0, -1, 0); a.toward = Vec(1, 0.1, 1)
@@ -1000,6 +1041,13 @@ private struct SketchBody {
             a.mode = .flat; a.fist = 0; a.wrist = 0
             a.axis = hands[k] == .wall ? Vec(0.1, 1, 0) : Vec(0.12, 0, 1); a.palm = hands[k] == .wall ? Vec(0, 0, 1) : Vec(0, -1, 0)
             a.at = Vec(24, palm[k].y, palm[k].x); a.toward = Self.elbows(toward(palm[k]), out: 0.7)
+            if pushes(k) {
+                // A little wider than the shoulders, elbows back: the forearms stay close to upright.
+                a.at.x = palm[k].y > 0 ? 28 : 29; a.toward = palm[k].y > 0 ? Vec(0.5, -0.6, -0.9) : Vec(0.35, -0.3, -1)
+            } else if hands[k] == .flat, palm[k].y > 0, lean < 40, toward(palm[k]) < 0 {
+                // On a bench behind the back: the palms rest on the edge, the fingers hang over it.
+                a.at.x = 23; a.axis = Vec(0.12, -0.3, 1); a.palm = Vec(0, -1, -0.3); a.fist = 0.3; a.toward = Vec(0.25, 0, -1)
+            }
             return a
         case .forearm:
             a.mode = .grip; a.at = Vec(14, 5.6, palm[k].x); a.axis = Vec(-0.2, 1, 0); a.toward = Vec(0.3, -1.1, 0.9); a.wrist = 2
@@ -1009,8 +1057,10 @@ private struct SketchBody {
             let t = tapped(k, i), z = palm[k].x
             a.mode = .flat
             if lean > 125 {
-                a.at = FigMoves.mix3(Vec(21, 0, z), Vec(30, 14, z - 8), Vec(27, 35, z - 10), t); a.fist = 0.2 * t
-                a.palm = Vec(-0.85 * sin(.pi * t), -cos(.pi * t), 0.3 * sin(.pi * t)); a.axis = mix(Vec(0.12, 0, 1), Vec(-0.75, 0.1, 0.5), t); a.toward = Vec(1, 0, 0.4)
+                // Upside down the hand hangs loose on the way and lands flat on the other shoulder.
+                a.at = FigMoves.mix3(Vec(21, 0, z), Vec(14, 30, z - 17), Vec(-15, 52, z - 9), t); a.fist = 0.3 * sin(.pi * t)
+                a.palm = FigMoves.mix3(Vec(0, -1, 0), Vec(-1, 0, 0), Vec(0, 0, 1), t); a.axis = FigMoves.mix3(Vec(0.12, 0, 1), Vec(-0.2, -1, 0), Vec(-1, 0.1, 0.1), t)
+                a.toward = mix(Vec(1, 0, 0.4), Vec(1, -0.7, 0.8), t)
             } else {
                 a.at = FigMoves.mix3(Vec(22, 0, z), Vec(9, 25, z + 3), Vec(-11.5, 44, z - 1), t); a.fist = 0.12 * t
                 a.palm = Vec(-sin(.pi * t), -cos(.pi * t), 0); a.axis = mix(Vec(0.12, 0, 1), Vec(-1, 0.1, 0.35), t); a.toward = mix(Vec(0.75, -0.9, -0.6), Vec(1, -0.7, 0.8), t)
@@ -1025,12 +1075,16 @@ private struct SketchBody {
             if way.gear == .wheel { a.at = Vec(11, 9, hand.x); a.toward = Vec(0.6, 0, -1) }
             if way.upright {
                 // One end of the weight lies on both palms, the rest hangs between the wrists.
-                a.mode = .flat; a.fist = 0.22; a.wrist = 0; a.axis = Vec(-0.16, 0, -1); a.toward = Vec(0.75, 0.3, 1)
-                let d = hand - shoulder, over = ramp(-d.x, -10, 30)
-                a.palm = Vec(0, 1, mix(0.12, -0.34, over))
+                a.mode = .flat; a.fist = 0.22; a.wrist = 0; a.toward = Vec(0.5, 0.3, 1)
+                let tilt = rad(mix(-12, 26, ramp(shoulder.x - hand.x, 0, 45)))
+                a.palm = Vec(0, cos(tilt), -sin(tilt)); a.axis = Vec(-0.16, -sin(tilt), -cos(tilt))
             }
             if way.between { a.axis = Vec(-0.1, 0.4, 0.9); a.toward = Vec(1, 0, -0.6) }
-            if way.mine { a.axis = Vec(-0.35, 0.9, 0.5); a.wrist = 18; a.fist = 0.85; a.toward = Vec(0.8, -1, -0.1) }
+            if way.mine {
+                // One hand above the other around the thick end of the bar.
+                let d = Vec(0, hand.y - way.anchor.y, hand.x - way.anchor.x).unit
+                a.axis = d; a.at = Vec(0, hand.y, hand.x) + d * (k == 1 ? 5.3 : -5.3); a.wrist = 6; a.thick = 0.95; a.toward = Self.elbows(toward(hand), out: 0.75)
+            }
             return a
         }
         if way.one && k == 1 { FigMoves.handOnHip(&a); return a }
@@ -1066,7 +1120,7 @@ private struct SketchBody {
         case .planted:
             // How the foot is turned stays the same all through.
             l.at = Vec(way.stance, spotTop[k] ?? 0, spot[k].x); l.heel = h; l.toeOut = most > 20 ? 2 : 10; l.knee = Vec(0.12, most > 45 ? -0.6 : 0, 0)
-            if plank { l.heel = 75; l.toeOut = 0; l.knee = Vec(0, -1, 0) }
+            if plank { l.heel = i < tips.count ? tips[i] : 75; l.toeOut = 0; l.knee = Vec(0, -1, 0) }
             if rest == .back || bridge { l.knee = Vec(0.12, 0.7, 0) }
             if rest == .slope { l.at = Vec(9, 36, 46); l.tip = 16; l.heel = 0; l.toeOut = 4; l.knee = Vec(0.1, 1, 0) }
         case .kneeling:
@@ -1141,9 +1195,9 @@ private struct SketchBody {
             // The bar turns on the floor in front, or behind someone bent over it.
             let anchor = Vec(0, way.anchor.y, way.anchor.x), l = way.long
             g.moving({ st in let c = (st.grip[0] + st.grip[1]) / 2; return .along(c - anchor, at: c) }) {
-                g.with(.chrome) { g.rod(Vec(-16, 0, 0), Vec(12, 0, 0), 2.4, sides: 20); g.rod(Vec(-l, 0, 0), Vec(-16, 0, 0), 1.4, sides: 16) }
-                g.with(.hub) { g.rod(Vec(-18, 0, 0), Vec(-16, 0, 0), 3.6, sides: 22) }
-                g.plate(Vec(-10.5, 0, 0), along: Vec(1, 0, 0), 15, 4)
+                g.with(.chrome) { g.rod(Vec(-21, 0, 0), Vec(11, 0, 0), 2.4, sides: 20); g.rod(Vec(-l, 0, 0), Vec(-21, 0, 0), 1.4, sides: 16) }
+                g.with(.hub) { g.rod(Vec(-23, 0, 0), Vec(-21, 0, 0), 3.6, sides: 22) }
+                g.plate(Vec(-16, 0, 0), along: Vec(1, 0, 0), 15, 4)
             }
             g.post(anchor - Vec(0, 3.5, -2), Vec(34, 5, 34)); g.with(.hub) { g.rod(anchor - Vec(5, 0, 0), anchor + Vec(5, 0, 0), 4) }
         }
@@ -1185,6 +1239,7 @@ private struct SketchBody {
             }
         }
         if let k = [0, 1].first(where: { hands[$0] == .dip }) { g.dipBars(y: palm[k].y, from: palm[k].x - 26, to: palm[k].x + 26) }
+        if let k = [0, 1].first(where: { hands[$0] == .chair }) { FigMoves.armStand(g, y: palm[k].y, z: palm[k].x) }
         if let k = [0, 1].first(where: { hands[$0] == .wall }) { g.wall(z: palm[k].x + 2.5) }
         for k in 0..<2 where hands[k] == .held { g.handle(1 - k) }
         let bench = [0, 1].first { feet[$0] == .kneeling && (spotTop[$0] ?? 0) > 0 }

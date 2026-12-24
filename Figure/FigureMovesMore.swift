@@ -116,10 +116,11 @@ extension FigMoves {
     /// The six-sided bar you stand inside, with handles at the sides.
     static func trapBar(_ g: FigGear) {
         g.moving(FigGear.bar) {
-            let x: Float = 29
+            // A six-sided frame with a handle across each side and the sleeves at its tips.
+            let x: Float = 29, tip: Float = 48
             g.with(.chrome) {
-                g.tube([Vec(x, 0, -20), Vec(x, 0, 20), Vec(17, 0, 38), Vec(-17, 0, 38), Vec(-x, 0, 20), Vec(-x, 0, -20), Vec(-17, 0, -38), Vec(17, 0, -38), Vec(x, 0, -20), Vec(x, 0, 0)], 1.5, bend: 4)
-                for s in [Float(-1), 1] { g.rod(Vec(s * x, 0, 0), Vec(s * 74, 0, 0), 2.3, sides: 20) }
+                g.tube([Vec(0, 0, 38), Vec(-17, 0, 38), Vec(-tip, 0, 0), Vec(-17, 0, -38), Vec(17, 0, -38), Vec(tip, 0, 0), Vec(17, 0, 38), Vec(0, 0, 38)], 1.5, bend: 4)
+                for s in [Float(-1), 1] { g.rod(Vec(s * (tip - 3), 0, 0), Vec(s * 74, 0, 0), 2.3, sides: 20); g.rod(Vec(s * x, 0, -23), Vec(s * x, 0, 23), 1.45, sides: 18) }
             }
             for s in [Float(-1), 1] {
                 g.plate(Vec(s * 64, 0, 0), along: Vec(s, 0, 0), 21, 4.6)
@@ -156,7 +157,7 @@ extension FigMoves {
             FigPose().with { p in
                 p.hips = base + d * mix(41, 0, u); p.lean = slope - 90; p.bend = 0; p.chin = 4
                 p.legs.at = Vec(16, 13.5, 27); p.legs.tip = -20; p.legs.toeOut = 12; p.legs.knee = Vec(0.2, 0, 0)
-                p.arms.mode = .grip; p.arms.at = p.hips + d * 47 + n * 21; p.arms.at.x = 27; p.arms.axis = d * 0.9 + n * 0.2 + Vec(-0.25, 0, 0); p.arms.toward = Vec(0.8, -1, 0.2); p.arms.wrist = 8
+                p.arms.mode = .grip; p.arms.at = p.hips + d * 54 + n * 24; p.arms.at.x = 28; p.arms.axis = d * 0.36 - n * 0.93; p.arms.toward = Vec(0.3, -1, 0.3); p.arms.wrist = 8
             }
         }
         .with { g in
@@ -176,8 +177,10 @@ extension FigMoves {
                 for s in [Float(-1), 1] {
                     g.with(.pad) { g.box(d * 58.6 + n * 2 + Vec(s * 15.5, 0, 0), Vec(12, 8, 24), round: 3, turn: q) }
                     g.strut(d * 58 - n * 17 + Vec(s * 15.5, 0, 0), d * 60 + n * 10 + Vec(s * 15.5, 0, 0), 4)
-                    g.with(.accent) { g.rod(d * 38 + n * 21 + Vec(s * 28.5, 0, 0), d * 56 + n * 21 + Vec(s * 26.5, 0, 0), 1.5) }
-                    g.strut(d * 57 + n * 8 + Vec(s * 20, 0, 0), d * 56 + n * 21 + Vec(s * 26.5, 0, 0), 3)
+                    // A handle in front of each shoulder pad.
+                    let grip = d * 54 + n * 24 + Vec(s * 28, 0, 0), k = d * 0.36 - n * 0.93
+                    g.with(.accent) { g.rod(grip - k * 8, grip + k * 7.5, 1.5) }
+                    g.strut(d * 58 + n * 6 + Vec(s * 20, 0, 0), grip + k * 8, 3)
                     let hub = d * 34 - n * 18 + Vec(s * 29, 0, 0)
                     g.with(.chrome) { g.rod(hub, hub + Vec(s * 16, 0, 0), 2.4) }
                     g.plate(hub + Vec(s * 6, 0, 0), along: Vec(s, 0, 0), 17, 4.4)
@@ -192,20 +195,22 @@ extension FigMoves {
         FigPose().with { p in
             p.hips = Vec(0, 57, -10); p.lean = mix(4, 8, u); p.bend = 2; p.chin = 2
             p.legs.at = Vec(16, 0, 28); p.legs.toeOut = 10
-            p.arms.mode = .grip; p.arms.at = mix3(Vec(29, 89, 1), Vec(29.5, 72, 7), Vec(28.5, 53, 5), u); p.arms.axis = Vec(0, 0.05, 1); p.arms.toward = Vec(0.45, 0.2, -1); p.arms.wrist = 8; p.arms.shrug = 5 * (1 - u) - 4 * u; p.arms.straight = lock(1 - u)
+            // The handles swing down around the joints of their levers.
+            let a = rad(mix(18, -21, u)), d = Vec(0, sin(a), cos(a))
+            p.arms.mode = .grip; p.arms.at = Vec(29, 56.5, -48) + d * 53; p.arms.axis = d; p.arms.toward = Vec(0.45, 0.2, -1); p.arms.wrist = 8; p.arms.shrug = 5 * (1 - u) - 4 * u
         }
     }
     .with { g in
         seat(g, hips: Vec(0, 57, -10), lean: 0)
         for s in 0..<2 {
-            let f: Float = s == 0 ? 1 : -1, hub = Vec(35 * f, 76, -48)
+            let f: Float = s == 0 ? 1 : -1, hub = Vec(35 * f, 56.5, -48)
             g.moving({ st in .along(st.gripAxis[s], at: st.grip[s]) }) { g.with(.accent) { g.rod(Vec(-7.5, 0, 0), Vec(7, 0, 0), 1.6, sides: 18) } }
             g.moving({ st in .span(hub, st.grip[s] - st.gripAxis[s] * 8 + Vec(6 * f, 0, 0)) }) { g.rod(Vec(0, 0, 0), Vec(1, 0, 0), 2, sides: 16) }
             g.moving({ st in .move(st.grip[s] - st.gripAxis[s] * 8) }) { g.rod(Vec(-1.6 * f, 0, 0), Vec(7.6 * f, 0, 0), 1.9, sides: 16) }
             g.with(.hub) { g.rod(hub - Vec(4 * f, 0, 0), hub + Vec(4 * f, 0, 0), 5, sides: 26) }
-            g.post(Vec(hub.x, 38, -52), Vec(6, 76, 7)); g.post(Vec(hub.x, 2.5, -34), Vec(6, 5, 60))
+            g.post(Vec(hub.x, 28.2, -52), Vec(6, 56.4, 7)); g.post(Vec(hub.x, 2.5, -34), Vec(6, 5, 60))
         }
-        g.post(Vec(0, 36, -52), Vec(70, 6, 6))
+        g.post(Vec(0, 30, -52), Vec(70, 6, 6))
     }
     .seen(-48, swing: 20)
 
@@ -280,15 +285,14 @@ extension FigMoves {
 
     /// Wide hands; the body shifts over one hand while the other arm stays straight, then to the other side.
     static let archerPushUp: FigMove = {
-        let ankle = toes(74)
-        return FigMove.cycle(seconds: 4.4) { t in
+        FigMove.cycle(seconds: 4.4) { t in
             FigPose().with { p in
                 let l = ramp(t, 0.04, 0.2) * (1 - ramp(t, 0.27, 0.44)), r = ramp(t, 0.54, 0.7) * (1 - ramp(t, 0.77, 0.94)), k = l + r
-                let y = mix(54, 27, k), z = ankle.z + (130.9 * 130.9 - (y - ankle.y) * (y - ankle.y)).squareRoot()
+                let heel = mix(70, 86, k), ankle = toes(heel), y = mix(54, 27, k), z = ankle.z + (130.9 * 130.9 - (y - ankle.y) * (y - ankle.y)).squareRoot()
                 (p.hips, p.lean) = plank(shoulderY: y, shoulderZ: z, ankle: ankle)
                 p.hips.x = 10 * (l - r); p.hips.z -= 1.7 * k; p.turn = 6.5 * (l - r); p.chin = -14; p.bend = 1
-                p.legs.at = Vec(14, 0, -13.7); p.legs.toeOut = 0; p.legs.heel = 74; p.legs.knee = Vec(0, -1, 0)
-                p.arms.mode = .flat; p.arms.palm = Vec(0, -1, 0); p.arms.fist = 0; p.arms.at = Vec(45, 0, 132); p.arms.axis = Vec(0.55, 0, 1); p.arms.toward = Vec(0.75, -0.9, -0.6)
+                p.legs.at = Vec(14, 0, -13.7); p.legs.toeOut = 0; p.legs.heel = heel; p.legs.knee = Vec(0, -1, 0)
+                p.arms.mode = .flat; p.arms.palm = Vec(0, -1, 0); p.arms.fist = 0; p.arms.at = Vec(45, 0, 121); p.arms.axis = Vec(1, 0, 1); p.arms.toward = Vec(0.35, -0.3, -1)
             }
         }
         .seen(-30, swing: 22, pitch: 15)

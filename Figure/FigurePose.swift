@@ -10,7 +10,8 @@ enum FigSpace { case world, chest, pelvis, head }
 /// One arm. Directions and positions are mirrored for you: x is always outward from the middle of the body.
 struct FigArm {
     enum Mode { case angles, grip, flat }
-    var mode = Mode.angles
+    /// Taking hold of something closes the hand; a looser hold is set after it.
+    var mode = Mode.angles { didSet { if mode == .grip { fist = 1 } } }
     var space = FigSpace.world
 
     // .angles: the arm by joint angles, in the chest's own directions.
@@ -40,6 +41,8 @@ struct FigArm {
     var straight: Float = 0
     /// Fingers: 1 closed around a bar, 0.5 relaxed, 0 flat.
     var fist: Float = 1
+    /// How much thicker than a bar the thing in the hand is, measured from its middle.
+    var thick: Float = 0
     /// Extra shoulder movement on top of what the arm's own position brings: up (shrug) and forward (reach).
     var shrug: Float = 0
     var reach: Float = 0
@@ -47,13 +50,13 @@ struct FigArm {
     static func + (a: FigArm, b: FigArm) -> FigArm {
         var r = a
         r.raise += b.raise; r.plane += b.plane; r.elbow += b.elbow; r.turn += b.turn; r.at += b.at; r.axis += b.axis
-        r.palm += b.palm; r.toward += b.toward; r.straight += b.straight; r.wrist += b.wrist; r.fist += b.fist; r.shrug += b.shrug; r.reach += b.reach
+        r.palm += b.palm; r.toward += b.toward; r.straight += b.straight; r.wrist += b.wrist; r.fist += b.fist; r.thick += b.thick; r.shrug += b.shrug; r.reach += b.reach
         return r
     }
     static func * (a: FigArm, k: Float) -> FigArm {
         var r = a
         r.raise *= k; r.plane *= k; r.elbow *= k; r.turn *= k; r.at *= k; r.axis *= k
-        r.palm *= k; r.toward *= k; r.straight *= k; r.wrist *= k; r.fist *= k; r.shrug *= k; r.reach *= k
+        r.palm *= k; r.toward *= k; r.straight *= k; r.wrist *= k; r.fist *= k; r.thick *= k; r.shrug *= k; r.reach *= k
         return r
     }
 }
@@ -145,7 +148,7 @@ struct FigState {
     var turn = [Quat](repeating: .none, count: Bone.count)
     var joint = [Vec](repeating: Vec(), count: Bone.count)
     /// The middle of each closed hand, the direction of the bar through it (toward the thumb) and out of the palm.
-    var grip = [Vec(), Vec()], gripAxis = [Vec(), Vec()], gripPalm = [Vec(), Vec()], gripTurn = [Quat.none, Quat.none]
+    var grip = [Vec(), Vec()], gripAxis = [Vec(), Vec()], gripPalm = [Vec(), Vec()]
     /// Where each palm touches what it leans on.
     var rest = [Vec(), Vec()]
     /// How many centimetres a hand or foot fell short of its target (left arm, right arm, left leg, right leg).
@@ -230,6 +233,8 @@ extension FigureBody {
         // position depends on it and the other way round, so go round a few times.
         var dir = Vec(0, -1, 0), elbow = Vec(), wrist = Vec(), fore = Vec(), shoulder = Vec(), hingeAxis = Vec()
         var hand = Quat.none
+        /// How far the bar lies slanted across the palm, its thumb end toward the fingers.
+        var slant: Float = 0
         func girdle(_ d: Vec) -> (Quat, Quat) {
             let lift = deg(acos(max(-1, min(1, -d.y))))
             let up = 34 * ramp(lift, 25, 175) + a.shrug
@@ -237,15 +242,19 @@ extension FigureBody {
             let q = Quat(-sign * fwd, about: Vec(0, 1, 0)) * Quat(sign * up, about: Vec(0, 0, 1))
             return (chest * Quat.slerp(.none, q, 0.55), chest * q)
         }
-        /// The hand on a bar: the bar runs through it toward the thumb and the wrist stays in line with the forearm.
+        /// The hand on a bar: the bar runs through it toward the thumb and the wrist stays in line with the forearm. An arm
+        /// that comes in at a slant takes the bar slantwise across the palm, so the wrist hardly bends sideways.
         func onBar(_ k: Vec, _ f: Vec) -> Quat {
             let d0 = f.across(k).unit
             let n0 = s == 0 ? d0.cross(k) : k.cross(d0)
             let w = rad(a.wrist)
             let d1 = d0 * cos(w) - n0 * sin(w)
-            return Quat.frame(m.thumb, m.fingers, to: k, d1)
+            let lean = deg(asin(max(-1, min(1, f.dot(k))))), most: Float = lean > 0 ? 22 : 9
+            slant = most * tanh(0.85 * lean / most)
+            let c = cos(rad(slant)), v = sin(rad(slant))
+            return Quat.frame(m.thumb, m.fingers, to: k * c - d1 * v, d1 * c + k * v)
         }
-        let pole = (chest * (a.toward * flip)).unit
+        let pole = (chest * (a.toward * flip)).unit, held = m.grip + m.palm * a.thick
         /// From the shoulder to the wrist with the elbow bent by only 7°.
         let open = (m.upperLength * m.upperLength + m.foreLength * m.foreLength + 2 * m.upperLength * m.foreLength * cos(rad(7))).squareRoot()
         if a.mode == .angles {
@@ -256,7 +265,10 @@ extension FigureBody {
             dir = (chest.inverse * (world(a.at * flip, a.space, st) - from)).unit * flip
             fore = (world(a.at * flip, a.space, st) - from).unit
         }
-        for pass in 0..<4 {
+        /// The forearm the hand is turned for. It moves halfway toward the real one each time: with the arm nearly straight, a
+        /// small move of the wrist swings the elbow so far that going all the way would never settle.
+        var aim = fore
+        for _ in 0..<4 {
             let (qc, qs) = girdle(dir)
             st.turn[clav] = qc
             st.joint[sh] = st.joint[clav] + qc * (joint[sh] - joint[clav])
@@ -272,10 +284,10 @@ extension FigureBody {
             }
             let target = world(a.at * flip, a.space, st)
             let k = direction(a.axis * flip, a.space, st).unit
-            for _ in 0..<2 {
+            for _ in 0..<(a.mode == .grip ? 24 : 2) {
                 if a.mode == .grip {
-                    hand = onBar(k, fore)
-                    wrist = target - hand * m.grip
+                    hand = onBar(k, aim)
+                    wrist = target - hand * held
                 } else {
                     let n = direction(a.palm * flip, a.space, st).unit
                     hand = Quat.frame(m.palm, m.fingers, to: n, k)
@@ -289,9 +301,10 @@ extension FigureBody {
                 let (e, gap) = Self.reach(shoulder, wrist, m.upperLength, m.foreLength, toward: pole)
                 elbow = e; st.short[s] = gap
                 fore = (wrist - elbow).unit
+                if a.mode == .grip && (fore - aim).length < 0.004 { break }
+                aim = (aim + fore).unit
             }
             dir = (chest.inverse * (elbow - shoulder)).unit * flip
-            _ = pass
         }
 
         let u = (elbow - shoulder).unit
@@ -332,12 +345,11 @@ extension FigureBody {
         st.turn[h] = hand
         st.joint[h] = wrist
         st.wrist[s] = deg(acos(max(-1, min(1, (hand * m.fingers).dot(fore)))))
-        st.grip[s] = wrist + hand * m.grip
+        st.grip[s] = wrist + hand * held
         st.rest[s] = wrist + hand * m.heel
-        st.gripAxis[s] = hand * m.thumb
+        st.gripAxis[s] = hand * (m.thumb * cos(rad(slant)) + m.fingers * sin(rad(slant)))
         st.gripPalm[s] = hand * m.palm
-        st.gripTurn[s] = hand
-        solveFingers(s, a.fist, &st)
+        solveFingers(s, a, slant, &st)
     }
 
     /// Finger bends for a flat and a relaxed hand: knuckle, middle joint, tip.
@@ -350,10 +362,11 @@ extension FigureBody {
     static let barRadius: Float = 1.45
     private static let fingerRadius: [Float] = [0, 0.80, 0.82, 0.76, 0.66]
 
-    private func solveFingers(_ s: Int, _ fist: Float, _ st: inout FigState) {
+    private func solveFingers(_ s: Int, _ a: FigArm, _ slant: Float, _ st: inout FigState) {
         let m = sides[s], b = Bone.side(s), h = b + Bone.hand
         let hand = st.turn[h]
-        let t = max(0, min(1, fist)) * 2, i = min(1, Int(t)), f = t - Float(i)
+        func stage(_ fist: Float) -> (Int, Float) { let t = max(0, min(1, fist)) * 2, i = min(1, Int(t)); return (i, t - Float(i)) }
+        let (i, f) = stage(a.fist), (ti, tf) = stage(a.fist - a.thick * 0.25)
         let axis = m.fingers.cross(m.palm).unit
         for finger in 0..<5 {
             let first = b + Bone.fingers + finger * 3
@@ -361,9 +374,9 @@ extension FigureBody {
             // A closed finger lies around the bar: each bone just touches it.
             var closed: [Float] = [0, 0, 0]
             if finger > 0 && i == 1 {
-                let r = Self.barRadius + Self.fingerRadius[finger]
-                let c = m.grip - (joint[first] - joint[h])
-                let cx = c.dot(m.fingers), cy = c.dot(m.palm), d = max(r * 1.02, (cx * cx + cy * cy).squareRoot())
+                let r = Self.barRadius + a.thick + Self.fingerRadius[finger]
+                let c = m.grip + m.palm * a.thick - (joint[first] - joint[h])
+                let cx = c.dot(m.fingers) - c.dot(m.thumb) * tan(rad(slant)), cy = c.dot(m.palm), d = max(r * 1.02, (cx * cx + cy * cy).squareRoot())
                 let l1 = (bone(1) - bone(0)).length, l2 = (bone(2) - bone(1)).length
                 let a = max(0.05, l1 - (d * d - r * r).squareRoot()), e = max(0.05, l2 - a)
                 closed[0] = deg(atan2(cy, cx) - asin(r / d))
@@ -374,7 +387,7 @@ extension FigureBody {
             for k in 0..<3 {
                 let rest = (bone(k + 1) - bone(k)).unit
                 if finger == 0 {
-                    let w = mix(Self.thumbShapes[i][k], Self.thumbShapes[i + 1][k], f).unit
+                    let w = mix(Self.thumbShapes[ti][k], Self.thumbShapes[ti + 1][k], tf).unit
                     let want = (m.fingers * w.x + m.thumb * w.y + m.palm * w.z).unit
                     st.turn[first + k] = hand * Quat.from(rest, to: want)
                 } else {

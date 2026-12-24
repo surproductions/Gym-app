@@ -13,7 +13,7 @@ extension FigMoves {
 
     /// Fingertips by the temples, elbows wide.
     static func handsByHead(_ p: inout FigPose) {
-        p.arms.mode = .grip; p.arms.space = .head; p.arms.at = Vec(15.5, 4, -1.5); p.arms.axis = Vec(0.25, -0.75, -0.5); p.arms.toward = Vec(1, -0.35, 0.15); p.arms.wrist = -6; p.arms.fist = 0.38
+        p.arms.mode = .grip; p.arms.space = .head; p.arms.at = Vec(15.5, 4, -1.5); p.arms.axis = Vec(0.05, -0.65, -0.6); p.arms.toward = Vec(1, -0.35, 0.15); p.arms.wrist = -6; p.arms.fist = 0.38
     }
     /// Kneeling: the top of the foot on the floor, `z` under the ankle.
     static func kneel(_ l: inout FigLeg, x: Float, z: Float) { l.at = Vec(x, 14.6, z); l.tip = 180; l.toeOut = 0; l.knee = Vec(0, -1, 3) }
@@ -57,16 +57,19 @@ extension FigMoves {
             p.arms.mode = .grip; p.arms.at = Vec(26, 131.5, 37); p.arms.axis = Vec(0, 1, 0.1); p.arms.toward = Vec(0.4, -1, -0.5); p.arms.wrist = 4; p.arms.shrug = 5
         }
     }
-    .with { g in
-        g.plainPad(Vec(0, 138, -12.6), Vec(30, 54, 7))
-        for s in [Float(-1), 1] {
-            g.plainPad(Vec(s * 26, 121.3, 13), Vec(12, 7, 34))
-            g.with(.accent) { g.rod(Vec(s * 26, 122, 37), Vec(s * 26, 138, 38.6), 1.6, sides: 18) }
-            g.post(Vec(s * 26, 116, 12), Vec(5, 5, 54)); g.post(Vec(s * 30, 60, -15), Vec(6, 120, 7)); g.post(Vec(s * 30, 2.4, 2), Vec(7, 4.8, 78))
-        }
-        g.post(Vec(0, 116, -17), Vec(64, 6, 6)); g.post(Vec(0, 148, -17), Vec(7, 66, 6)); g.post(Vec(0, 12, -16), Vec(60, 5, 6))
-    }
+    .with { armStand($0, y: 131.5, z: 37) }
     .seen(-52, swing: 18)
+
+    /// A stand with pads for the forearms and one for the back. The hands hold its upright handles at this height.
+    static func armStand(_ g: FigGear, y: Float, z: Float) {
+        g.plainPad(Vec(0, y + 6.5, z - 49.6), Vec(30, 54, 7))
+        for s in [Float(-1), 1] {
+            g.plainPad(Vec(s * 26, y - 10.2, z - 24), Vec(12, 7, 34))
+            g.with(.accent) { g.rod(Vec(s * 26, y - 9.5, z), Vec(s * 26, y + 6.5, z + 1.6), 1.6, sides: 18) }
+            g.post(Vec(s * 26, y - 15.5, z - 25), Vec(5, 5, 54)); g.post(Vec(s * 30, (y - 11.5) / 2, z - 52), Vec(6, y - 11.5, 7)); g.post(Vec(s * 30, 2.4, z - 35), Vec(7, 4.8, 78))
+        }
+        g.post(Vec(0, y - 15.5, z - 54), Vec(64, 6, 6)); g.post(Vec(0, y + 16.5, z - 54), Vec(7, 66, 6)); g.post(Vec(0, 12, z - 53), Vec(60, 5, 6))
+    }
 
     // MARK: Held on the hands
 
@@ -279,7 +282,8 @@ extension FigMoves {
     }
 
     static func handstand(wall: Bool, taps: Bool = false) -> FigMove {
-        let body = inverted(wall ? 5 : 0)
+        // Tapping needs room between the chest and the wall.
+        let body = inverted(taps ? 10.5 : (wall ? 5 : 0))
         let move: FigMove
         if taps {
             move = .cycle(seconds: 3.6) { t in
@@ -287,9 +291,10 @@ extension FigMoves {
                     let l = ramp(t, 0.03, 0.19) * (1 - ramp(t, 0.29, 0.46)), r = ramp(t, 0.53, 0.69) * (1 - ramp(t, 0.79, 0.96))
                     p.hips.x = 6 * (r - l); p.hips.y -= 1.2 * (l + r); p.tilt = 2.5 * (l - r)
                     func tap(_ a: inout FigArm, _ k: Float) {
-                        // The hand turns over on its way to the shoulder.
-                        a.at = mix3(Vec(21, 0, 0), Vec(30, 14, -8), Vec(27, 35, -10), k)
-                        a.palm = Vec(-0.85 * sin(.pi * k), -cos(.pi * k), 0.3 * sin(.pi * k)); a.axis = mix(Vec(0.12, 0, 1), Vec(-0.75, 0.1, 0.5), k); a.fist = 0.2 * k
+                        // The hand hangs loose as it leaves the floor and lands flat on the other shoulder.
+                        a.at = mix3(Vec(21, 0, 0), Vec(14, 30, -17), Vec(-15, 52, -9), k)
+                        a.palm = mix3(Vec(0, -1, 0), Vec(-1, 0, 0), Vec(0, 0, 1), k); a.axis = mix3(Vec(0.12, 0, 1), Vec(-0.2, -1, 0), Vec(-1, 0.1, 0.1), k)
+                        a.toward = mix(Vec(1, 0, 0.4), Vec(1, -0.7, 0.8), k); a.fist = 0.3 * sin(.pi * k)
                     }
                     tap(&p.armL, l); tap(&p.armR, r)
                 }
@@ -304,7 +309,7 @@ extension FigMoves {
                 }
             }
         }
-        return move.with { g in if wall { g.behind { g.wall(z: -25.2, height: 222, wide: 130) } } }
+        return move.with { g in if wall { g.behind { g.wall(z: taps ? -39.1 : -25.2, height: 222, wide: 130) } } }
             .seen(wall ? -70 : -58, swing: wall ? 16 : 20, pitch: 6)
     }
 

@@ -45,7 +45,7 @@ extension FigMoves {
         g.moving({ st in .move((st.grip[0] + st.grip[1]) / 2) }) {
             g.with(.pad) { g.box(Vec(0, -22, 1.5), Vec(20, 34, 12), round: 5); g.box(Vec(0, -27, 8.4), Vec(15, 18, 5), round: 2.4) }
             g.with(.accent) { g.box(Vec(0, -19.5, 11), Vec(12, 0.9, 0.8), round: 0.3) }
-            g.with(.belt) { for s in [Float(-1), 1] { g.tube([Vec(s * 7.5, -6, 0), Vec(s * 8.5, 0.5, 0), Vec(s * 14, 1, 0), Vec(s * 14.6, -8, 0), Vec(s * 9, -20, 0)], 1.05, bend: 4) } }
+            g.with(.belt) { for s in [Float(-1), 1] { g.tube([Vec(s * 7, -7, 0), Vec(s * 7.6, 0, 0), Vec(s * 19.6, 0, 0), Vec(s * 18.6, -9, 0), Vec(s * 9, -20, 0)], 1.2, bend: 3) } }
         }
     }
     .seen(-38, swing: 20)
@@ -289,7 +289,7 @@ extension FigMoves {
         stand.with { p in
             p.legs.at = Vec(12, 0, -2.5)
             // The bar slides up the body, led by the elbows.
-            onBar(&p, 15, Vec(0, mix(79.5, 127, u), mix3(17.5, 18.5, 20.5, u)), elbows: mix(Vec(1, 0, -0.3), Vec(1, 0.7, 0.1), u), wrist: mix(4, -14, u)); p.arms.straight = lock(u)
+            onBar(&p, 23, Vec(0, mix(79.5, 119, u), mix3(17.5, 18.5, 21, u)), elbows: mix(Vec(1, 0, -0.3), Vec(1, 0.6, 0.1), u), wrist: mix(4, -8, u)); p.arms.straight = lock(u)
         }
     }
     .with { $0.barbell(plate: 15) }
@@ -303,12 +303,16 @@ extension FigMoves {
             stand.with { p in
                 p.hips = Vec(0, 93.4, low ? 2 : -2); p.lean = low ? 4 : 13; p.chin = low ? 0 : -8
                 p.legL.at = Vec(11, 0, 18); p.legR.at = Vec(12, 0, -24); p.legR.heel = 14; p.legR.toeOut = 10
-                // A wide arc, elbows softly bent, as if hugging a barrel.
-                p.arms.mode = .grip; p.arms.wrist = 4; p.arms.straight = 0.8
+                // A wide arc around the shoulders, elbows softly bent, as if hugging a barrel. The palms face the way the hands move.
+                p.arms.mode = .grip; p.arms.wrist = 4
                 if low {
-                    p.arms.at = mix3(Vec(55, 92, 3), Vec(44, 113, 42), Vec(6, 140, 56), u); p.arms.axis = mix(Vec(0.2, 0.1, 1), Vec(0.85, 0.35, 0.3), u); p.arms.toward = mix(Vec(0.4, -0.4, -1), Vec(1, -0.9, -0.2), u)
+                    let from = mix(Vec(20.8, 139, 6.3), Vec(20.9, 140.6, 11.6), u), way = mix3(Vec(0.576, -0.813, -0.07), Vec(0.45, -0.49, 0.75), Vec(-0.24, 0.02, 0.97), u).unit
+                    p.arms.at = from + way * 61.9
+                    p.arms.axis = mix3(Vec(0.82, 0.55, -0.05), Vec(0.8, 0.36, -0.22), Vec(0.76, 0.57, 0.18), u); p.arms.toward = mix(Vec(0.4, -0.4, -1), Vec(1, -0.9, -0.2), u)
                 } else {
-                    p.arms.at = mix3(Vec(75, 142, 6), Vec(56, 118, 45), Vec(6, 103, 57), u); p.arms.axis = mix(Vec(-0.1, 0.35, 1), Vec(-0.5, 0.75, 0.5), u); p.arms.toward = mix(Vec(0.3, 0.2, -1), Vec(1, -0.9, -0.35), u)
+                    let from = mix(Vec(21, 141, 9), Vec(20.9, 137, 13), u), way = mix3(Vec(0.96, 0.23, -0.15), Vec(0.62, -0.38, 0.69), Vec(-0.237, -0.582, 0.778), u).unit
+                    p.arms.at = from + way * 61.9
+                    p.arms.axis = mix(Vec(-0.1, 0.75, 0.6), Vec(-0.2, 0.77, 0.6), u); p.arms.toward = mix(Vec(0.3, -0.4, -1), Vec(1, -0.6, -0.35), u)
                 }
             }
         }

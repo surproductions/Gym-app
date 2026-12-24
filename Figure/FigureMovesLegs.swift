@@ -341,7 +341,7 @@ enum FigMoves {
                 p.hips = hips; p.lean = back; p.bend = 6; p.chin = 14
                 p.legs.at = hips + d * (reach(u) + 9.6); p.legs.at.x = 16
                 p.legs.tip = -(180 - slope); p.legs.toeOut = 12; p.legs.knee = Vec(0.2, 0, 0)
-                p.arms.mode = .grip; p.arms.at = Vec(29, 35.4, -18); p.arms.axis = Vec(0, 0.45, 1); p.arms.toward = Vec(0.6, -0.2, -1); p.arms.wrist = 6
+                p.arms.mode = .grip; p.arms.at = Vec(29, 38, -18); p.arms.axis = Vec(0, 0.87, 0.5); p.arms.toward = Vec(0.6, -0.2, -1); p.arms.wrist = 6
             }
         }
         .with { g in
@@ -357,8 +357,8 @@ enum FigMoves {
                 g.strut(r0, r1, 6)
                 g.behind { g.post(Vec(s * 33, r1.y / 2, r1.z), Vec(6, r1.y, 6)) }
                 g.post(Vec(s * 33, 3, 30), Vec(6, 6, 112))
-                g.with(.accent) { g.rod(Vec(s * 29, 32, -25.5), Vec(s * 29, 38.6, -11), 1.5) }
-                g.strut(Vec(s * 29, 31.5, -26), Vec(s * 32, 6, -24), 3)
+                g.with(.accent) { g.rod(Vec(s * 29, 31, -22), Vec(s * 29, 45, -14), 1.5) }
+                g.strut(Vec(s * 29, 31.5, -21.8), Vec(s * 32, 6, -24), 3)
             }
             // The sled: foot plate, frame and weights.
             g.moving({ st in .move(d * (((st.joint[Bone.side(0) + Bone.foot] + st.joint[Bone.side(1) + Bone.foot]) / 2 - hips).dot(d) + 9.6)) }) {

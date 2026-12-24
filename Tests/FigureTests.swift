@@ -104,6 +104,13 @@ final class FigureTests: XCTestCase {
         XCTAssertTrue(report.isEmpty, "Unnatural movement:\n" + report.sorted().joined(separator: "\n"))
     }
 
+    func testTakingHoldClosesTheHand() {
+        var arm = FigMoves.stand.armL
+        XCTAssertLessThan(arm.fist, 0.9, "A hanging hand is relaxed")
+        arm.mode = .grip
+        XCTAssertEqual(arm.fist, 1)
+    }
+
     /// Pressed out, hanging or holding a weight, arms get straight. Only where they hold something close do they stay
     /// bent all through.
     func testArmsGetStraight() throws {

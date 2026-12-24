@@ -98,7 +98,8 @@ extension FigMoves {
             let elbow = Vec(19.5, 52, 34)
             bent(&p.armR, from: Vec(22.5, 79.7, 35.5), elbow: elbow, hand: arc(elbow, 36, a) - Vec(mix(1, 8, u), 0, 0))
             p.armR.axis = Vec(1, 0, 0) + palmUp(a) * 0.12; p.armR.wrist = mix(4, -4, u)
-            p.armL.mode = .flat; p.armL.at = Vec(30, 64, 18); p.armL.axis = Vec(0.15, -0.05, 1); p.armL.palm = Vec(0, -1, 0); p.armL.toward = Vec(1, 0.1, -0.5); p.armL.fist = 0.25
+            // The other forearm rests on its thigh, the hand hangs over the knee.
+            p.armL.mode = .grip; p.armL.at = Vec(35, 55.5, 51); p.armL.toward = Vec(0.25, -1, -0.2); p.armL.axis = Vec(-1, 0, 0.05); p.armL.wrist = -25; p.armL.fist = 0.5
         }
     }
     .with { g in g.flatBench(top: benchTop, from: -68, to: 5); g.dumbbells([1]) }
