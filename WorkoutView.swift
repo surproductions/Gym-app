@@ -56,10 +56,8 @@ struct WorkoutView: View {
     /// Which way the day card slides in when the day changes.
     @State private var slideForward = true
     @State private var foldedByHand: Set<String> = []
-    /// The workout card's clock has scrolled out of sight, so the small floating timer takes over.
-    @State private var clockHidden = false
-    /// Where the visible part of the list starts (just under the navigation bar), in screen coordinates.
-    @State private var listTop: CGFloat = 0
+    /// Whether the workout card's clock is in sight. When it isn't, the small floating timer takes over.
+    @State private var clock = CardClock()
 
     /// Every exercise of today's workout is ticked off.
     private var allDoneNow: Bool {
@@ -238,20 +236,18 @@ struct WorkoutView: View {
             .overlay(alignment: .top) {
                 VStack(spacing: 0) {
                     Color.clear.frame(height: 0)
-                        .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { listTop = $0 }
+                        .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { clock.listTop = $0 }
                     // Not for a workout left open from an earlier day: its clock would read a day or more, and Finish
                     // there would save it that long. The Unfinished workout card (Finish & save / Resume) handles it.
-                    if clockHidden, let s = activeSession, staleSession == nil {
-                        LiveTimerBar(session: s, tint: day.color, done: doneCount(s), total: slots.count,
-                                     now: currentSlot(in: s).map { effective($0).name }) { finish(s) }
-                            .scenePadding(.horizontal)
-                            .padding(.top, 4)
-                            .transition(.move(edge: .top).combined(with: .opacity))
+                    if let s = activeSession, staleSession == nil {
+                        FloatingTimer(clock: clock) {
+                            LiveTimerBar(session: s, tint: day.color, done: doneCount(s), total: slots.count,
+                                         now: currentSlot(in: s).map { effective($0).name }) { finish(s) }
+                        }
                     }
                 }
-                .animation(Design.spring, value: clockHidden)
             }
-            .onChange(of: activeSession == nil) { _, none in if none { clockHidden = false } }
+            .onChange(of: activeSession == nil, initial: true) { _, none in clock.isLive = !none }
             .safeAreaInset(edge: .bottom) {
                 VStack(spacing: 6) {
                     if focusedField != nil {
@@ -473,6 +469,8 @@ struct WorkoutView: View {
                 .font(.system(size: 30, weight: .heavy, design: .rounded))
                 .lineLimit(1)
                 .minimumScaleFactor(0.6)
+                // The workout card takes this one's place. Started from further down, it's out of sight from the start.
+                .tells(clock, live: false)
                 .padding(.top, 12)
             if !muscles.isEmpty {
                 Text(muscles).font(.subheadline.weight(.medium)).opacity(0.92).padding(.top, 2)
@@ -622,7 +620,6 @@ struct WorkoutView: View {
             let ex = effective(slot)
             return min(1, Double(todaySets(for: ex).count) / Double(max(1, ex.sets)))
         }
-        let top = listTop
         return VStack(alignment: .leading, spacing: 16) {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 10) {
@@ -648,7 +645,7 @@ struct WorkoutView: View {
                         .accessibilityLabel("Workout time")
                     FinishPill(done: done, total: slots.count, height: 44) { finish(s) }
                 }
-                .onGeometryChange(for: Bool.self) { $0.frame(in: .global).maxY < top + 10 } action: { clockHidden = $0 }
+                .tells(clock, live: true)
             }
             VStack(alignment: .leading, spacing: 8) {
                 SegmentedProgress(segments: segments, tint: day.color)
@@ -2089,6 +2086,50 @@ struct FinishPill: View {
         } message: {
             Text("\(done) of \(total) exercises done. It saves to your calendar as a partial day.")
         }
+    }
+}
+
+/// Whether the workout card's clock is in sight. Its own object, so scrolling past the card only brings in the floating
+/// timer and doesn't lay out the whole list again.
+@Observable final class CardClock {
+    private(set) var isHidden = false
+    /// Which card has the say: the day card, or the workout card once it has taken its place. The other one may still
+    /// be on its way out.
+    @ObservationIgnored var isLive = false
+    /// Where the visible part of the list starts (just under the navigation bar), in screen coordinates.
+    @ObservationIgnored var listTop: CGFloat = 0
+
+    fileprivate func moved(bottom: CGFloat, live: Bool) {
+        guard live == isLive else { return }
+        let hidden = bottom < listTop + 10
+        if hidden != isHidden { isHidden = hidden }
+    }
+}
+
+private extension View {
+    /// The clock counts as out of sight once this has scrolled away at the top of the list.
+    func tells(_ clock: CardClock, live: Bool) -> some View {
+        onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { clock.moved(bottom: $0, live: live) }
+    }
+}
+
+/// Holds the small floating timer, which slides in while the workout card's clock is out of sight.
+struct FloatingTimer<Bar: View>: View {
+    let clock: CardClock
+    @ViewBuilder let bar: Bar
+
+    var body: some View {
+        VStack(spacing: 0) {
+            if clock.isHidden {
+                bar
+                    .accessibilityElement(children: .contain)
+                    .accessibilityIdentifier("Floating timer")
+                    .scenePadding(.horizontal)
+                    .padding(.top, 4)
+                    .transition(.move(edge: .top).combined(with: .opacity))
+            }
+        }
+        .animation(Design.spring, value: clock.isHidden)
     }
 }
 

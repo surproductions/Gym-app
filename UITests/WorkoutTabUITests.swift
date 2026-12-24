@@ -87,6 +87,42 @@ final class WorkoutTabUITests: XCTestCase {
         XCTAssertTrue(logged.exists, "The typed 12 reps weren't logged")
     }
 
+    /// A workout started from further down, where the workout card comes in out of sight, still shows its clock: the
+    /// small floating timer is there right away, and leaves once the card itself is back.
+    func testTimerFloatsWhenStartedFurtherDown() {
+        let app = launch()
+        openWorkoutTab(app)
+        let openAll = app.buttons["Open all"]
+        XCTAssertTrue(openAll.waitForExistence(timeout: 10), "No Open all")
+        openAll.tap()
+        XCTAssertTrue(app.buttons["Fold all"].waitForExistence(timeout: 5), "Open all didn't open everything")
+        let floating = app.otherElements["Floating timer"]
+        XCTAssertFalse(floating.exists, "A timer without a workout")
+        app.swipeUp()
+        app.swipeUp()
+        // The first check that's on screen, whichever exercise it belongs to.
+        let checks = app.buttons.matching(NSPredicate(format: "label == 'Log set 1'"))
+        var tries = 0
+        var check = checks.allElementsBoundByIndex.first { $0.isHittable }
+        while check == nil && tries < 6 {
+            app.swipeUp(velocity: .slow)
+            check = checks.allElementsBoundByIndex.first { $0.isHittable }
+            tries += 1
+        }
+        guard let check else { return XCTFail("No Log set 1 further down the list") }
+        let dayCard = app.staticTexts["Day 1 of 5"]
+        XCTAssertFalse(dayCard.exists && dayCard.isHittable, "The day card should have scrolled away")
+        check.tap()
+        XCTAssertTrue(floating.waitForExistence(timeout: 10), "The workout started, but its clock is nowhere on screen")
+        tries = 0
+        while floating.exists && tries < 10 {
+            app.swipeDown()
+            tries += 1
+        }
+        XCTAssertTrue(floating.waitForNonExistence(timeout: 5), "The floating timer stayed beside the workout card")
+        XCTAssertTrue(app.staticTexts["Workout time"].firstMatch.waitForExistence(timeout: 5), "No clock in the workout card")
+    }
+
     /// The More menu opens each of its pages and they close again.
     func testMoreMenu() {
         let app = launch()

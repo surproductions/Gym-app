@@ -53,7 +53,11 @@ final class ScreenshotTests: XCTestCase {
         window.makeKeyAndVisible()
         RunLoop.main.run(until: Date().addingTimeInterval(wait))
         if scroll > 0, let sv = firstScrollView(in: host.view) {
-            sv.setContentOffset(CGPoint(x: 0, y: scroll), animated: false)
+            // The way a finger does it, a bit at a time: what shows can depend on what scrolls by.
+            for y in stride(from: 0, through: scroll, by: 40) {
+                sv.setContentOffset(CGPoint(x: 0, y: y), animated: false)
+                RunLoop.main.run(until: Date().addingTimeInterval(0.02))
+            }
             RunLoop.main.run(until: Date().addingTimeInterval(1))
         }
         let format = UIGraphicsImageRendererFormat()
