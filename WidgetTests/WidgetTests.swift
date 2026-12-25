@@ -221,7 +221,7 @@ final class WidgetTests: XCTestCase {
         for phone in phones {
             let small = CGSize(width: phone.small, height: phone.small)
             /// Small and medium side by side, four states a page.
-            func pages<V: View>(_ what: String, _ states: [State], _ view: (GymEntry) -> V) {
+            func pages<V: View>(_ what: String, _ states: [State], _ view: @escaping (GymEntry) -> V) {
                 for from in stride(from: 0, to: states.count, by: 4) {
                     let four = Array(states[from..<min(from + 4, states.count)])
                     for s in four {
