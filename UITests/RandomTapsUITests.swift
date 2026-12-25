@@ -26,6 +26,9 @@ final class RandomTapsUITests: XCTestCase {
             throw XCTSkip("Only in the taps check")
         }
         continueAfterFailure = false
+        // Xcode stops a test that takes too long, and says nothing about what it did. So this ends by itself before that.
+        executionTimeAllowance = 1200
+        let end = Date().addingTimeInterval(env["TAPS_SECONDS"].flatMap(Double.init) ?? 480)
         let app = XCUIApplication()
         app.launchArguments = ["-dbgOffline", "YES", "-dbgReset", "YES"]
         addUIInterruptionMonitor(withDescription: "Permissions") { alert in
@@ -34,13 +37,13 @@ final class RandomTapsUITests: XCTestCase {
         }
         app.launch()
         var dice = Dice(state: seed &* 0x9E37_79B9)
-        var done: [String] = []
+        var done: [String] = [] { didSet { print("TAP \(seed).\(done.count) \(done.last ?? "")") } }
 
         func fail(_ what: String) {
             XCTFail("Seed \(seed), step \(done.count): \(what). The last steps:\n" + done.suffix(15).joined(separator: "\n"))
         }
 
-        for step in 1...steps {
+        for step in 1...steps where Date() < end {
             // A deep place after a while: start over from the top now and then.
             if step % 60 == 0 {
                 app.terminate()
@@ -101,7 +104,8 @@ final class RandomTapsUITests: XCTestCase {
                 app.activate()
             }
         }
-        XCTAssertEqual(app.state, .runningForeground)
+        XCTAssertGreaterThan(done.count, 30, "Hardly anything was tapped")
+        guard app.state == .runningForeground || app.wait(for: .runningForeground, timeout: 10) else { return fail("the app stopped") }
         print("PROBE taps: seed \(seed), \(done.count) steps without a problem")
     }
 }

@@ -430,6 +430,14 @@ extension View {
     func staggeredAppear(_ index: Int) -> some View { modifier(StaggeredAppear(index: index)) }
 }
 
+extension View {
+    /// For words that are a button: a finger needs 44 points, they're 19 tall. Goes on the label; the button around it gets
+    /// `.padding(-TextButton.reach)`, so nothing moves.
+    func easyToHit() -> some View { padding(TextButton.reach).contentShape(Rectangle()) }
+}
+
+enum TextButton { static let reach: CGFloat = 13 }
+
 /// A capsule bar that fills in when it appears and springs to new values.
 struct ProgressCapsule: View {
     let value: Double

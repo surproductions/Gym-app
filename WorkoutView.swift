@@ -176,7 +176,7 @@ struct WorkoutView: View {
                     HStack(alignment: .firstTextBaseline) {
                         Text("Exercises · \(day.title)")
                         Spacer(minLength: 8)
-                        Button(allOpen ? "Fold all" : "Open all") {
+                        Button {
                             withAnimation(Design.spring) {
                                 if allOpen {
                                     foldedByHand = Set(slots.map(\.id)); openedByHand = []
@@ -184,10 +184,13 @@ struct WorkoutView: View {
                                     openedByHand = Set(slots.map(\.id)); foldedByHand = []
                                 }
                             }
+                        } label: {
+                            Text(allOpen ? "Fold all" : "Open all").easyToHit()
                         }
                         .font(.subheadline.weight(.semibold))
                         .textCase(nil)
                         .buttonStyle(.borderless)
+                        .padding(-TextButton.reach)
                     }
                 }
 
@@ -501,7 +504,7 @@ struct WorkoutView: View {
             Text(([plural(list.count, "exercise"), plural(totalSets, "set")] + [lastDoneText(day.id)].compactMap { $0 })
                 .joined(separator: " · "))
                 .font(.footnote)
-                .opacity(0.82)
+                .opacity(0.95)
                 .padding(.top, 6)
             if let done {
                 Label("Done today · \(formatDuration(done.duration))", systemImage: "checkmark.seal.fill")

@@ -295,7 +295,8 @@ private struct HomeGreeting: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(tl.date.formatted(.dateTime.weekday(.wide).month(.wide).day()).uppercased())
                     .font(.caption.weight(.bold))
-                    .foregroundStyle(.secondary)
+                    // Grey can't be read on the blue sky.
+                    .foregroundStyle(.primary.opacity(0.75))
                 Text(greeting(tl.date) + (name.map { ", \($0)" } ?? "")).font(.title2.bold()).lineLimit(1).minimumScaleFactor(0.7)
             }
         }
@@ -469,7 +470,7 @@ private struct NextWorkoutCard: View {
             if !muscleText.isEmpty {
                 Text(muscleText).font(.subheadline.weight(.medium)).opacity(0.9).padding(.top, 2)
             }
-            Text(detail).font(.footnote).opacity(0.8).padding(.top, 8)
+            Text(detail).font(.footnote).opacity(0.95).padding(.top, 8)
             if live != nil {
                 GeometryReader { g in
                     Capsule().fill(.white.opacity(0.25))
@@ -584,7 +585,9 @@ private struct ProgressPreview: View {
             HStack(alignment: .firstTextBaseline) {
                 Text("Progress").font(.title3.bold())
                 Spacer()
-                Button("View all", action: open).font(.subheadline.weight(.semibold))
+                Button(action: open) { Text("View all").easyToHit() }
+                    .font(.subheadline.weight(.semibold))
+                    .padding(-TextButton.reach)
             }
             .padding(.horizontal, 4)
             VStack(alignment: .leading, spacing: 14) {
@@ -887,8 +890,9 @@ struct FriendsHomeCard: View {
             HStack {
                 CardHeader(title: "Activity", systemImage: "list.bullet.rectangle.portrait", tint: .green)
                 Spacer()
-                NavigationLink("See all") { FeedView(store: store) }
+                NavigationLink { FeedView(store: store) } label: { Text("See all").easyToHit() }
                     .font(.subheadline.weight(.semibold))
+                    .padding(-TextButton.reach)
             }
             if events.isEmpty {
                 Text("When friends finish workouts, hit PRs, go for runs or hit their goals, it shows up here.")

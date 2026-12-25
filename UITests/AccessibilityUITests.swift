@@ -7,6 +7,7 @@ final class AccessibilityUITests: XCTestCase {
 
     func testAudit() throws {
         try XCTSkipUnless(ProcessInfo.processInfo.environment["AUDIT"] != nil, "Only in the audit check")
+        executionTimeAllowance = 1800   // Each screen takes a minute or so.
         let app = XCUIApplication()
         app.launchArguments = ["-autoRest", "NO", "-restFullScreen", "NO", "-dbgOffline", "YES", "-dbgReset", "YES"]
         app.launch()
