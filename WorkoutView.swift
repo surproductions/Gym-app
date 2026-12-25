@@ -893,8 +893,9 @@ struct WorkoutView: View {
         restEnd = end.timeIntervalSince1970
         syncLive()
         Task {
-            if await Reminders.requestPermission() {
-                RestNotifier.schedule(at: end, body: alert)
+            // Skipped, extended or over by the time iOS has answered: the alert is for the rest as it is now.
+            if await Reminders.requestPermission(), restEnd > Date.now.timeIntervalSince1970 {
+                RestNotifier.schedule(at: Date(timeIntervalSince1970: restEnd), body: restAlert)
             }
         }
     }
