@@ -690,7 +690,9 @@ struct FriendsHomeCard: View {
         return out.sorted { ($0.recap.workouts, $0.recap.prs, $0.streakWeeks) > ($1.recap.workouts, $1.recap.prs, $1.streakWeeks) }
     }
 
-    var body: some View {
+    var body: some View { wholeView.crowded() }
+
+    @ViewBuilder private var wholeView: some View {
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .firstTextBaseline) {
                 Text("Friends this week").font(.title3.bold())

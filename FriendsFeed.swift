@@ -313,5 +313,6 @@ struct RecapView: View {
 
     private func stat(_ icon: String, _ text: String, _ color: Color) -> some View {
         Label(text, systemImage: icon).font(.caption.monospacedDigit()).foregroundStyle(color)
+            .lineLimit(1).minimumScaleFactor(0.7)
     }
 }

@@ -27,7 +27,9 @@ struct RestTimerSheet: View {
         }
     }
 
-    var body: some View {
+    var body: some View { wholeView.crowded() }
+
+    @ViewBuilder private var wholeView: some View {
         TimelineView(.periodic(from: .now, by: 0.25)) { ctx in
             let left = max(0, restEnd - ctx.date.timeIntervalSince1970)
             let secs = Int(left.rounded(.up))
@@ -201,7 +203,9 @@ struct WorkoutCompleteSheet: View {
 
     private let warm = [Color(hex: 0xFF9A3D), Color(hex: 0xE8432E)]
 
-    var body: some View {
+    var body: some View { wholeView.crowded() }
+
+    @ViewBuilder private var wholeView: some View {
         ScrollView {
             VStack(spacing: 18) {
                 badgeView
@@ -525,7 +529,9 @@ struct AllDoneSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var pop = false
 
-    var body: some View {
+    var body: some View { wholeView.crowded() }
+
+    @ViewBuilder private var wholeView: some View {
         VStack(spacing: 22) {
             Spacer(minLength: 10)
             ZStack {

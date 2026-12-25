@@ -51,6 +51,7 @@ final class ScreenshotTests: XCTestCase {
         let window = scene.map { UIWindow(windowScene: $0) } ?? UIWindow(frame: UIScreen.main.bounds)
         window.frame = UIScreen.main.bounds
         window.overrideUserInterfaceStyle = dark ? .dark : .light
+        AppAppearance.limitText(in: window)
         window.rootViewController = host
         window.makeKeyAndVisible()
         RunLoop.main.run(until: Date().addingTimeInterval(wait))

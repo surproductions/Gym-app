@@ -911,6 +911,9 @@ struct ProfileButton: View {
 }
 
 extension View {
+    /// For screens with several things side by side: with text any bigger than this, buttons would no longer fit on them.
+    func crowded() -> some View { dynamicTypeSize(...DynamicTypeSize.xxxLarge) }
+
     /// Adds the profile picture to the top-right of a tab.
     func profileToolbar() -> some View {
         toolbar {

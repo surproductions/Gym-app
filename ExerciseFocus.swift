@@ -85,7 +85,9 @@ struct ExerciseFocusView: View {
         exercise.reps.split(whereSeparator: { !$0.isNumber }).compactMap { Typed.whole(String($0), digits: 4) }.max() ?? 30
     }
 
-    var body: some View {
+    var body: some View { wholeView.crowded() }
+
+    @ViewBuilder private var wholeView: some View {
         TimelineView(.periodic(from: .now, by: 0.1)) { ctx in
             let restLeft = max(0, restEnd - ctx.date.timeIntervalSince1970)
             VStack(spacing: 0) {

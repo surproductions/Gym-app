@@ -116,7 +116,9 @@ struct OnboardingView: View {
         return a == .primary ? .blue : a
     }
 
-    var body: some View {
+    var body: some View { wholeView.crowded() }
+
+    @ViewBuilder private var wholeView: some View {
         ZStack {
             OnboardingBackdrop(tint: accent)
             VStack(spacing: 0) {

@@ -2009,7 +2009,7 @@ struct ExerciseRow: View {
             Text(foldedText(logged: logged, planned: planned))
                 .font(.subheadline)
                 .foregroundStyle(.secondary)
-                .lineLimit(1)
+                .lineLimit(1).minimumScaleFactor(0.75)
             if logged > 0 {
                 HStack(spacing: 3) {
                     ForEach(0..<planned, id: \.self) { k in
@@ -2477,6 +2477,7 @@ struct WorkoutMoments: ViewModifier {
             .sheet(item: $summary) { s in
                 WorkoutCompleteSheet(summary: s)
             }
+            .crowded()
     }
 }
 

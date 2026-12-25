@@ -169,7 +169,9 @@ struct FriendsSection: View {
 struct FriendRowView: View {
     let friend: FriendRow
 
-    var body: some View {
+    var body: some View { wholeView.crowded() }
+
+    @ViewBuilder private var wholeView: some View {
         let s = friend.snapshot
         HStack(spacing: 12) {
             ZStack {
@@ -257,15 +259,19 @@ struct GoalRow: View {
 
     private var done: Bool { value >= goal * 0.98 }
 
-    var body: some View {
+    var body: some View { wholeView.crowded() }
+
+    @ViewBuilder private var wholeView: some View {
         VStack(alignment: .leading, spacing: 6) {
             HStack {
                 Label(label, systemImage: done ? "checkmark.circle.fill" : icon)
                     .labelStyle(.titleAndIcon)
                     .foregroundStyle(done ? Color.green : color)
                     .font(.subheadline.bold())
-                Spacer()
+                    .fixedSize()
+                Spacer(minLength: 6)
                 Text("\(Int(value)) / \(Int(goal)) \(unit)").font(.subheadline.monospacedDigit())
+                    .lineLimit(1).minimumScaleFactor(0.6)
                 if !done { NudgeButton(sent: sent, action: onNudge) }
             }
             ProgressView(value: min(value, goal), total: max(goal, 1)).tint(done ? .green : color)
@@ -286,6 +292,7 @@ struct NudgeButton: View {
         }
         .buttonStyle(.bordered)
         .controlSize(.small)
+        .fixedSize()
         .disabled(sent)
     }
 }
@@ -481,9 +488,12 @@ struct FriendDetailView: View {
                                 Text(c.0).font(.title2)
                                 Text(c.1).font(.caption2).lineLimit(1).minimumScaleFactor(0.7)
                             }
+                            .foregroundStyle(.tint)
                             .frame(maxWidth: .infinity)
+                            .padding(.vertical, 8).padding(.horizontal, 2)
+                            .background(Design.tileFill, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
                         }
-                        .buttonStyle(.bordered)
+                        .buttonStyle(PressableStyle())
                     }
                 }
                 if let e = store.error {

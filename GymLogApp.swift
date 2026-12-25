@@ -577,9 +577,15 @@ enum AppAppearance {
         }
         for scene in UIApplication.shared.connectedScenes {
             guard let windows = (scene as? UIWindowScene)?.windows else { continue }
-            for w in windows where w.overrideUserInterfaceStyle != style {
-                w.overrideUserInterfaceStyle = style
+            for w in windows {
+                if w.overrideUserInterfaceStyle != style { w.overrideUserInterfaceStyle = style }
+                limitText(in: w)
             }
         }
     }
+
+    /// How big text gets, in everything the window shows: iOS's biggest sizes (up to three times the usual) broke words in
+    /// two and pushed buttons off the screen. This is about one and two thirds; crowded screens stop a little earlier.
+    @MainActor
+    static func limitText(in window: UIWindow) { window.maximumContentSizeCategory = .accessibilityMedium }
 }

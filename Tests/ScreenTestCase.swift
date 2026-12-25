@@ -139,6 +139,7 @@ class ScreenTestCase: XCTestCase {
         autoreleasepool {
             let host = UIHostingController(rootView: view.modelContainer(store ?? container))
             let window = UIWindow(frame: UIScreen.main.bounds)
+            AppAppearance.limitText(in: window)
             window.rootViewController = host
             window.makeKeyAndVisible()
             windows.append(window)
