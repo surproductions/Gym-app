@@ -67,7 +67,7 @@ run_tests() {
   local tag; tag=$(printf '%s' "$label" | sed 's/[&|\\]/\\&/g')   # safe to put into sed: names of places have slashes
   limit "$most" xcodebuild -project GymLog.xcodeproj -scheme "${SCHEME:-GymLog}" -destination "platform=${PLATFORM:-iOS Simulator},id=$sim" ARCHS=arm64 \
     -derivedDataPath build CODE_SIGNING_ALLOWED=NO \
-    -test-timeouts-enabled YES -default-test-execution-time-allowance 180 -maximum-test-execution-time-allowance 600 \
+    -test-timeouts-enabled YES -default-test-execution-time-allowance "${PER_TEST:-180}" -maximum-test-execution-time-allowance "${MOST_PER_TEST:-600}" \
     "$@" test-without-building > "$log" 2>&1
   local code=$?
   # Xcode sometimes doesn't know a new simulator yet. No test has run then.

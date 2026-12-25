@@ -18,6 +18,6 @@ for what in "$@"; do
   build_tests $OPTION YES
   SIM=$(make_sim "Sanitize $what")
   start_sim "$SIM"
-  run_tests "$what" "$SIM" $OPTION YES -maximum-test-execution-time-allowance 1200 "${TESTS[@]}"
+  LIMIT=2800 PER_TEST=1200 MOST_PER_TEST=1200 run_tests "$what" "$SIM" $OPTION YES "${TESTS[@]}"
 done
 finish
