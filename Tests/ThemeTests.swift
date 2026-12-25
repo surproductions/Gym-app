@@ -33,4 +33,43 @@ final class ThemeTests: XCTestCase {
         window.isHidden = true
         window.rootViewController = nil
     }
+
+    private final class Sizes { var page: DynamicTypeSize?, sheet: DynamicTypeSize? }
+
+    private struct Reader: View {
+        @Environment(\.dynamicTypeSize) private var size
+        let seen: (DynamicTypeSize) -> Void
+        var body: some View { Text("Text").onAppear { seen(size) }.onChange(of: size) { seen($1) } }
+    }
+
+    private struct PageAndSheet: View {
+        let sizes: Sizes
+        var body: some View {
+            Reader { sizes.page = $0 }.sheet(isPresented: .constant(true)) { Reader { sizes.sheet = $0 } }
+        }
+    }
+
+    /// iOS's biggest text stops at a size the screens have room for, on a page and in a window on top of it.
+    func testTheBiggestTextHasALimit() throws {
+        let scene = try XCTUnwrap(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene), sizes = Sizes()
+        window.traitOverrides.preferredContentSizeCategory = .accessibilityExtraExtraExtraLarge
+        window.rootViewController = UIHostingController(rootView: PageAndSheet(sizes: sizes))
+        window.makeKeyAndVisible()
+        let until = Date.now + 20
+        while sizes.sheet == nil, Date.now < until { RunLoop.main.run(until: .now + 0.1) }
+        XCTAssertEqual(sizes.page, .accessibility5)
+        XCTAssertEqual(sizes.sheet, .accessibility5)
+
+        AppAppearance.limitText(in: window, chosen: .accessibilityExtraExtraExtraLarge)
+        RunLoop.main.run(until: .now + 1)
+        XCTAssertEqual(sizes.page, .accessibility1)
+        XCTAssertEqual(sizes.sheet, .accessibility1)
+
+        // An ordinary size is left as it is.
+        AppAppearance.limitText(in: window, chosen: .large)
+        XCTAssertFalse(window.traitOverrides.contains(UITraitPreferredContentSizeCategory.self))
+        window.isHidden = true
+        window.rootViewController = nil
+    }
 }

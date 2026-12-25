@@ -532,7 +532,7 @@ struct AllDoneSheet: View {
     var body: some View { wholeView.crowded() }
 
     @ViewBuilder private var wholeView: some View {
-        VStack(spacing: 22) {
+        VStack(spacing: Design.shortScreen ? 14 : 22) {
             Spacer(minLength: 10)
             ZStack {
                 Circle().fill(Color.green.opacity(0.14)).frame(width: 170, height: 170)
@@ -577,6 +577,7 @@ struct AllDoneSheet: View {
                 .font(.caption)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
+                .fixedSize(horizontal: false, vertical: true)
         }
         .padding(24)
         .background {

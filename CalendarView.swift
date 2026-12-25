@@ -299,7 +299,7 @@ struct CalendarView: View {
             legendItem(.red.opacity(0.4), "Missed")
             HStack(spacing: 6) {
                 Circle().fill(Self.waterDot).frame(width: 9, height: 9)
-                Text("Water goal")
+                Text("Water goal").lineLimit(1).minimumScaleFactor(0.7)
             }
         }
         .font(.caption)
@@ -387,7 +387,7 @@ struct CalendarView: View {
     private func legendItem(_ color: Color, _ label: String) -> some View {
         HStack(spacing: 6) {
             Circle().fill(color).frame(width: 9, height: 9)
-            Text(label)
+            Text(label).lineLimit(1).minimumScaleFactor(0.7)
         }
     }
 

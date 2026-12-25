@@ -873,7 +873,7 @@ struct FriendsHomeCard: View {
     private func goalChip(_ icon: String, _ fraction: Double, _ color: Color) -> some View {
         HStack(spacing: 2) {
             Image(systemName: fraction >= 1 ? "checkmark.circle.fill" : icon)
-            Text("\(Int(min(fraction, 9.99) * 100))%").monospacedDigit()
+            Text("\(Int(min(fraction, 9.99) * 100))%").monospacedDigit().lineLimit(1).minimumScaleFactor(0.6)
         }
         .font(.caption2.bold())
         .foregroundStyle(fraction >= 1 ? Color.green : color)

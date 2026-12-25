@@ -241,7 +241,8 @@ struct ExerciseFocusView: View {
     private var figure: some View {
         VStack(spacing: 0) {
             ExerciseFigure(move: exercise.animation, muscles: exercise.muscleGroups)
-                .frame(height: 180)
+                // Smaller on a small iPhone, so "Log set" shows without scrolling.
+                .frame(height: Design.shortScreen ? 100 : 180)
                 .frame(maxWidth: .infinity)
             if !exercise.muscleGroups.isEmpty {
                 Divider().opacity(0.5)

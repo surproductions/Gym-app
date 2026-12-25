@@ -8,6 +8,8 @@ import SwiftData
 enum Design {
     /// Day chips and the quick toggles (Music, Short on time, Travel) share this height.
     static let chipHeight: CGFloat = 54
+    /// The iPhone SE and mini-sized displays: crowded screens take less room there.
+    @MainActor static var shortScreen: Bool { UIScreen.main.bounds.height < 700 }
     /// Every chip icon is fitted into the same square, so a wide airplane and a thin music note look the same size.
     static let chipIcon: CGFloat = 18
     /// Icons in the small action buttons (rest timer, form, swap).

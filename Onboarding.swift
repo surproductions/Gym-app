@@ -342,6 +342,7 @@ struct OnboardingView: View {
                 featurePill("fork.knife", "Food", .pink)
                 featurePill("drop.fill", "Water", .cyan)
             }
+            .padding(.horizontal, 16)
             .padding(.top, 22)
             .staggeredAppear(3)
             Spacer(minLength: 10)
@@ -360,7 +361,7 @@ struct OnboardingView: View {
     private func featurePill(_ symbol: String, _ title: String, _ tint: Color) -> some View {
         HStack(spacing: 5) {
             Image(systemName: symbol).font(.caption.weight(.bold)).foregroundStyle(tint)
-            Text(title).font(.caption.weight(.semibold))
+            Text(title).font(.caption.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.6)
         }
         .padding(.horizontal, 10).padding(.vertical, 7)
         .background(tint.opacity(0.13), in: Capsule())

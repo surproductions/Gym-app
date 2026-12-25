@@ -52,6 +52,11 @@ struct RootView: View {
             }
         }
         .modelContainer(database.container)
+        // Also when it's changed while the app is open.
+        .onAppear { AppAppearance.limitText() }
+        .onReceive(NotificationCenter.default.publisher(for: UIContentSizeCategory.didChangeNotification)) { _ in
+            AppAppearance.limitText()
+        }
     }
 }
 
@@ -586,6 +591,21 @@ enum AppAppearance {
 
     /// How big text gets, in everything the window shows: iOS's biggest sizes (up to three times the usual) broke words in
     /// two and pushed buttons off the screen. This is about one and two thirds; crowded screens stop a little earlier.
+    /// (A window's maximumContentSizeCategory only reaches UIKit's own views: SwiftUI's text and sheets ignore it.)
     @MainActor
-    static func limitText(in window: UIWindow) { window.maximumContentSizeCategory = .accessibilityMedium }
+    static func limitText(in window: UIWindow, chosen: UIContentSizeCategory = UIApplication.shared.preferredContentSizeCategory) {
+        let most = UIContentSizeCategory.accessibilityMedium
+        if chosen > most {
+            window.traitOverrides.preferredContentSizeCategory = most
+        } else if window.traitOverrides.contains(UITraitPreferredContentSizeCategory.self) {
+            window.traitOverrides.remove(UITraitPreferredContentSizeCategory.self)
+        }
+    }
+
+    @MainActor
+    static func limitText() {
+        for scene in UIApplication.shared.connectedScenes {
+            for w in (scene as? UIWindowScene)?.windows ?? [] { limitText(in: w) }
+        }
+    }
 }

@@ -209,7 +209,7 @@ struct FriendRowView: View {
 private func chip(_ icon: String, _ fraction: Double, _ color: Color) -> some View {
     HStack(spacing: 2) {
         Image(systemName: fraction >= 1 ? "checkmark.circle.fill" : icon)
-        Text("\(Int(min(fraction, 9.99) * 100))%").monospacedDigit()
+        Text("\(Int(min(fraction, 9.99) * 100))%").monospacedDigit().lineLimit(1).minimumScaleFactor(0.6)
     }
     .font(.caption2.bold())
     .foregroundStyle(fraction >= 1 ? Color.green : color)
@@ -270,8 +270,12 @@ struct GoalRow: View {
                     .font(.subheadline.bold())
                     .fixedSize()
                 Spacer(minLength: 6)
-                Text("\(Int(value)) / \(Int(goal)) \(unit)").font(.subheadline.monospacedDigit())
-                    .lineLimit(1).minimumScaleFactor(0.6)
+                // Without the unit when there's no room for it.
+                ViewThatFits(in: .horizontal) {
+                    Text("\(Int(value)) / \(Int(goal)) \(unit)")
+                    Text("\(Int(value)) / \(Int(goal))").minimumScaleFactor(0.6)
+                }
+                .font(.subheadline.monospacedDigit()).lineLimit(1)
                 if !done { NudgeButton(sent: sent, action: onNudge) }
             }
             ProgressView(value: min(value, goal), total: max(goal, 1)).tint(done ? .green : color)

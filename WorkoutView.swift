@@ -516,8 +516,9 @@ struct WorkoutView: View {
                 } label: {
                     HStack(spacing: 8) {
                         Image(systemName: "play.fill")
-                        Text(done == nil ? "Start workout" : "Start again").lineLimit(1).minimumScaleFactor(0.8)
+                        Text(done == nil ? "Start workout" : "Start again").lineLimit(1).minimumScaleFactor(0.7)
                     }
+                    .padding(.horizontal, 8)
                     .font(.headline)
                     .frame(maxWidth: .infinity)
                     .frame(height: 50)

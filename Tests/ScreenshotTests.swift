@@ -54,7 +54,18 @@ final class ScreenshotTests: XCTestCase {
         AppAppearance.limitText(in: window)
         window.rootViewController = host
         window.makeKeyAndVisible()
-        RunLoop.main.run(until: Date().addingTimeInterval(wait))
+        // That long with the app free to draw: what a pause takes from it doesn't count, or things that fade in are missed.
+        // Something that still isn't there never comes.
+        var free: TimeInterval = 0, longest: TimeInterval = 0
+        let start = Date()
+        while free < wait, Date().timeIntervalSince(start) < wait + 30 {
+            let began = Date()
+            RunLoop.main.run(until: began.addingTimeInterval(0.05))
+            let took = Date().timeIntervalSince(began)
+            free += min(took, 0.1)
+            longest = max(longest, took)
+        }
+        if longest > 0.5 { print("SCREEN \(name)\(dark ? " (dark)" : ""): longest pause \(String(format: "%.2f", longest)) s, picture after \(String(format: "%.1f", Date().timeIntervalSince(start))) s") }
         if scroll > 0, let sv = firstScrollView(in: host.view) {
             // The way a finger does it, a bit at a time: what shows can depend on what scrolls by.
             for y in stride(from: 0, through: scroll, by: 40) {
