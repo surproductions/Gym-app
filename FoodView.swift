@@ -392,7 +392,7 @@ struct MealLogSheet: View {
     @State private var mCarbs = ""
     @State private var mFat = ""
 
-    private var hasKey: Bool { !(Keychain.get(Keychain.claudeAccount) ?? "").isEmpty }
+    private var hasKey: Bool { Keychain.claudeKey != nil }
 
     var body: some View {
         NavigationStack {
@@ -793,7 +793,7 @@ struct FoodSettingsSheet: View {
                 }
             }
             .onAppear {
-                hasKey = !(Keychain.get(Keychain.claudeAccount) ?? "").isEmpty
+                hasKey = Keychain.claudeKey != nil
                 calories = person.calorieTarget.map { "\(Int($0))" } ?? ""
                 protein = person.proteinTarget.map { "\(Int($0))" } ?? ""
             }

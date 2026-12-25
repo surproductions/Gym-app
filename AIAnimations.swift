@@ -24,11 +24,14 @@ final class AIMoves {
     /// Workout options toggle: make animations automatically for new exercises.
     static let autoKey = "aiAnimationsAuto"
     private static let storeKey = "aiMovesV1", verdictKey = "aiMovesCheckedV1", gaveUpKey = "aiMovesGaveUpV1"
-    /// At most this many automatic ones per app launch, to keep costs predictable.
+    private static let failedKey = "aiMovesFailedV1"
+    /// Asks for at most this many automatically per app launch, to keep costs predictable.
     private static let autoLimit = 8
 
     private(set) var specs: [String: MoveSpec] = [:]
     private(set) var working: Set<String> = []
+    /// Exercises whose answer couldn't be used, and when. It was still paid for, so the automatic option waits a day before
+    /// asking again.
     @ObservationIgnored private var failed: [String: Date] = [:]
     /// Exercises Claude couldn't draw a natural animation for, and when: the automatic option leaves them alone for a while.
     @ObservationIgnored private var gaveUp: [String: Date] = [:]
@@ -43,7 +46,7 @@ final class AIMoves {
     private static let desk = DispatchQueue(label: "a look at custom animations", qos: .userInitiated)
     @ObservationIgnored private var autoRunning = false
     @ObservationIgnored private var rerun = false
-    @ObservationIgnored private var autoMade = 0
+    @ObservationIgnored private var autoAsked = 0
 
     static var autoOn: Bool { UserDefaults.standard.object(forKey: autoKey) as? Bool ?? true }
 
@@ -58,6 +61,7 @@ final class AIMoves {
         }
         if let data = UserDefaults.standard.data(forKey: Self.verdictKey), let saved = try? JSONDecoder().decode([String: Verdict].self, from: data) { verdicts = saved }
         gaveUp = UserDefaults.standard.dictionary(forKey: Self.gaveUpKey) as? [String: Date] ?? [:]
+        failed = UserDefaults.standard.dictionary(forKey: Self.failedKey) as? [String: Date] ?? [:]
     }
 
     private func save() {
@@ -69,6 +73,7 @@ final class AIMoves {
         verdicts = verdicts.filter { specs[$0.key] != nil }
         if let data = try? JSONEncoder().encode(verdicts) { UserDefaults.standard.set(data, forKey: Self.verdictKey) }
         UserDefaults.standard.set(gaveUp, forKey: Self.gaveUpKey)
+        UserDefaults.standard.set(failed, forKey: Self.failedKey)
     }
 
     /// The saved AI animation for this exercise name, once it's known to move like a person. The first time that takes a
@@ -173,13 +178,20 @@ final class AIMoves {
             settle(k, spec.mark, true)
             save()
         } catch {
-            let cancelled = error is CancellationError || (error as? URLError)?.code == .cancelled
-            if !cancelled { failed[k] = .now }
-            if case AIAnimationError.unnatural = error {
-                gaveUp[k] = .now
+            if case AIAnimationError.unnatural = error { gaveUp[k] = .now }
+            if Self.wasAnswered(error) {
+                failed[k] = .now
                 saveVerdicts()
             }
             throw error
+        }
+    }
+
+    /// Whether Claude did answer, only nothing could be made of it.
+    private static func wasAnswered(_ error: Error) -> Bool {
+        switch error {
+        case is AIAnimationError, NutritionError.unreadable, NutritionError.declined, NutritionError.tooLong: true
+        default: false
         }
     }
 
@@ -188,23 +200,24 @@ final class AIMoves {
     /// before trying again, one Claude can't draw a month.
     @MainActor
     func autoCreate() {
-        guard Self.autoOn, !(Keychain.get(Keychain.claudeAccount) ?? "").isEmpty else { return }
+        guard Self.autoOn, Keychain.claudeKey != nil else { return }
         if autoRunning { rerun = true; return }
         autoRunning = true
         Task { @MainActor in
             repeat {
                 rerun = false
-                for ex in Program.usedExercises where autoMade < Self.autoLimit && Self.autoOn {
+                for ex in Program.usedExercises where autoAsked < Self.autoLimit && Self.autoOn {
                     let k = Self.key(ex.name)
                     guard !k.isEmpty, !working.contains(k), !ExerciseMoves.hasOwnMove(ex) else { continue }
                     if let f = failed[k], Date.now.timeIntervalSince(f) < 86_400 { continue }
                     if let g = gaveUp[k], Date.now.timeIntervalSince(g) < 30 * 86_400 { continue }
                     if specs[k] != nil, await look(at: k) { continue }
                     do {
+                        autoAsked += 1
                         try await create(for: ex)
-                        autoMade += 1
                     } catch {
-                        continue
+                        // No connection, a wrong key or too busy: the next one wouldn't get through either.
+                        if !Self.wasAnswered(error) { break }
                     }
                 }
             } while rerun

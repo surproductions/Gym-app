@@ -38,6 +38,9 @@ enum NutritionError: LocalizedError {
     case noKey
     case http(Int, String)
     case unreadable
+    case unclearMeal
+    case declined
+    case tooLong
 
     var errorDescription: String? {
         switch self {
@@ -47,10 +50,18 @@ enum NutritionError: LocalizedError {
             return "Claude didn't accept the API key. Check it in Profile → Settings."
         case .http(429, _):
             return "Too many requests right now. Wait a minute and try again."
+        case .http(500..., _):
+            return "Claude is busy right now. Try again in a minute."
         case .http(let code, let msg):
-            return "Claude returned an error (\(code)). \(msg)"
+            return "Claude returned an error (\(code)). \(msg)".trimmingCharacters(in: .whitespaces)
         case .unreadable:
+            return "Couldn't read Claude's answer. Try again."
+        case .unclearMeal:
             return "Couldn't read Claude's answer. Try again, or add more detail about what's in the meal."
+        case .declined:
+            return "Claude can't answer this one. Try asking it another way."
+        case .tooLong:
+            return "Claude ran out of room before it had an answer. Try again."
         }
     }
 }
@@ -99,46 +110,66 @@ enum Keychain {
         return String(data: data, encoding: .utf8)
     }
 
-    static func set(_ value: String?, for account: String) {
+    @discardableResult
+    static func set(_ value: String?, for account: String) -> Bool {
         let base: [String: Any] = [kSecClass as String: kSecClassGenericPassword,
                                    kSecAttrService as String: service,
                                    kSecAttrAccount as String: account]
         SecItemDelete(base as CFDictionary)
-        guard let value, !value.isEmpty else { return }
+        guard let value, !value.isEmpty else { return true }
         var add = base
         add[kSecValueData as String] = Data(value.utf8)
         add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-        SecItemAdd(add as CFDictionary, nil)
+        return SecItemAdd(add as CFDictionary, nil) == errSecSuccess
     }
 
     static let claudeAccount = "claude-api-key"
+
+    /// The saved Claude key, nil when there's none.
+    static var claudeKey: String? {
+        #if DEBUG
+        if FakeClaude.isOn { return "a key for tests" }
+        #endif
+        let key = get(claudeAccount) ?? ""
+        return key.isEmpty ? nil : key
+    }
 }
 
 // MARK: - Claude + USDA
 
 enum NutritionService {
-    /// One Messages API call with the saved key; returns the text of Claude's reply.
-    static func askClaude(content: [[String: Any]], maxTokens: Int, noteIfCut: Bool = false) async throws -> String {
-        try await send(messages: [["role": "user", "content": content]], system: nil, maxTokens: maxTokens, noteIfCut: noteIfCut)
+    /// How much Claude thinks before it answers: a little for short texts, more where numbers have to be right.
+    enum Effort: String { case low, medium }
+
+    /// Room for that thinking. It counts toward the length limit of a reply, so without this a long thought left the answer
+    /// cut off, or no answer at all.
+    private static let roomToThink = 8000
+
+    /// One Messages API call with the saved key; returns the text of Claude's reply. `maxTokens` is how long the answer
+    /// itself can get.
+    static func askClaude(content: [[String: Any]], maxTokens: Int, effort: Effort = .medium, noteIfCut: Bool = false) async throws -> String {
+        try await send(messages: [["role": "user", "content": content]], system: nil, maxTokens: maxTokens, effort: effort, noteIfCut: noteIfCut)
     }
 
     /// A back-and-forth conversation (roles "user" / "assistant", oldest first).
     static func chat(system: String, turns: [(role: String, text: String)], maxTokens: Int) async throws -> String {
         let messages: [[String: Any]] = turns.map { ["role": $0.role, "content": $0.text] }
-        return try await send(messages: messages, system: system, maxTokens: maxTokens, noteIfCut: true)
+        return try await send(messages: messages, system: system, maxTokens: maxTokens, effort: .medium, noteIfCut: true)
     }
 
-    private static func send(messages: [[String: Any]], system: String?, maxTokens: Int, noteIfCut: Bool) async throws -> String {
-        guard let key = Keychain.get(Keychain.claudeAccount), !key.isEmpty else { throw NutritionError.noKey }
+    private static func send(messages: [[String: Any]], system: String?, maxTokens: Int, effort: Effort, noteIfCut: Bool) async throws -> String {
+        guard let key = Keychain.claudeKey else { throw NutritionError.noKey }
         var body: [String: Any] = [
             "model": NutritionSettings.model,
-            "max_tokens": maxTokens,
+            "max_tokens": maxTokens + roomToThink,
+            "output_config": ["effort": effort.rawValue],
             "messages": messages,
         ]
         if let system { body["system"] = system }
         var req = URLRequest(url: URL(string: "https://api.anthropic.com/v1/messages")!)
         req.httpMethod = "POST"
-        req.timeoutInterval = 90
+        // Nothing comes back until the whole answer is there.
+        req.timeoutInterval = 180
         req.setValue(key, forHTTPHeaderField: "x-api-key")
         req.setValue("2023-06-01", forHTTPHeaderField: "anthropic-version")
         req.setValue("application/json", forHTTPHeaderField: "content-type")
@@ -151,10 +182,15 @@ enum NutritionService {
                 .flatMap { $0["error"] as? [String: Any] }?["message"] as? String ?? ""
             throw NutritionError.http(code, msg)
         }
-        guard let json = try JSONSerialization.jsonObject(with: data) as? [String: Any],
+        guard let json = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
               let blocks = json["content"] as? [[String: Any]] else { throw NutritionError.unreadable }
-        let text = blocks.compactMap { $0["text"] as? String }.joined()
-        if noteIfCut, json["stop_reason"] as? String == "max_tokens" {
+        let stop = json["stop_reason"] as? String
+        // What it wrote before it stopped isn't an answer.
+        if stop == "refusal" { throw NutritionError.declined }
+        // Its thinking comes in blocks of its own.
+        let text = blocks.filter { $0["type"] as? String == "text" }.compactMap { $0["text"] as? String }.joined()
+        guard text.contains(where: { !$0.isWhitespace }) else { throw stop == "max_tokens" ? NutritionError.tooLong : .unreadable }
+        if noteIfCut, stop == "max_tokens" {
             return text + "\n\n_(Claude ran out of room here. Try again.)_"
         }
         return text
@@ -227,7 +263,7 @@ enum NutritionService {
     static func parse(_ text: String, emptyIsFine: Bool = false) throws -> MealEstimate {
         guard let data = json(in: text),
               let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
-              let rawItems = obj["items"] as? [[String: Any]], emptyIsFine || !rawItems.isEmpty else { throw NutritionError.unreadable }
+              let rawItems = obj["items"] as? [[String: Any]], emptyIsFine || !rawItems.isEmpty else { throw NutritionError.unclearMeal }
 
         // An amount from the reply: "5.4 g" counts as 5.4, and it's never below 0 or more than anyone has on a plate.
         func num(_ v: Any?) -> Double {
@@ -247,7 +283,7 @@ enum NutritionService {
             item.usdaQuery = r["usda_query"] as? String ?? ""
             return item
         }
-        guard emptyIsFine || !items.isEmpty else { throw NutritionError.unreadable }
+        guard emptyIsFine || !items.isEmpty else { throw NutritionError.unclearMeal }
         return MealEstimate(name: obj["meal_name"] as? String ?? "Meal", items: items, notes: obj["notes"] as? String ?? "")
     }
 
@@ -260,8 +296,9 @@ enum NutritionService {
                         URLQueryItem(name: "query", value: query),
                         URLQueryItem(name: "dataType", value: "Foundation,SR Legacy"),
                         URLQueryItem(name: "pageSize", value: "1")]
+        // Claude's own numbers are there already, so a slow database doesn't hold them up for long.
         guard let url = c.url,
-              let result = try? await URLSession.shared.data(from: url),
+              let result = try? await URLSession.shared.data(for: URLRequest(url: url, timeoutInterval: 12)),
               (result.1 as? HTTPURLResponse)?.statusCode == 200,
               let json = try? JSONSerialization.jsonObject(with: result.0) as? [String: Any],
               let food = (json["foods"] as? [[String: Any]])?.first,

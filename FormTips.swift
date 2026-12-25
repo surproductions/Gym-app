@@ -127,7 +127,7 @@ struct FormTipsSheet: View {
                     Section {
                         animationControls
                     } footer: {
-                        Text("Claude draws a few key poses for this exercise (about a cent, using your Claude key from Profile → Settings) and it's saved on this phone. New exercises can get one automatically: Workout options → AI animations.")
+                        Text("Claude draws a few key poses for this exercise (a few cents, using your Claude key from Profile → Settings) and it's saved on this phone. New exercises can get one automatically: Workout options → AI animations.")
                     }
                 }
                 if let tip = FormTips.builtIn[exercise.id] {
@@ -233,7 +233,7 @@ struct FormTipsSheet: View {
         Plain language, under 120 words, no intro.
         """
         do {
-            let text = try await NutritionService.askClaude(content: [["type": "text", "text": prompt]], maxTokens: 2000)
+            let text = try await NutritionService.askClaude(content: [["type": "text", "text": prompt]], maxTokens: 2000, effort: .low)
             let clean = text.trimmingCharacters(in: .whitespacesAndNewlines)
             UserDefaults.standard.set(clean, forKey: FormTips.cacheKey(exercise))
             aiText = clean

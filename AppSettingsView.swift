@@ -99,7 +99,7 @@ struct AppSettingsView: View {
         .navigationTitle("Settings")
         .navigationBarTitleDisplayMode(.inline)
         .themedBackground()
-        .onAppear { hasKey = !(Keychain.get(Keychain.claudeAccount) ?? "").isEmpty }
+        .onAppear { hasKey = Keychain.claudeKey != nil }
     }
 }
 
@@ -148,7 +148,7 @@ struct UnitsSection: View {
         } header: {
             Text("Units")
         } footer: {
-            Text("Switching only changes how weights show and the −/+ steps (2.5 kg instead of 5 lb). Your history, backups and friends stay the same.")
+            Text("Switching only changes how weights and distances show and the −/+ steps (2.5 kg instead of 5 lb). Your history, backups and friends stay the same.")
         }
     }
 }
@@ -159,6 +159,7 @@ struct ClaudeKeySection: View {
     @AppStorage(AIMoves.autoKey) private var aiAnimations = true
     @State private var apiKey = ""
     @State private var hasKey = false
+    @State private var saveFailed = false
 
     var body: some View {
         Section {
@@ -174,12 +175,17 @@ struct ClaudeKeySection: View {
                     .textInputAutocapitalization(.never)
                     .autocorrectionDisabled()
                 Button("Save key") {
-                    Keychain.set(apiKey.trimmingCharacters(in: .whitespacesAndNewlines), for: Keychain.claudeAccount)
+                    saveFailed = !Keychain.set(apiKey.trimmingCharacters(in: .whitespacesAndNewlines), for: Keychain.claudeAccount)
+                    guard !saveFailed else { return }
                     apiKey = ""
                     hasKey = true
                     AIMoves.shared.autoCreate()
                 }
                 .disabled(apiKey.trimmingCharacters(in: .whitespaces).isEmpty)
+                if saveFailed {
+                    Text("This phone didn't let the app save the key. Restart the phone and try again.")
+                        .font(.caption).foregroundStyle(.red)
+                }
             }
             Picker("Model", selection: $model) {
                 ForEach(NutritionSettings.models, id: \.id) { Text($0.label).tag($0.id) }
@@ -189,9 +195,9 @@ struct ClaudeKeySection: View {
         } header: {
             Text("Claude AI")
         } footer: {
-            Text("Used for meal photo estimates, the coach, weekly check-ins, training plan picks and exercise animations. Create a key at console.anthropic.com → API Keys. It's stored in this phone's Keychain and only sent to Anthropic; most requests cost about a cent or less.")
+            Text("Used for meal photo estimates, the coach, weekly check-ins, training plan picks and exercise animations. Create a key at console.anthropic.com → API Keys. It's stored in this phone's Keychain and only sent to Anthropic. A request usually costs a cent or two, an animation a few cents.")
         }
-        .onAppear { hasKey = !(Keychain.get(Keychain.claudeAccount) ?? "").isEmpty }
+        .onAppear { hasKey = Keychain.claudeKey != nil }
     }
 }
 

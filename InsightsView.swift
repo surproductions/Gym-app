@@ -164,7 +164,7 @@ struct CheckInSection: View {
         } header: {
             Text("AI weekly check-in")
         } footer: {
-            Text("Uses the Claude API key from Profile → Settings. Each check-in costs about a cent.")
+            Text("Uses the Claude API key from Profile → Settings. Each check-in costs a cent or two.")
         }
         .sheet(isPresented: $expanded) {
             if let latest = reports.first {

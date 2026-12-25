@@ -126,7 +126,7 @@ struct BulkHelperSection: View {
         Format: "- **Food**: kcal, protein, one short tip". Under 100 words, no intro.
         """
         do {
-            ideas = try await NutritionService.askClaude(content: [["type": "text", "text": prompt]], maxTokens: 2000)
+            ideas = try await NutritionService.askClaude(content: [["type": "text", "text": prompt]], maxTokens: 2000, effort: .low)
                 .trimmingCharacters(in: .whitespacesAndNewlines)
         } catch {
             self.error = error.localizedDescription

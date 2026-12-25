@@ -75,7 +75,8 @@ enum CoachStore {
     static func load(_ p: UUID) -> [CoachMessage] {
         guard let d = UserDefaults.standard.data(forKey: key(p)),
               let v = try? JSONDecoder().decode([CoachMessage].self, from: d) else { return [] }
-        return v
+        // Claude refuses a chat with an empty message in it. Earlier versions could save one.
+        return v.filter { !$0.text.isEmpty }
     }
     static func save(_ m: [CoachMessage], for p: UUID) {
         if let d = try? JSONEncoder().encode(Array(m.suffix(40))) { UserDefaults.standard.set(d, forKey: key(p)) }
@@ -208,7 +209,8 @@ struct CoachView: View {
         input = ""
         inputFocused = false
         error = nil
-        messages.append(CoachMessage(fromUser: true, text: q))
+        let question = CoachMessage(fromUser: true, text: q)
+        messages.append(question)
         loading = true
         defer { loading = false }
 
@@ -234,8 +236,11 @@ struct CoachView: View {
         let turns = recent.map { (role: $0.fromUser ? "user" : "assistant", text: $0.text) }
         do {
             let reply = try await NutritionService.chat(system: system, turns: turns, maxTokens: 4000)
-            messages.append(CoachMessage(fromUser: false, text: reply.trimmingCharacters(in: .whitespacesAndNewlines)))
-            CoachStore.save(messages, for: p.id)
+            let answer = CoachMessage(fromUser: false, text: reply.trimmingCharacters(in: .whitespacesAndNewlines))
+            // Saved from what's stored, so the answer is there next time even when the chat was closed before it came.
+            let chat = CoachStore.load(p.id) + [question, answer]
+            CoachStore.save(chat, for: p.id)
+            messages = chat
         } catch {
             // Put the question back so it can be sent again.
             messages.removeLast()
