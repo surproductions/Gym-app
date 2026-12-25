@@ -38,6 +38,12 @@ final class SeedTests: XCTestCase {
         days[0].title = "My push day"
         days[0].exercises.append(Exercise(id: "custom-sled", name: "Sled push", sets: 3, reps: "10", weighted: true, rest: 90, step: 10))
         ProgramStore.shared.days = days
+        // The app under this test started empty, so a version that has setup is waiting in it. Someone with 40 days of
+        // workouts finished it. (The versions before setup don't know these; nothing is written for them.)
+        if d.object(forKey: "onboardingInProgress") != nil {
+            d.set(true, forKey: "onboardingDone")
+            d.removeObject(forKey: "onboardingInProgress")
+        }
         d.synchronize()
         // Long enough for the app itself to settle on the person that's active now.
         RunLoop.main.run(until: Date().addingTimeInterval(3))

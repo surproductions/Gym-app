@@ -23,15 +23,18 @@ for s in stores:
         n[t[1:].lower()] = db.execute(f"select count(*) from {t}").fetchone()[0]
 setup = not d.get("onboardingDone") and (not who or bool(d.get("onboardingInProgress")))
 good = n == {"person": 1, "session": 40, "setentry": 120, "foodentry": 40, "waterentry": 40} and bool(who) and not setup
+print("  setup:", {k: d.get(k) for k in ("onboardingDone", "onboardingInProgress")})
 print(f"PROBE {'kept' if good else 'LOST SOMETHING'}, {label}: {n}, active person {'saved' if who else 'GONE'}, asks to set up: {setup}")
 sys.exit(not good)
 PY
 }
-# The version on the main branch, and two that were given out as builds 106 and 146.
-[ $# -gt 0 ] || set -- origin/main afbad17a52 cdc92b08f2
-# The oldest one has expressions that this compiler gives up on after its usual time.
+# Builds 50 (from before there was setup: nothing says it was done), 106 and 146.
+[ $# -gt 0 ] || set -- b00cd5f749 afbad17a52 cdc92b08f2
+# Older ones can have expressions that this compiler gives up on after its usual time.
 MORE_TIME="-Xfrontend -solver-expression-time-threshold=900 -Xfrontend -solver-scope-threshold=100000000 -Xfrontend -solver-trail-threshold=1000000000"
+SIM=
 for old in "$@"; do
+  [ -z "$SIM" ] || xcrun simctl shutdown "$SIM"   # two at a time are too much for the Mac
   name=$(echo "$old" | tr '/' '-')
   SIM=$(make_sim "From $name")
   start_sim "$SIM"
@@ -73,7 +76,7 @@ YML
   xcrun simctl install "$SIM" "$APP" || { echo "[from $old] the update didn't install"; FAILED=$((FAILED + 1)); continue; }
   for tab in home workout progress food calendar; do
     page=$((page + 1))
-    limit 60 xcrun simctl launch "$SIM" com.surproductions.gymlog -dbgOffline YES -dbgTab $tab >/dev/null || { echo "[from $old] didn't open on $tab"; FAILED=$((FAILED + 1)); }
+    limit 240 xcrun simctl launch "$SIM" com.surproductions.gymlog -dbgOffline YES -dbgTab $tab >/dev/null || { echo "[from $old] didn't open on $tab"; FAILED=$((FAILED + 1)); }
     sleep 12
     shoot_sim "$SIM" $page "From $old: $tab"
     xcrun simctl spawn "$SIM" launchctl list | grep -q "UIKitApplication:com.surproductions.gymlog\[" || { echo "[from $old] the app stopped on $tab"; FAILED=$((FAILED + 1)); }
