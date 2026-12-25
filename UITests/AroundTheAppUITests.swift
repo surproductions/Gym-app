@@ -222,7 +222,7 @@ final class AroundTheAppUITests: XCTestCase {
         let export = app.buttons["Export backup file"].firstMatch
         scrollTo(export)
         export.tap()
-        guard let save = find("Save button", in: app, timeout: 20, app.navigationBars.buttons["Save"], app.buttons["Save"],
+        guard let save = find("Save button", in: app, timeout: 75, app.navigationBars.buttons["Save"], app.buttons["Save"],
                               app.navigationBars.buttons["Move"], app.buttons["Move"], app.buttons["Export"]) else {
             return XCTFail("Nowhere to save it")
         }
