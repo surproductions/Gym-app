@@ -70,13 +70,19 @@ final class WatchModel: NSObject, ObservableObject, WCSessionDelegate {
         }, errorHandler: { _ in })
     }
 
+    /// Logged before the link to the iPhone was up (the first moment after opening the app): sent as soon as it is.
+    private var waiting: [[String: Any]] = []
+
     /// Sends right away when the iPhone is reachable, otherwise queues it.
     func send(_ message: [String: Any]) {
         let s = WCSession.default
-        guard s.activationState == .activated else { return }
         // When it was done and a name of its own: the iPhone may get it much later, or twice.
         let message = message.merging([WatchKeys.date: Date.now.timeIntervalSince1970,
                                        WatchKeys.id: UUID().uuidString]) { mine, _ in mine }
+        guard s.activationState == .activated else {
+            waiting.append(message)
+            return
+        }
         if s.isReachable {
             s.sendMessage(message, replyHandler: { _ in }, errorHandler: { _ in s.transferUserInfo(message) })
         } else {
@@ -146,7 +152,12 @@ final class WatchModel: NSObject, ObservableObject, WCSessionDelegate {
 
     func session(_ session: WCSession, activationDidCompleteWith activationState: WCSessionActivationState, error: Error?) {
         if let data = session.receivedApplicationContext[WatchKeys.context] as? Data { apply(data) }
-        DispatchQueue.main.async { self.refresh() }
+        DispatchQueue.main.async {
+            let waiting = self.waiting
+            self.waiting = []
+            waiting.forEach(self.send)
+            self.refresh()
+        }
     }
 
     func sessionReachabilityDidChange(_ session: WCSession) {
@@ -292,6 +303,12 @@ struct ExerciseScreen: View {
     /// The iPhone shows weights in kilograms: so does this screen (the crown moves 1.25 kg instead of 2.5 lb).
     private var kg: Bool { model.ctx?.inKg ?? false }
     private var step: Double { kg ? 1.25 : 2.5 }
+    /// Room to go up from what's lifted now: a leg press can be past the usual 600 lb, and the crown would have pulled it
+    /// back down to that.
+    private var most: Double {
+        let usual: Double = kg ? 300 : 600, now = WatchUnits.show(ex?.weight ?? 0, kg: kg)
+        return now * 1.5 > usual ? (now * 1.5 / step).rounded(.up) * step : usual
+    }
 
     var body: some View {
         if let ex {
@@ -317,7 +334,7 @@ struct ExerciseScreen: View {
                             .font(.caption2).foregroundStyle(.secondary)
                     }
                     .focusable(true)
-                    .digitalCrownRotation($weight, from: 0, through: kg ? 300 : 600, by: step, sensitivity: .medium,
+                    .digitalCrownRotation($weight, from: 0, through: most, by: step, sensitivity: .medium,
                                           isContinuous: false, isHapticFeedbackEnabled: true)
 
                     // Same-size − and + on either side of the value, evenly spaced.

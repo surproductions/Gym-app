@@ -160,7 +160,10 @@ enum FriendDay {
         // The server sends noon UTC for each day; older snapshots hold the sender's midnight. Adding 11½ hours
         // keeps either one on its own date in UTC (midnight from UTC−11 to UTC+11, or noon UTC).
         let c = utc.dateComponents([.year, .month, .day], from: senderMidnight.addingTimeInterval(11.5 * 3600))
-        return Calendar.current.date(from: c) ?? senderMidnight
+        // The same calendar with this phone's zone. Its own may count the years another way: 2026 is long ago in Thailand's.
+        var here = Calendar(identifier: .gregorian)
+        here.timeZone = Calendar.current.timeZone
+        return here.date(from: c) ?? senderMidnight
     }
 }
 
@@ -363,6 +366,7 @@ final class FriendsStore {
             result = (try? JSONDecoder().decode(String.self, from: data))
                 ?? String(data: data, encoding: .utf8)?.trimmingCharacters(in: CharacterSet(charactersIn: "\" \n"))
         }
+        if let error { return error }   // refreshing would clear it
         await refresh()
         switch result {
         case "requested": return "Request sent. They'll see it next time they open Gym Log."
@@ -370,20 +374,20 @@ final class FriendsStore {
         case "already": return "You're already friends."
         case "self": return "That's your own code."
         case "not_found": return "No one has that code. Double-check it."
-        default: return error
+        default: return "Something went wrong. Try again in a moment."
         }
     }
 
     func respond(_ f: FriendRow, accept: Bool) async {
         guard let s = secret else { return }
         await run { try await FriendsAPI.call("gl_respond", ["p_secret": s, "p_other": f.id.uuidString, "p_accept": accept]) }
-        await refresh()
+        if error == nil { await refresh() }
     }
 
     func remove(_ f: FriendRow) async {
         guard let s = secret else { return }
         await run { try await FriendsAPI.call("gl_remove", ["p_secret": s, "p_other": f.id.uuidString]) }
-        await refresh()
+        if error == nil { await refresh() }
     }
 
     func cheer(_ f: FriendRow, emoji: String, message: String) async -> Bool {

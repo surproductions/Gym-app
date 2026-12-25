@@ -426,17 +426,19 @@ enum WaterReminders {
 
     /// Today: only slots where you'd be behind pace given what you've drunk so far. Next 2 days: every slot.
     /// Rescheduled every time water is logged or the app opens, so the messages stay current.
-    static func reschedule(todayOz: Double, goalOz: Double) {
+    static func reschedule(todayOz: Double, goalOz: Double, room: Int) {
         let center = UNUserNotificationCenter.current()
         center.getPendingNotificationRequests { pending in
             let ids = pending.map(\.identifier).filter { $0.hasPrefix(prefix) && $0 != postWorkoutID }
             center.removePendingNotificationRequests(withIdentifiers: ids)
             guard WaterSettings.remindersOn else { return }
 
-            let cal = Calendar.current
+            var room = room
             let ml = WaterSettings.inML
             for slot in slots(start: WaterSettings.start, end: WaterSettings.end, interval: WaterSettings.interval) {
                 if slot.today && (todayOz >= goalOz || todayOz >= goalOz * slot.share) { continue }   // on pace for this slot
+                guard room > 0 else { break }
+                room -= 1
 
                 let content = UNMutableNotificationContent()
                 content.title = "💧 Time for water"
@@ -444,11 +446,18 @@ enum WaterReminders {
                     ? "You're at \(WaterShared.format(todayOz, ml: ml)) of \(WaterShared.format(goalOz, ml: ml)). Grab a glass."
                     : ["Grab a glass of water.", "Hydration check: drink a glass now.", "Water helps you recover. Have some."].randomElement()!
                 content.sound = .default
-                let comps = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute], from: slot.date)
                 center.add(UNNotificationRequest(identifier: "\(prefix)\(Int(slot.date.timeIntervalSince1970))", content: content,
-                                                 trigger: UNCalendarNotificationTrigger(dateMatching: comps, repeats: false)))
+                                                 trigger: .once(at: slot.date)))
             }
         }
+    }
+
+    /// How many fit. iOS keeps 64 notifications waiting, the ones that come first, and forgets the rest: with everything
+    /// switched on, that was the last week of gym reminders and "Haven't seen you in a while".
+    static func room(gymDays: Int, reminders: Bool, smart: Bool) -> Int {
+        // The gym's own, and one each for the rest timer, the three about an open workout, after a workout and the recap.
+        Reminders.most - 6 - (reminders ? gymDays * Reminders.windowDays / 7 + 1 : 0)
+            - (smart ? gymDays * SmartReminders.windowDays / 7 : 0)
     }
 
     /// When to remind over the next three days, whether it's for today's goal, and how much of it should be in by then

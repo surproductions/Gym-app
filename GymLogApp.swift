@@ -145,6 +145,7 @@ struct ContentView: View {
             .task { FigureArtist.warmUp() }
             .task {
                 #if DEBUG
+                FakeClaude.startFromLaunchArguments()
                 // UI tests start from an empty app.
                 if UserDefaults.standard.bool(forKey: "dbgReset") {
                     try? context.delete(model: Session.self)
@@ -181,9 +182,9 @@ struct ContentView: View {
             .onChange(of: sessionSignature) { _, _ in sync() }
             .onChange(of: activePersonID) { _, _ in sync() }
             .onChange(of: trainingDaysRaw) { _, _ in sync() }
-            .onChange(of: remindersOn) { _, _ in sync() }
+            .onChange(of: remindersOn) { _, _ in syncWater() }   // they share what iOS keeps with the water ones
             .onChange(of: reminderMinutes) { _, _ in sync() }
-            .onChange(of: smartReminders) { _, _ in sync() }
+            .onChange(of: smartReminders) { _, _ in syncWater() }
         let watched = synced
             .onChange(of: calendarSyncOn) { _, _ in sync() }
             .onChange(of: calendarMinutes) { _, _ in sync() }
@@ -340,7 +341,9 @@ struct ContentView: View {
         let bw = latestBodyWeight(p)
         let mine = water.filter { $0.personID == p.id }
         let today = Goals.ounces(on: .now, mine)
-        WaterReminders.reschedule(todayOz: today, goalOz: Goals.waterGoal(person: p, bodyWeight: bw))
+        WaterReminders.reschedule(todayOz: today, goalOz: Goals.waterGoal(person: p, bodyWeight: bw),
+                                  room: WaterReminders.room(gymDays: Set(trainingDaysRaw.split(separator: ",")).count,
+                                                            reminders: remindersOn, smart: smartReminders))
         sync()
     }
 

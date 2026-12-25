@@ -83,7 +83,18 @@ enum SnapshotWriter {
 
 // MARK: - Training-day reminders
 
+extension UNCalendarNotificationTrigger {
+    /// Once, when the phone's clock says this day and time (so 8:00 stays 8:00 while traveling).
+    static func once(at date: Date) -> UNCalendarNotificationTrigger {
+        UNCalendarNotificationTrigger(
+            dateMatching: Calendar.current.dateComponents([.year, .month, .day, .hour, .minute], from: date), repeats: false)
+    }
+}
+
 enum Reminders {
+    /// iOS keeps this many notifications waiting, the ones that come first, and forgets the rest.
+    static let most = 64
+
     static let messages = [
         "Every rep today gets you closer to your goal.",
         "You don't have to feel like it. You just have to show up.",
@@ -147,9 +158,7 @@ enum Reminders {
             content.title = named.map { "\($0.short) day today 💪" } ?? "Gym day 💪"
             content.body = messages.randomElement() ?? messages[0]
             content.sound = .default
-            let comps = cal.dateComponents([.year, .month, .day, .hour, .minute], from: fire)
-            center.add(UNNotificationRequest(identifier: "reminder-\(offset)", content: content,
-                                             trigger: UNCalendarNotificationTrigger(dateMatching: comps, repeats: false)))
+            center.add(UNNotificationRequest(identifier: "reminder-\(offset)", content: content, trigger: .once(at: fire)))
             isFirst = false
             lastFire = fire
         }
@@ -160,9 +169,7 @@ enum Reminders {
             content.title = "Haven't seen you in a while"
             content.body = "Open Gym Log and get back on track. Your weights are right where you left them."
             content.sound = .default
-            let comps = cal.dateComponents([.year, .month, .day, .hour, .minute], from: fire)
-            center.add(UNNotificationRequest(identifier: comebackID, content: content,
-                                             trigger: UNCalendarNotificationTrigger(dateMatching: comps, repeats: false)))
+            center.add(UNNotificationRequest(identifier: comebackID, content: content, trigger: .once(at: fire)))
         }
     }
 }
@@ -238,7 +245,7 @@ final class AppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCent
 
 enum SmartReminders {
     static let key = "smartRemindersOn"
-    private static let days = 14
+    static let windowDays = 14
 
     /// Usual start time (minutes after midnight): the median of recent workouts, once there are at least 3.
     static func usualStart(sessions: [Session], personID: UUID) -> Int? {
@@ -254,7 +261,7 @@ enum SmartReminders {
 
     static func reschedule(enabled: Bool, trainingDays: Set<Int>, person: Person?, sessions: [Session]) {
         let center = UNUserNotificationCenter.current()
-        center.removePendingNotificationRequests(withIdentifiers: (0..<days).map { "smart-\($0)" })
+        center.removePendingNotificationRequests(withIdentifiers: (0..<windowDays).map { "smart-\($0)" })
         guard enabled, let person, let usual = usualStart(sessions: sessions, personID: person.id) else { return }
 
         let cal = Calendar.current
@@ -266,7 +273,7 @@ enum SmartReminders {
             .formatted(date: .omitted, time: .shortened) ?? ""
         let today = cal.startOfDay(for: .now)
 
-        for offset in 0..<days {
+        for offset in 0..<windowDays {
             guard let day = cal.date(byAdding: .day, value: offset, to: today),
                   trainingDays.contains(cal.component(.weekday, from: day)),
                   let fire = cal.date(bySettingHour: nudge / 60, minute: nudge % 60, second: 0, of: day),
@@ -278,9 +285,7 @@ enum SmartReminders {
                 ? "You usually start around \(usualText). \(next.short) day is waiting. Even a short workout counts."
                 : "You usually start around \(usualText). Even a 30-minute session keeps the streak alive."
             content.sound = .default
-            let comps = cal.dateComponents([.year, .month, .day, .hour, .minute], from: fire)
-            center.add(UNNotificationRequest(identifier: "smart-\(offset)", content: content,
-                                             trigger: UNCalendarNotificationTrigger(dateMatching: comps, repeats: false)))
+            center.add(UNNotificationRequest(identifier: "smart-\(offset)", content: content, trigger: .once(at: fire)))
         }
     }
 }

@@ -170,9 +170,10 @@ final class HealthStore {
             limit: nil)
         guard let workouts = try? await query.result(for: store) else { return }
         // Skip Gym Log's own saves (phone and Watch); those sessions are already on the calendar.
-        let mine = "com.surproductions.gymlog"
+        // (An app installed from a file can get another name from the tool that signs it.)
+        let mine = ["com.surproductions.gymlog", Bundle.main.bundleIdentifier ?? "com.surproductions.gymlog"]
         let items = workouts
-            .filter { !$0.sourceRevision.source.bundleIdentifier.hasPrefix(mine) && $0.duration >= 5 * 60 }
+            .filter { w in !mine.contains { w.sourceRevision.source.bundleIdentifier.hasPrefix($0) } && w.duration >= 5 * 60 }
             .map(item(from:))
         let cal = Calendar.current
         history = items

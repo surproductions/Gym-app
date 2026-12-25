@@ -1,3 +1,4 @@
+import UserNotifications
 import XCTest
 @testable import GymLog
 
@@ -95,6 +96,44 @@ final class ClockTests: XCTestCase {
                 XCTAssertEqual(WeeklyRecap.week(for: now, calendar: cal)?.start, start, "Weeks starting on day \(first), at \(now)")
             }
             XCTAssertEqual(WeeklyRecap.week(for: try on(2026, 11, 8, 20), calendar: cal)?.start, next, "That one has been sent")
+        }
+    }
+
+    // MARK: Reminders and friends, whatever calendar the phone uses
+
+    /// The day and time iOS takes a reminder to be for. (A phone in Thailand says it's 2569.)
+    func testRemindersAreForTheRightDay() throws {
+        for zone in ["America/New_York", "Asia/Bangkok"] {
+            try go(to: zone)
+            for days in [0.2, 1, 2, 7, 20, 45, 70, 80, 90, 200, 320] {
+                let date = Date.now.addingTimeInterval(days * 86_400)
+                let minute = try XCTUnwrap(Calendar.current.dateInterval(of: .minute, for: date)?.start)
+                XCTAssertEqual(UNCalendarNotificationTrigger.once(at: date).nextTriggerDate(), minute, "\(zone), in \(days) days")
+            }
+        }
+    }
+
+    /// With everything switched on, no more reminders than iOS keeps.
+    func testEveryReminderFits() {
+        for days in 1...7 {
+            for (gym, smart) in [(true, true), (true, false), (false, true), (false, false)] {
+                let room = WaterReminders.room(gymDays: days, reminders: gym, smart: smart)
+                XCTAssertGreaterThanOrEqual(room, 22, "Not even a day of water reminders")
+                XCTAssertLessThanOrEqual(room + 6 + (gym ? days * 3 + 1 : 0) + (smart ? days * 2 : 0), Reminders.most)
+            }
+        }
+    }
+
+    /// A friend's meals and water are for the same date here, wherever both are.
+    func testAFriendsDayIsTheSameDayHere() throws {
+        // Noon in Greenwich, the way the server sends every day; and midnight in New York, Bangkok and Honolulu, the way
+        // older versions did.
+        let sent = try ["2026-12-25T12:00:00Z", "2026-12-25T05:00:00Z", "2026-12-24T17:00:00Z", "2026-12-25T10:00:00Z"].map {
+            try XCTUnwrap(ISO8601DateFormatter().date(from: $0))
+        }
+        for zone in ["America/Los_Angeles", "Asia/Bangkok", "Pacific/Kiritimati", "Africa/Cairo"] {
+            try go(to: zone)
+            for date in sent { XCTAssertEqual(FriendDay.local(date), try on(2026, 12, 25), "\(date) in \(zone)") }
         }
     }
 
