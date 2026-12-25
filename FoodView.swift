@@ -602,10 +602,7 @@ struct MealLogSheet: View {
         manual ? typed(mKcal) != nil : !items.isEmpty
     }
 
-    /// A typed number. The decimal key is a comma on many phones.
-    private func typed(_ text: String) -> Double? {
-        Double(text.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: ",", with: ".")).map { max(0, $0) }
-    }
+    private func typed(_ text: String) -> Double? { Typed.number(text).map { max(0, $0) } }
 
     private func estimate() async {
         estimating = true
@@ -789,8 +786,8 @@ struct FoodSettingsSheet: View {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") {
                         // Blank or 0 goes back to the suggested target.
-                        person.calorieTarget = Double(calories).flatMap { $0 > 0 ? $0 : nil }
-                        person.proteinTarget = Double(protein).flatMap { $0 > 0 ? $0 : nil }
+                        person.calorieTarget = Typed.number(calories).flatMap { $0 > 0 ? $0 : nil }
+                        person.proteinTarget = Typed.number(protein).flatMap { $0 > 0 ? $0 : nil }
                         dismiss()
                     }
                 }

@@ -250,7 +250,7 @@ struct BodyWeightSection: View {
                     .keyboardType(.decimalPad)
                     .focused($focused, equals: .today)
                 Button("Log") { log(); focused = nil; hideKeyboard() }
-                    .disabled(Units.parse(input) == nil)
+                    .disabled(Units.parseAboveZero(input) == nil)
             }
         } header: {
             Text("\(person.name)'s body weight")
@@ -262,11 +262,11 @@ struct BodyWeightSection: View {
     }
 
     private func saveGoal() {
-        person.goalWeight = Units.parse(goalInput)
+        person.goalWeight = Units.parseAboveZero(goalInput)
     }
 
     private func log() {
-        guard let v = Units.parse(input) else { return }
+        guard let v = Units.parseAboveZero(input) else { return }
         if let existing = entries.last(where: { Calendar.current.isDateInToday($0.date) }) {
             existing.weight = v
         } else {

@@ -131,6 +131,63 @@ extension BackupFile {
         exerciseLoads = try? c.decodeIfPresent([String: String].self, forKey: .exerciseLoads)
         past = try? c.decodeIfPresent(ProgramStore.Past.self, forKey: .past)
         skipped = skippedCount
+        leaveOutTheImpossible()
+    }
+
+    /// Entries with an amount or a date nobody could have logged are damage too (a changed digit in the file, not a
+    /// heavy lift), and one of them would throw off every total and chart it's in.
+    fileprivate mutating func leaveOutTheImpossible() {
+        let first = Date(timeIntervalSince1970: 946_684_800), last = Date(timeIntervalSince1970: 4_102_444_800)   // 2000 to 2100
+        func real(_ d: Date) -> Bool { d >= first && d <= last }
+        func keep<T>(_ list: inout [T], _ fine: (T) -> Bool) {
+            let good = list.filter(fine)
+            skipped += list.count - good.count
+            list = good
+        }
+        func keep<T>(_ list: inout [T]?, _ fine: (T) -> Bool) {
+            guard var some = list else { return }
+            keep(&some, fine)
+            list = some
+        }
+        keep(&sessions) { real($0.startedAt) && $0.endedAt.map(real) != false && (0...1000).contains($0.totalCount) }
+        keep(&weights) { real($0.date) && Typed.fits($0.weight) }
+        keep(&bodyWeights) { real($0.date) && Typed.fits($0.weight) && $0.weight > 0 }
+        keep(&sets) { real($0.date) && Typed.fits($0.weight) && (0...100_000).contains($0.reps) && (0...100_000).contains($0.setIndex) }
+        keep(&foods) { f in real(f.date) && [f.calories, f.protein, f.carbs, f.fat].allSatisfy(Typed.fits) }
+        keep(&water) { real($0.date) && Typed.fits($0.ounces) }
+        for i in people.indices {
+            func amount(_ v: Double?) -> Double? { v.flatMap { $0 > 0 && Typed.fits($0) ? $0 : nil } }
+            people[i].goalWeight = amount(people[i].goalWeight)
+            people[i].calorieTarget = amount(people[i].calorieTarget)
+            people[i].proteinTarget = amount(people[i].proteinTarget)
+            people[i].waterGoal = amount(people[i].waterGoal)
+            people[i].height = amount(people[i].height).flatMap { $0 < 120 ? $0 : nil }
+        }
+        if let s = settings {
+            let days = Set(s.trainingDays.split(separator: ",").compactMap { Int($0) }.filter { (1...7).contains($0) })
+            settings?.trainingDays = days.sorted().map(String.init).joined(separator: ",")
+            settings?.reminderMinutes = min(24 * 60 - 1, max(0, s.reminderMinutes))
+        }
+        // The same limits as the program editor.
+        func tidy(_ e: Exercise) -> Exercise {
+            var e = e
+            e.sets = min(10, max(1, e.sets))
+            e.rest = min(600, max(15, e.rest))
+            if !(e.step > 0 && e.step <= 100) { e.step = 5 }
+            return e
+        }
+        func tidy(_ d: WorkoutDay) -> WorkoutDay {
+            var d = d
+            d.exercises = once(d.exercises).map(tidy)
+            return d
+        }
+        func once<T: Identifiable>(_ list: [T]) -> [T] {
+            var seen: Set<T.ID> = []
+            return list.filter { seen.insert($0.id).inserted }
+        }
+        program = program.map { once($0).map(tidy) }
+        extras = extras.map { once($0).map(tidy) }
+        past = past.map { .init(days: once($0.days).map(tidy), exercises: once($0.exercises).map(tidy)) }
     }
 }
 
@@ -228,11 +285,7 @@ enum Backup {
         let d = UserDefaults.standard
         return BackupFile(
             version: 7,
-            people: people.map {
-                .init(id: $0.id, name: $0.name, goalWeight: $0.goalWeight, createdAt: $0.createdAt,
-                      calorieTarget: $0.calorieTarget, proteinTarget: $0.proteinTarget, waterGoal: $0.waterGoal,
-                      height: $0.height, birthYear: $0.birthYear, sex: $0.sex)
-            },
+            people: people.map(record),
             sessions: sessions.map {
                 .init(id: $0.id, personID: $0.personID, dayID: $0.dayID, startedAt: $0.startedAt,
                       endedAt: $0.endedAt, completedIDs: $0.completedIDs, totalCount: $0.totalCount,
@@ -268,6 +321,12 @@ enum Backup {
             exerciseLoads: LoadKinds.shared.all.isEmpty ? nil : LoadKinds.shared.all,
             past: ProgramStore.shared.past == .init() ? nil : ProgramStore.shared.past
         )
+    }
+
+    private static func record(_ p: Person) -> BackupFile.PersonRec {
+        .init(id: p.id, name: p.name, goalWeight: p.goalWeight, createdAt: p.createdAt,
+              calorieTarget: p.calorieTarget, proteinTarget: p.proteinTarget, waterGoal: p.waterGoal,
+              height: p.height, birthYear: p.birthYear, sex: p.sex)
     }
 
     /// Friends keys for people who joined friends on this phone.
@@ -365,15 +424,15 @@ enum Backup {
         func date(_ str: String, hour: Int) -> Date? {
             for f in formats {
                 df.dateFormat = f
-                if let d = df.date(from: str.trimmingCharacters(in: .whitespaces)) {
+                // "11/2/26" also reads as the year 26 with the four-digit formats.
+                if let d = df.date(from: str.trimmingCharacters(in: .whitespaces)), d.timeIntervalSince1970 > 0 {
                     return Calendar.current.date(bySettingHour: hour, minute: 0, second: 0, of: d)
                 }
             }
             return nil
         }
-        func number(_ str: String) -> Double? {
-            Double(str.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: ",", with: "."))
-        }
+        // The app writes these with a point, whatever the phone's region.
+        func number(_ str: String) -> Double? { Typed.number(str, decimal: ".") }
 
         var weights: [BackupFile.WeightRec] = []
         var sessions: [BackupFile.SessionRec] = []
@@ -397,8 +456,8 @@ enum Backup {
                 }
             case "WORKOUTS" where cols.count >= 4:
                 if let start = date(cols[0], hour: 17), let dd = day(cols[2]) {
-                    let done = min(Int(number(cols[3]) ?? 0), dd.exercises.count)
-                    let minutes = cols.count >= 7 ? (number(cols[6]) ?? 45) : 45
+                    let done = max(0, min(Int(number(cols[3]) ?? 0), dd.exercises.count))
+                    let minutes = max(0, cols.count >= 7 ? (number(cols[6]) ?? 45) : 45)
                     sessions.append(.init(id: UUID(), personID: person(cols[1]), dayID: dd.id, startedAt: start,
                                           endedAt: start.addingTimeInterval(minutes * 60),
                                           completedIDs: Array(dd.exercises.prefix(done).map(\.id)),
@@ -412,8 +471,10 @@ enum Backup {
             }
         }
         guard !weights.isEmpty || !sessions.isEmpty || !bodies.isEmpty else { throw BackupError.notGymLog }
-        return BackupFile(people: Array(peopleByName.values), sessions: sessions, weights: weights,
-                          bodyWeights: bodies, settings: nil)
+        var file = BackupFile(people: Array(peopleByName.values), sessions: sessions, weights: weights,
+                              bodyWeights: bodies, settings: nil)
+        file.leaveOutTheImpossible()
+        return file
     }
 
     /// Splits one CSV line, handling quoted fields with commas and doubled quotes.
@@ -444,15 +505,17 @@ enum Backup {
         let bodies = try context.fetch(FetchDescriptor<BodyWeight>())
 
         // A fresh install creates an empty "Me". If that's all there is, swap it for the backup's people.
-        let hasHistory = !sessions.isEmpty || !weights.isEmpty || !bodies.isEmpty
+        let hasHistory = try !sessions.isEmpty || !weights.isEmpty || !bodies.isEmpty
+            || context.fetchCount(FetchDescriptor<SetEntry>()) > 0 || context.fetchCount(FetchDescriptor<FoodEntry>()) > 0
+            || context.fetchCount(FetchDescriptor<WaterEntry>()) > 0
         if !hasHistory && !file.people.isEmpty {
             people.forEach { context.delete($0) }
             people = []
         }
 
         var addedWorkouts = 0, addedWeights = 0
-        let personIDs = Set(people.map(\.id))
-        for p in file.people where !personIDs.contains(p.id) {
+        var personIDs = Set(people.map(\.id))
+        for p in file.people where personIDs.insert(p.id).inserted {
             let person = Person(name: p.name, goalWeight: p.goalWeight)
             person.id = p.id
             person.createdAt = p.createdAt
@@ -465,10 +528,16 @@ enum Backup {
             context.insert(person)
         }
 
-        let sessionIDs = Set(sessions.map(\.id))
-        var sessionKeys = Set(sessions.map { "\($0.personID)|\($0.dayID)|\(cal.startOfDay(for: $0.startedAt).timeIntervalSince1970)" })
-        for s in file.sessions where !sessionIDs.contains(s.id)
-            && sessionKeys.insert("\(s.personID)|\(s.dayID)|\(cal.startOfDay(for: s.startedAt).timeIntervalSince1970)").inserted {
+        func dayKey(_ person: UUID, _ thing: String, _ date: Date) -> String {
+            "\(person)|\(thing)|\(cal.startOfDay(for: date).timeIntervalSince1970)"
+        }
+        // The same workout can be in the app under another id (one from a spreadsheet gets a new one each time), so a
+        // workout like it on that day counts as the same. Not when that one is in the file too: then the file has both,
+        // and they're two workouts.
+        let inFile = Set(file.sessions.map(\.id))
+        let sessionKeys = Set(sessions.filter { !inFile.contains($0.id) }.map { dayKey($0.personID, $0.dayID, $0.startedAt) })
+        var sessionIDs = Set(sessions.map(\.id))
+        for s in file.sessions where !sessionKeys.contains(dayKey(s.personID, s.dayID, s.startedAt)) && sessionIDs.insert(s.id).inserted {
             let session = Session(personID: s.personID, dayID: s.dayID, totalCount: s.totalCount, startedAt: s.startedAt)
             session.id = s.id
             session.endedAt = s.endedAt
@@ -481,23 +550,28 @@ enum Backup {
             if s.endedAt != nil { addedWorkouts += 1 }
         }
 
-        func dayKey(_ person: UUID, _ thing: String, _ date: Date) -> String {
-            "\(person)|\(thing)|\(cal.startOfDay(for: date).timeIntervalSince1970)"
+        // Weights have no id. One from a day the app already has a weight for isn't added. Within the file only the same
+        // moment is the same entry (the last one counts): an evening and the next morning are one day in some time zones.
+        func moment(_ person: UUID, _ thing: String, _ date: Date) -> String {
+            "\(person)|\(thing)|\(Int(date.timeIntervalSince1970))"
         }
-        var weightKeys = Set(weights.map { dayKey($0.personID, $0.exerciseID, $0.date) })
-        for w in file.weights where weightKeys.insert(dayKey(w.personID, w.exerciseID, w.date)).inserted {
+        var moments: Set<String> = []
+        let weightKeys = Set(weights.map { dayKey($0.personID, $0.exerciseID, $0.date) })
+        for w in file.weights.reversed() where !weightKeys.contains(dayKey(w.personID, w.exerciseID, w.date))
+            && moments.insert(moment(w.personID, w.exerciseID, w.date)).inserted {
             context.insert(WeightEntry(personID: w.personID, exerciseID: w.exerciseID, weight: w.weight, date: w.date,
                                        loadKind: w.loadKind))
             addedWeights += 1
         }
-        var bodyKeys = Set(bodies.map { dayKey($0.personID, "body", $0.date) })
-        for b in file.bodyWeights where bodyKeys.insert(dayKey(b.personID, "body", b.date)).inserted {
+        let bodyKeys = Set(bodies.map { dayKey($0.personID, "", $0.date) })
+        for b in file.bodyWeights.reversed() where !bodyKeys.contains(dayKey(b.personID, "", b.date))
+            && moments.insert(moment(b.personID, "", b.date)).inserted {
             context.insert(BodyWeight(personID: b.personID, weight: b.weight, date: b.date))
         }
 
-        let setIDs = Set(try context.fetch(FetchDescriptor<SetEntry>()).map(\.id))
+        var setIDs = Set(try context.fetch(FetchDescriptor<SetEntry>()).map(\.id))
         var addedSets = 0
-        for r in file.sets ?? [] where !setIDs.contains(r.id) {
+        for r in file.sets ?? [] where setIDs.insert(r.id).inserted {
             let e = SetEntry(personID: r.personID, exerciseID: r.exerciseID, setIndex: r.setIndex,
                              weight: r.weight, reps: r.reps, date: r.date, loadKind: r.loadKind)
             e.id = r.id
@@ -505,17 +579,17 @@ enum Backup {
             context.insert(e)
             addedSets += 1
         }
-        let foodIDs = Set(try context.fetch(FetchDescriptor<FoodEntry>()).map(\.id))
+        var foodIDs = Set(try context.fetch(FetchDescriptor<FoodEntry>()).map(\.id))
         var addedFoods = 0
-        for r in file.foods ?? [] where !foodIDs.contains(r.id) {
+        for r in file.foods ?? [] where foodIDs.insert(r.id).inserted {
             let e = FoodEntry(personID: r.personID, name: r.name, calories: r.calories, protein: r.protein,
                               carbs: r.carbs, fat: r.fat, itemsJSON: r.itemsJSON, date: r.date)
             e.id = r.id
             context.insert(e)
             addedFoods += 1
         }
-        let waterIDs = Set(try context.fetch(FetchDescriptor<WaterEntry>()).map(\.id))
-        for r in file.water ?? [] where !waterIDs.contains(r.id) {
+        var waterIDs = Set(try context.fetch(FetchDescriptor<WaterEntry>()).map(\.id))
+        for r in file.water ?? [] where waterIDs.insert(r.id).inserted {
             let e = WaterEntry(personID: r.personID, ounces: r.ounces, date: r.date)
             e.id = r.id
             context.insert(e)
@@ -561,13 +635,14 @@ enum Backup {
     // MARK: Spreadsheet export
 
     static func csv(context: ModelContext) throws -> String {
-        let people = Dictionary(uniqueKeysWithValues: try context.fetch(FetchDescriptor<Person>()).map { ($0.id, $0.name) })
-        let exercises = Dictionary(uniqueKeysWithValues: Program.allExercises.map { ($0.id, $0.name) })
+        let people = Dictionary(try context.fetch(FetchDescriptor<Person>()).map { ($0.id, $0.name) }) { a, _ in a }
+        let exercises = Dictionary(Program.allExercises.map { ($0.id, $0.name) }) { a, _ in a }
         let weights = try context.fetch(FetchDescriptor<WeightEntry>(sortBy: [SortDescriptor(\.date)]))
         let sessions = try context.fetch(FetchDescriptor<Session>(sortBy: [SortDescriptor(\.startedAt)]))
         let bodies = try context.fetch(FetchDescriptor<BodyWeight>(sortBy: [SortDescriptor(\.date)]))
 
         let df = DateFormatter()
+        df.locale = Locale(identifier: "en_US_POSIX")   // the usual years, whatever calendar the phone uses
         df.dateFormat = "yyyy-MM-dd"
         func q(_ s: String) -> String { "\"" + s.replacingOccurrences(of: "\"", with: "\"\"") + "\"" }
 
@@ -627,6 +702,11 @@ enum AutoBackup {
     /// Marks the current target as holding this phone's own data (right after creating it or restoring from it).
     static func markVerified() {
         UserDefaults.standard.set(true, forKey: verifiedKey)
+    }
+
+    /// The next backup first checks that what's in the folder isn't fuller than what's in the app.
+    static func unverify() {
+        UserDefaults.standard.set(false, forKey: verifiedKey)
     }
 
     /// The file auto-backup writes, the URL whose access covers it, and whether it's written in place (a single

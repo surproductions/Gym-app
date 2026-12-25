@@ -208,8 +208,7 @@ struct PlanSuggestion: Equatable {
 enum PlanAdvisor {
     static func suggest(_ ctx: PlanContext) async throws -> PlanSuggestion {
         let text = try await NutritionService.askClaude(content: [["type": "text", "text": ctx.prompt]], maxTokens: 400)
-        guard let start = text.firstIndex(of: "{"), let end = text.lastIndex(of: "}"),
-              let data = String(text[start...end]).data(using: .utf8),
+        guard let data = NutritionService.json(in: text),
               let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let id = obj["plan"] as? String, PlanLibrary.plan(id) != nil else {
             throw NutritionError.unreadable

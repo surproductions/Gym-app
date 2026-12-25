@@ -46,7 +46,7 @@ struct WeightInput: View {
                         .onAppear { focused = true }
                         .onSubmit(finishEditing)
                         // As it's typed, so Save or Continue tapped without Done first takes the new number.
-                        .onChange(of: text) { _, t in if let lb = Units.parse(t), lb > 0 { value = lb } }
+                        .onChange(of: text) { _, t in if let lb = Units.parseAboveZero(t) { value = lb } }
                     Button("Done", action: finishEditing)
                         .font(.subheadline.weight(.bold))
                         .padding(.horizontal, 14).padding(.vertical, 4)
@@ -75,7 +75,7 @@ struct WeightInput: View {
     }
 
     private func finishEditing() {
-        if let lb = Units.parse(text), lb > 0 { value = lb }
+        if let lb = Units.parseAboveZero(text) { value = lb }
         focused = false
         editing = false
     }
@@ -266,7 +266,7 @@ struct BodyWeightLogSheet: View {
                             .font(.headline.monospacedDigit())
                             .frame(width: 90)
                             .onChange(of: goalText) { _, t in
-                                person.goalWeight = Units.parse(t)
+                                person.goalWeight = Units.parseAboveZero(t)
                             }
                         Text(Units.unit).foregroundStyle(.secondary)
                     }

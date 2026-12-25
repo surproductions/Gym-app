@@ -2,18 +2,6 @@ import SwiftUI
 import SwiftData
 import UIKit
 
-/// One shared database so the Apple Watch bridge can save sets and water too.
-enum AppModel {
-    static let container: ModelContainer = {
-        do {
-            return try ModelContainer(for: Person.self, Session.self, WeightEntry.self, BodyWeight.self,
-                                      SetEntry.self, FoodEntry.self, WaterEntry.self)
-        } catch {
-            fatalError("Couldn't open the Gym Log database: \(error)")
-        }
-    }()
-}
-
 @main
 struct GymLogApp: App {
     @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
@@ -23,10 +11,9 @@ struct GymLogApp: App {
             if Self.hostsUnitTests {
                 Color(.systemBackground)
             } else {
-                ContentView()
+                RootView()
             }
         }
-        .modelContainer(AppModel.container)
     }
 
     /// Unit tests run inside the app and open the screens they check themselves. The app's own window stays empty then:
@@ -41,6 +28,22 @@ struct GymLogApp: App {
         return false
         #endif
     }()
+}
+
+/// The app, or what's wrong with its data.
+struct RootView: View {
+    private let database = AppDatabase.shared
+
+    var body: some View {
+        Group {
+            if let problem = database.problem {
+                DatabaseProblemView(problem: problem)
+            } else {
+                ContentView()
+            }
+        }
+        .modelContainer(database.container)
+    }
 }
 
 struct ContentView: View {
@@ -217,6 +220,9 @@ struct ContentView: View {
             }
             // Auto-backup a couple of seconds after anything changes (rapid edits are combined).
             .task(id: dataSignature) {
+                // On disk now: iOS gets to it by itself a little later, and a set logged just before the app is stopped
+                // was gone.
+                try? context.save()
                 try? await Task.sleep(nanoseconds: 2_000_000_000)
                 guard !Task.isCancelled else { return }
                 AutoBackup.run(context: context)
@@ -334,16 +340,13 @@ struct ContentView: View {
         let bw = latestBodyWeight(p)
         let mine = water.filter { $0.personID == p.id }
         let today = Goals.ounces(on: .now, mine)
-        let goal = Goals.waterGoal(person: p, bodyWeight: bw)
-        let tomorrow = Calendar.current.date(byAdding: .day, value: 1, to: .now) ?? .now
-        WaterReminders.reschedule(todayOz: today, goalOz: goal,
-                                  tomorrowGoalOz: Goals.waterGoal(person: p, bodyWeight: bw, on: tomorrow))
+        WaterReminders.reschedule(todayOz: today, goalOz: Goals.waterGoal(person: p, bodyWeight: bw))
         sync()
     }
 
     private func scheduleRecap(_ p: Person, days: Set<Int>) {
         let cal = Calendar.current
-        guard let week = cal.dateInterval(of: .weekOfYear, for: .now) else { return }
+        guard let week = WeeklyRecap.week() else { return }
         let bw = latestBodyWeight(p)
         let workouts = Set(sessions.filter { $0.personID == p.id && $0.isFinished && week.contains($0.startedAt) }
             .map { cal.startOfDay(for: $0.startedAt) }).count
@@ -359,12 +362,13 @@ struct ContentView: View {
         }
         let weights = bodies.filter { $0.personID == p.id && week.contains($0.date) }.sorted { $0.date < $1.date }
         let change = weights.count >= 2 ? weights.last!.weight - weights.first!.weight : nil
-        let weekSets = loggedSets.filter { $0.personID == p.id && week.contains($0.date) }
-        let prs = Set(weekSets.map(\.exerciseID)).filter { id in
-            guard let ex = Program.exercise(id)?.done(by: p.id) else { return false }
-            let before = loggedSets.filter { $0.personID == p.id && $0.exerciseID == id && $0.date < week.start }
-                .compactMap { $0.score(in: ex) }.max()
-            let now = weekSets.filter { $0.exerciseID == id }.compactMap { $0.score(in: ex) }.max() ?? 0
+        // Grouped first, so years of sets are gone through once and not once per exercise.
+        let mine = Dictionary(grouping: loggedSets.filter { $0.personID == p.id }, by: \.exerciseID)
+        let prs = mine.filter { id, sets in
+            let thisWeek = sets.filter { week.contains($0.date) }
+            guard !thisWeek.isEmpty, let ex = Program.exercise(id)?.done(by: p.id) else { return false }
+            let before = sets.filter { $0.date < week.start }.compactMap { $0.score(in: ex) }.max()
+            let now = thisWeek.compactMap { $0.score(in: ex) }.max() ?? 0
             return before.map { now > $0 } ?? false
         }.count
         WeeklyRecap.schedule(workouts: workouts, target: max(1, days.count), waterDays: waterDays,

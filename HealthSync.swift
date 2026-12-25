@@ -36,7 +36,7 @@ struct CardioItem: Codable, Identifiable, Hashable {
 
     var summary: String {
         var parts = ["\(minutes) min"]
-        if let m = miles, m > 0 { parts.append(String(format: "%.2f mi", m)) }
+        if let m = miles, m > 0 { parts.append(String(format: "%.2f", Units.showDistance(m)) + " " + Units.distance) }
         if let k = kcal, k > 0 { parts.append("\(Int(k)) kcal") }
         return parts.joined(separator: " · ")
     }
@@ -348,14 +348,23 @@ struct LogCardioSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var run = false
     @State private var minutes = 30
-    @State private var milesText = ""
+    @State private var distanceText = ""
     @State private var endTime = Date.now
     @State private var saving = false
     @State private var error: String?
     @FocusState private var focused: Bool
 
-    private var miles: Double? { Double(milesText.replacingOccurrences(of: ",", with: ".")) }
+    /// The distance typed (in miles or kilometers), in miles.
+    private var miles: Double? { Typed.number(distanceText).flatMap { $0 > 0 ? Units.toMiles($0) : nil } }
     private var kcal: Double { HealthStore.estimateKcal(run: run, minutes: minutes, miles: miles, bodyWeightLb: bodyWeight) }
+    /// Past the world record for a mile: the distance or the time is a slip.
+    private var tooFast: Bool { (miles ?? 0) / (Double(minutes) / 60) > 16.5 }
+    /// Time per mile or kilometer, while it's a pace and not a rounding of nothing.
+    private var pace: String? {
+        guard let miles, !tooFast else { return nil }
+        let seconds = Int((Double(minutes) * 60 / Units.showDistance(miles)).rounded())
+        return seconds < 3600 ? "\(formatClock(seconds)) /\(Units.distance)" : nil
+    }
 
     var body: some View {
         NavigationStack {
@@ -372,11 +381,11 @@ struct LogCardioSheet: View {
                 Stepper("\(minutes) minutes", value: $minutes, in: 5...300, step: 5)
                 HStack {
                     Text("Distance")
-                    TextField("optional", text: $milesText)
+                    TextField("optional", text: $distanceText)
                         .keyboardType(.decimalPad)
                         .multilineTextAlignment(.trailing)
                         .focused($focused)
-                    Text("mi").foregroundStyle(.secondary)
+                    Text(Units.distance).foregroundStyle(.secondary)
                     if focused {
                         Button("Done") { focused = false }.buttonStyle(.borderedProminent).controlSize(.small)
                     }
@@ -386,14 +395,12 @@ struct LogCardioSheet: View {
                     HStack {
                         Label("About \(Int(kcal)) kcal", systemImage: "flame.fill").foregroundStyle(.orange)
                         Spacer()
-                        if let m = miles, m > 0 {
-                            let pace = Double(minutes) / m
-                            Text(String(format: "%d:%02d /mi", Int(pace), Int((pace - Double(Int(pace))) * 60)))
-                                .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
-                        }
+                        if let pace { Text(pace).font(.caption.monospacedDigit()).foregroundStyle(.secondary) }
                     }
                 } footer: {
-                    Text("Estimated from your body weight\(miles == nil ? "" : " and pace"). It's saved to Apple Health.")
+                    Text(tooFast ? "That's faster than anyone has run. Check the distance and the time."
+                         : "Estimated from your body weight\(miles == nil ? "" : " and pace"). It's saved to Apple Health.")
+                        .foregroundStyle(tooFast ? Color.red : Color.secondary)
                 }
                 if let error { Text(error).foregroundStyle(.red).font(.caption) }
             }
@@ -415,7 +422,7 @@ struct LogCardioSheet: View {
                             saving = false
                         }
                     }
-                    .disabled(saving)
+                    .disabled(saving || tooFast)
                 }
             }
         }

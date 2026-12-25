@@ -65,6 +65,7 @@ struct BackupSection: View {
 
     private static var stamp: String {
         let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX")   // the usual years, whatever calendar the phone uses
         f.dateFormat = "yyyy-MM-dd"
         return f.string(from: .now)
     }

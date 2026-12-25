@@ -55,7 +55,7 @@ final class PhoneBridge: NSObject, WCSessionDelegate {
 
     @MainActor
     private func buildContext() -> WatchContext? {
-        let context = AppModel.container.mainContext
+        let context = AppDatabase.shared.container.mainContext
         guard let person = activePerson(context) else { return nil }
         let sessions = ((try? context.fetch(FetchDescriptor<Session>())) ?? []).filter { $0.personID == person.id }
         // A workout left open from an earlier day isn't in progress (the iPhone shows it as unfinished): the Watch
@@ -106,7 +106,8 @@ final class PhoneBridge: NSObject, WCSessionDelegate {
 
     @MainActor
     private func handle(_ message: [String: Any]) {
-        let context = AppModel.container.mainContext
+        AppDatabase.shared.retry()   // does nothing when it's open
+        let context = AppDatabase.shared.container.mainContext
         guard let person = activePerson(context) else { return }
         // When it was done on the Watch: with the iPhone out of reach it can arrive hours later. Never in the future,
         // whatever the Watch's clock says.

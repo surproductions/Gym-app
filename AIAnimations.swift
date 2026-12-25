@@ -240,9 +240,7 @@ enum AIAnimator {
 
     private static func ask(_ prompt: String) async throws -> MoveSpec {
         let text = try await NutritionService.askClaude(content: [["type": "text", "text": prompt]], maxTokens: 3000)
-        guard let start = text.firstIndex(of: "{"), let end = text.lastIndex(of: "}"),
-              let data = String(text[start...end]).data(using: .utf8),
-              let spec = try? JSONDecoder().decode(MoveSpec.self, from: data),
+        guard let data = NutritionService.json(in: text), let spec = try? JSONDecoder().decode(MoveSpec.self, from: data),
               spec.isReadable else { throw AIAnimationError.unreadable }
         return spec
     }

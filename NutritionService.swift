@@ -218,13 +218,23 @@ enum NutritionService {
         """
     }
 
+    /// The JSON in a reply, without any words around it. nil when there's none (or it was cut off before the end).
+    static func json(in text: String) -> Data? {
+        guard let start = text.firstIndex(of: "{"), let end = text.lastIndex(of: "}"), start < end else { return nil }
+        return Data(text[start...end].utf8)
+    }
+
     static func parse(_ text: String, emptyIsFine: Bool = false) throws -> MealEstimate {
-        guard let start = text.firstIndex(of: "{"), let end = text.lastIndex(of: "}"),
-              let data = String(text[start...end]).data(using: .utf8),
+        guard let data = json(in: text),
               let obj = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
               let rawItems = obj["items"] as? [[String: Any]], emptyIsFine || !rawItems.isEmpty else { throw NutritionError.unreadable }
 
-        func num(_ v: Any?) -> Double { (v as? NSNumber)?.doubleValue ?? Double(v as? String ?? "") ?? 0 }
+        // An amount from the reply: "5.4 g" counts as 5.4, and it's never below 0 or more than anyone has on a plate.
+        func num(_ v: Any?) -> Double {
+            let written = (v as? String).map { s in String(s.drop { !$0.isNumber }.prefix { $0.isNumber || $0 == "." || $0 == "," }) }
+            let n = (v as? NSNumber)?.doubleValue ?? written.flatMap { Typed.number($0, decimal: ".") } ?? 0
+            return min(10_000, max(0, n))
+        }
         let items: [FoodItem] = rawItems.compactMap { r in
             let grams = max(1, num(r["grams"]))
             guard let name = r["name"] as? String else { return nil }
@@ -291,10 +301,10 @@ enum NutritionService {
               let product = json["product"] as? [String: Any],
               let n = product["nutriments"] as? [String: Any] else { throw BarcodeError.notFound }
 
+        // Anyone can fill in this database, so not below 0 and not more than anything has (oil: 900 kcal, 3,800 kJ).
         func num(_ key: String) -> Double? {
-            if let v = n[key] as? NSNumber { return v.doubleValue }
-            if let v = n[key] as? String { return Double(v) }
-            return nil
+            let v = (n[key] as? NSNumber)?.doubleValue ?? (n[key] as? String).flatMap(Double.init)
+            return v.map { min(4000, max(0, $0)) }
         }
         var kcal100 = num("energy-kcal_100g")
         if kcal100 == nil, let kj = num("energy_100g") { kcal100 = kj / 4.184 }
@@ -303,9 +313,10 @@ enum NutritionService {
         let rawName = (product["product_name"] as? String)?.trimmingCharacters(in: .whitespaces) ?? ""
         let brand = (product["brands"] as? String)?.split(separator: ",").first.map(String.init) ?? ""
         let name = [brand, rawName].filter { !$0.isEmpty }.joined(separator: " ")
-        let serving = (product["serving_quantity"] as? NSNumber)?.doubleValue
-            ?? Double(product["serving_quantity"] as? String ?? "") ?? 100
-        return FoodItem(name: name.isEmpty ? "Scanned item" : name, grams: max(1, serving),
+        // Some products list a serving of 0.
+        let listed = (product["serving_quantity"] as? NSNumber)?.doubleValue ?? Double(product["serving_quantity"] as? String ?? "") ?? 0
+        let serving = listed > 0 ? min(5000, max(1, listed)) : 100
+        return FoodItem(name: name.isEmpty ? "Scanned item" : name, grams: serving,
                         kcalPerGram: kcal / 100,
                         proteinPerGram: (num("proteins_100g") ?? 0) / 100,
                         carbsPerGram: (num("carbohydrates_100g") ?? 0) / 100,

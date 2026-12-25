@@ -144,12 +144,13 @@ enum TargetMath {
         }
     }
 
-    static var currentYear: Int { Calendar.current.component(.year, from: .now) }
+    /// Birth years are in this calendar, whatever the phone's own is (2569 is this year in the Thai one).
+    static var currentYear: Int { Calendar(identifier: .gregorian).component(.year, from: .now) }
 }
 
 extension Person {
-    /// Age from the birth year, when set.
-    var age: Int? { birthYear.map { TargetMath.currentYear - $0 } }
+    /// Age from the birth year, when set (and a year that makes sense).
+    var age: Int? { birthYear.map { TargetMath.currentYear - $0 }.flatMap { (5...120).contains($0) ? $0 : nil } }
 
     var sexChoice: TargetMath.Sex { sex.flatMap(TargetMath.Sex.init(rawValue:)) ?? .unspecified }
 

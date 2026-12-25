@@ -50,7 +50,7 @@ struct Exercise: Identifiable, Codable, Hashable {
     /// Highest rep number in the target ("6–8" → 8, "10 / leg" → 10). nil for timed or "max" targets.
     var repTop: Int? {
         if isTimed { return nil }
-        return reps.split(whereSeparator: { !$0.isNumber }).compactMap { Int($0) }.max()
+        return reps.split(whereSeparator: { !$0.isNumber }).compactMap { Typed.whole(String($0), digits: 4) }.max()
     }
 
     static func custom(name: String) -> Exercise {
@@ -387,9 +387,15 @@ enum Units {
     /// 2.5 lb → 1.25 kg, 5 lb → 2.5 kg, 10 lb → 5 kg.
     private static func kgStep(_ lb: Double) -> Double { lb < 5 ? 1.25 : (lb < 10 ? 2.5 : 5) }
     /// Text typed in the display unit, as pounds (nil if it isn't a number).
-    static func parse(_ text: String) -> Double? {
-        Double(text.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: ",", with: ".")).map(toLb)
-    }
+    static func parse(_ text: String) -> Double? { Typed.number(text).map(toLb) }
+    /// The same for something that can't be 0, like body weight or a goal.
+    static func parseAboveZero(_ text: String) -> Double? { parse(text).flatMap { $0 > 0 ? $0 : nil } }
+
+    // Distances are kept in miles. Kilograms in Settings means kilometers too, like centimeters for height.
+    static let kmPerMile = 1.609344
+    static var distance: String { isKg ? "km" : "mi" }
+    static func showDistance(_ miles: Double) -> Double { isKg ? miles * kmPerMile : miles }
+    static func toMiles(_ shown: Double) -> Double { isKg ? shown / kmPerMile : shown }
 }
 
 /// A stored (pound) weight as text in the display unit: "135" or "61.2". Quarters keep both decimals ("11.25"), since
@@ -445,10 +451,11 @@ func goalDate(_ goal: Double?, trend: (slope: Double, current: Double)?, from la
     // Works for gaining (goal above, trending up) and losing (goal below, trending down).
     let gaining = goal > trend.current
     guard gaining ? trend.slope > 0.005 : trend.slope < -0.005 else { return nil }
-    let days = (goal - trend.current) / trend.slope
-    guard days < 3 * 365 else { return nil }
-    let date = Calendar.current.startOfDay(for: last).addingTimeInterval(days * 86_400)
-    return date >= Calendar.current.startOfDay(for: now) ? date : nil
+    let days = (goal - trend.current) / trend.slope, cal = Calendar.current
+    // Whole days on the calendar: counted in seconds, a date past the clocks going back came out a day early.
+    guard days < 3 * 365,
+          let date = cal.date(byAdding: .day, value: Int(days.rounded()), to: cal.startOfDay(for: last)) else { return nil }
+    return date >= cal.startOfDay(for: now) ? date : nil
 }
 
 /// Pounds per day from a least-squares line through recent points; also returns the fitted value at the last date.

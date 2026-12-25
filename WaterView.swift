@@ -212,7 +212,7 @@ struct CustomWaterSheet: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Add") {
-                        if let v = Double(amount.replacingOccurrences(of: ",", with: ".")), v > 0 {
+                        if let v = Typed.number(amount), v > 0 {
                             onAdd(inML ? v / WaterShared.mlPerOz : v)
                         }
                         hideKeyboard()
@@ -367,8 +367,8 @@ struct WaterSettingsSection: View {
                     .frame(width: 80)
                     .focused($focused)
                     .onChange(of: goalText) { _, v in
-                        let n = Double(v.replacingOccurrences(of: ",", with: "."))
-                        person.waterGoal = n.map { inML ? $0 / WaterShared.mlPerOz : $0 }
+                        // Blank or 0 goes back to the suggestion.
+                        person.waterGoal = Typed.number(v).flatMap { $0 > 0 ? (inML ? $0 / WaterShared.mlPerOz : $0) : nil }
                     }
                 Text(inML ? "ml" : "oz").foregroundStyle(.secondary)
                 if focused {
@@ -426,7 +426,7 @@ enum WaterReminders {
 
     /// Today: only slots where you'd be behind pace given what you've drunk so far. Next 2 days: every slot.
     /// Rescheduled every time water is logged or the app opens, so the messages stay current.
-    static func reschedule(todayOz: Double, goalOz: Double, tomorrowGoalOz: Double) {
+    static func reschedule(todayOz: Double, goalOz: Double) {
         let center = UNUserNotificationCenter.current()
         center.getPendingNotificationRequests { pending in
             let ids = pending.map(\.identifier).filter { $0.hasPrefix(prefix) && $0 != postWorkoutID }
@@ -434,31 +434,43 @@ enum WaterReminders {
             guard WaterSettings.remindersOn else { return }
 
             let cal = Calendar.current
-            let start = WaterSettings.start, end = max(WaterSettings.end, WaterSettings.start + 60)
             let ml = WaterSettings.inML
-            for dayOffset in 0..<3 {
-                guard let day = cal.date(byAdding: .day, value: dayOffset, to: cal.startOfDay(for: .now)) else { continue }
-                let goal = dayOffset == 0 ? goalOz : tomorrowGoalOz
-                if dayOffset == 0 && todayOz >= goal { continue }
-                var minute = start + WaterSettings.interval
-                while minute <= end {
-                    defer { minute += WaterSettings.interval }
-                    guard let fire = cal.date(byAdding: .minute, value: minute, to: day), fire > .now else { continue }
-                    let expected = goal * Double(minute - start) / Double(end - start)
-                    if dayOffset == 0 && todayOz >= expected { continue }   // on pace for this slot
+            for slot in slots(start: WaterSettings.start, end: WaterSettings.end, interval: WaterSettings.interval) {
+                if slot.today && (todayOz >= goalOz || todayOz >= goalOz * slot.share) { continue }   // on pace for this slot
 
-                    let content = UNMutableNotificationContent()
-                    content.title = "💧 Time for water"
-                    content.body = dayOffset == 0
-                        ? "You're at \(WaterShared.format(todayOz, ml: ml)) of \(WaterShared.format(goal, ml: ml)). Grab a glass."
-                        : ["Grab a glass of water.", "Hydration check: drink a glass now.", "Water helps you recover. Have some."].randomElement()!
-                    content.sound = .default
-                    let comps = cal.dateComponents([.year, .month, .day, .hour, .minute], from: fire)
-                    center.add(UNNotificationRequest(identifier: "\(prefix)\(dayOffset)-\(minute)", content: content,
-                                                     trigger: UNCalendarNotificationTrigger(dateMatching: comps, repeats: false)))
-                }
+                let content = UNMutableNotificationContent()
+                content.title = "💧 Time for water"
+                content.body = slot.today && Calendar.current.isDateInToday(slot.date)
+                    ? "You're at \(WaterShared.format(todayOz, ml: ml)) of \(WaterShared.format(goalOz, ml: ml)). Grab a glass."
+                    : ["Grab a glass of water.", "Hydration check: drink a glass now.", "Water helps you recover. Have some."].randomElement()!
+                content.sound = .default
+                let comps = Calendar.current.dateComponents([.year, .month, .day, .hour, .minute], from: slot.date)
+                center.add(UNNotificationRequest(identifier: "\(prefix)\(Int(slot.date.timeIntervalSince1970))", content: content,
+                                                 trigger: UNCalendarNotificationTrigger(dateMatching: comps, repeats: false)))
             }
         }
+    }
+
+    /// When to remind over the next three days, whether it's for today's goal, and how much of it should be in by then
+    /// (0 to 1). Times are in minutes after midnight. An end at or before the start is on the next day: "until 12 AM" is
+    /// midnight tonight.
+    static func slots(start: Int, end: Int, interval: Int, now: Date = .now) -> [(date: Date, today: Bool, share: Double)] {
+        let cal = Calendar.current
+        let end = end > start ? end : end + 24 * 60, interval = max(15, interval)
+        var out: [(date: Date, today: Bool, share: Double)] = []
+        // From yesterday: after midnight, last night's range may still be going.
+        for offset in -1..<3 {
+            var minute = start + interval
+            while minute <= end {
+                defer { minute += interval }
+                // By the clock: minutes counted from midnight are an hour off on the day the clocks change.
+                guard let day = cal.date(byAdding: .day, value: offset + minute / (24 * 60), to: cal.startOfDay(for: now)),
+                      let fire = cal.date(bySettingHour: minute / 60 % 24, minute: minute % 60, second: 0, of: day),
+                      fire > now else { continue }
+                out.append((fire, offset == 0, Double(minute - start) / Double(end - start)))
+            }
+        }
+        return out
     }
 
     static func postWorkout() {
@@ -476,7 +488,16 @@ enum WaterReminders {
 enum WeeklyRecap {
     static let id = "weekly-recap"
 
-    /// Sunday 7 PM summary of the week so far (rebuilt every time the app syncs).
+    /// The week the next recap (Sunday, 7 PM) is about: the one with that Sunday's Thursday in it. Weeks that start on a
+    /// Monday end that evening. The ones that start on a Sunday, like in the US, ended the night before: the week the day
+    /// is in has only just begun, and a recap of that said "0 workouts".
+    static func week(for now: Date = .now, calendar cal: Calendar = .current) -> DateInterval? {
+        guard let recap = cal.nextDate(after: now, matching: DateComponents(hour: 19, weekday: 1), matchingPolicy: .nextTime),
+              let thursday = cal.date(byAdding: .day, value: -3, to: recap) else { return nil }
+        return cal.dateInterval(of: .weekOfYear, for: thursday)
+    }
+
+    /// Sunday 7 PM summary of the week (rebuilt every time the app syncs).
     static func schedule(workouts: Int, target: Int, waterDays: Int, proteinDays: Int, weightChange: Double?, prs: Int) {
         let center = UNUserNotificationCenter.current()
         center.removePendingNotificationRequests(withIdentifiers: [id])

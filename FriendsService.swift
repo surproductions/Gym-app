@@ -195,6 +195,21 @@ struct FriendRow: Codable, Identifiable {
     var accepted: Bool { status == "accepted" }
 }
 
+extension FriendRow {
+    /// A snapshot this version can't read (sent by a newer app, or damaged) is left out: that friend still shows, and so
+    /// does everyone else.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(id: try c.decode(UUID.self, forKey: .id), name: try c.decode(String.self, forKey: .name),
+                  status: try c.decode(String.self, forKey: .status), incoming: try c.decode(Bool.self, forKey: .incoming),
+                  share_workouts: try c.decode(Bool.self, forKey: .share_workouts),
+                  share_body: try c.decode(Bool.self, forKey: .share_body),
+                  share_food: try c.decode(Bool.self, forKey: .share_food),
+                  snapshot_at: try? c.decodeIfPresent(Date.self, forKey: .snapshot_at),
+                  snapshot: try? c.decodeIfPresent(FriendSnapshot.self, forKey: .snapshot))
+    }
+}
+
 struct Cheer: Codable, Identifiable {
     var id: Int
     var from: String
@@ -235,6 +250,8 @@ enum FriendsAPI {
 
     @discardableResult
     static func call(_ fn: String, _ params: [String: Any]) async throws -> Data {
+        // Tests that tap around must never reach the real server.
+        if DebugSwitch.on("dbgOffline") { throw FriendsError.server("Offline for a test.") }
         var req = URLRequest(url: URL(string: base + fn)!)
         req.httpMethod = "POST"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -333,7 +350,7 @@ final class FriendsStore {
         guard let s = secret, me != nil else { return }
         await run {
             let data = try await FriendsAPI.call("gl_friends", ["p_secret": s])
-            self.friends = try FriendsAPI.decoder.decode([FriendRow].self, from: data)
+            self.friends = try FriendsAPI.decoder.decode(LossyArray<FriendRow>.self, from: data).elements
         }
         cheers = FriendsSync.recentCheers(personID)
     }
@@ -445,7 +462,7 @@ enum FriendsSync {
         for p in people {
             guard let secret = FriendsIdentity.secret(for: p.id), FriendsIdentity.cachedMe(p.id) != nil,
                   let data = try? await FriendsAPI.call("gl_inbox", ["p_secret": secret]),
-                  let new = try? FriendsAPI.decoder.decode([Cheer].self, from: data), !new.isEmpty else { continue }
+                  let new = (try? FriendsAPI.decoder.decode(LossyArray<Cheer>.self, from: data))?.elements, !new.isEmpty else { continue }
             var all = recentCheers(p.id) + new
             all = Array(all.suffix(30))
             if let d = try? JSONEncoder().encode(all) { UserDefaults.standard.set(d, forKey: cheersKey(p.id)) }
@@ -512,7 +529,7 @@ enum FriendsBackground {
 
     @MainActor
     static func runOnce() async {
-        let ctx = AppModel.container.mainContext
+        let ctx = AppDatabase.shared.container.mainContext
         let people = (try? ctx.fetch(FetchDescriptor<Person>())) ?? []
         guard people.contains(where: { FriendsIdentity.cachedMe($0.id) != nil }) else { return }
         await FriendsSync.checkInbox(people: people)
@@ -559,7 +576,7 @@ enum PushRegistration {
     @MainActor
     static func upload() async {
         guard let token = UserDefaults.standard.string(forKey: tokenKey) else { return }
-        let people = (try? AppModel.container.mainContext.fetch(FetchDescriptor<Person>())) ?? []
+        let people = (try? AppDatabase.shared.container.mainContext.fetch(FetchDescriptor<Person>())) ?? []
         for p in people {
             guard let secret = FriendsIdentity.secret(for: p.id), FriendsIdentity.cachedMe(p.id) != nil else { continue }
             _ = try? await FriendsAPI.call("gl_set_push", ["p_secret": secret, "p_token": token, "p_env": environment])

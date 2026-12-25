@@ -82,7 +82,7 @@ struct ExerciseFocusView: View {
 
     /// Target hold time: the top number in "30–60 s".
     private var timedTarget: Int {
-        exercise.reps.split(whereSeparator: { !$0.isNumber }).compactMap { Int($0) }.max() ?? 30
+        exercise.reps.split(whereSeparator: { !$0.isNumber }).compactMap { Typed.whole(String($0), digits: 4) }.max() ?? 30
     }
 
     var body: some View {
@@ -196,7 +196,7 @@ struct ExerciseFocusView: View {
     private func numberField(_ value: Binding<Int>, _ field: Field, size: CGFloat) -> some View {
         TextField("0", text: Binding(
             get: { value.wrappedValue > 0 ? "\(value.wrappedValue)" : "" },
-            set: { text in value.wrappedValue = min(999, Int(text.filter(\.isNumber).prefix(3)) ?? 0) }))
+            set: { text in value.wrappedValue = Typed.whole(text) ?? 0 }))
             .keyboardType(.numberPad)
             .multilineTextAlignment(.center)
             .font(.system(size: size, weight: .bold, design: .rounded).monospacedDigit())

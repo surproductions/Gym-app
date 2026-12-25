@@ -1849,7 +1849,7 @@ struct ExerciseRow: View {
             // Typed reps count right away, so tapping the check straight after typing logs the new number.
             TextField("0", text: Binding(
                 get: { reps > 0 ? "\(reps)" : "" },
-                set: { reps = min(repRange.upperBound, Int($0.filter(\.isNumber).prefix(3)) ?? 0) }))
+                set: { reps = min(repRange.upperBound, Typed.whole($0) ?? 0) }))
                 .keyboardType(.numberPad)
                 .multilineTextAlignment(.center)
                 .focused(focus, equals: exercise.id + "#reps")
@@ -2027,7 +2027,7 @@ struct ExerciseRow: View {
 
     /// Steps in the display unit; stored in pounds.
     private func stepWeight(_ delta: Double) {
-        let shown = Double(text.replacingOccurrences(of: ",", with: ".")) ?? Units.show(current ?? 0)
+        let shown = Typed.number(text) ?? Units.show(current ?? 0)
         let v = max(0, ((shown + delta) * 100).rounded() / 100)
         let lb = Units.toLb(v)
         text = formatWeight(lb)

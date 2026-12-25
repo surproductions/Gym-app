@@ -237,7 +237,7 @@ struct SavedMealEditor: View {
     /// The meal with what's typed. A number that wasn't touched keeps its decimals.
     private var edited: SavedMeal {
         func number(_ text: String, _ old: Double) -> Double {
-            let v = Double(text.filter(\.isNumber)) ?? 0
+            let v = max(0, Typed.number(text) ?? 0)
             return v == old.rounded() ? old : v
         }
         var m = meal

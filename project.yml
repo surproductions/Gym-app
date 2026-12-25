@@ -112,6 +112,7 @@ targets:
         includes:
           - "Widget*.swift"
           - "SharedSnapshot.swift"
+          - "Numbers.swift"
     info:
       path: WidgetInfo.plist
       properties:
@@ -137,6 +138,7 @@ targets:
     deploymentTarget: "10.0"
     sources:
       - path: Watch
+      - path: Numbers.swift
     info:
       path: WatchInfo.plist
       properties:
