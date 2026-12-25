@@ -8,7 +8,7 @@ enum CoachContext {
                       bodyWeights: [BodyWeight], foods: [FoodEntry]) -> String {
         let cal = Calendar.current
         let now = Date.now
-        let start = cal.date(byAdding: .day, value: -14, to: cal.startOfDay(for: now)) ?? now
+        let start = cal.day(-14, from: now)
         let df = DateFormatter()
         df.dateFormat = "EEE MMM d"
         var lines: [String] = []

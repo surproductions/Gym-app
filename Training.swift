@@ -48,8 +48,9 @@ enum MissedDays {
         var out: [Date] = []
         var d = cal.startOfDay(for: last)
         let today = cal.startOfDay(for: .now)
-        while let next = cal.date(byAdding: .day, value: 1, to: d), next < today {
-            d = next
+        while true {
+            d = cal.day(1, from: d)
+            guard d < today else { break }
             if trainingDays.contains(cal.component(.weekday, from: d)) { out.append(d) }
             if out.count > 14 { break }
         }

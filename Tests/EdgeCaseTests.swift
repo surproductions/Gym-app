@@ -255,7 +255,7 @@ final class EdgeCaseTests: XCTestCase {
         var c = WatchContext(personName: "Test", dayTitle: "Push", colorIndex: 0, inProgress: false, exercises: [done],
                              waterOz: 40, waterGoalOz: 90, inML: false, updated: .now)
         XCTAssertNil(c.onNewDay(), "From today: as it is")
-        let midnight = Calendar.current.startOfDay(for: .now).addingTimeInterval(86_400)
+        let midnight = Calendar.current.day(1, from: .now)
         c.updated = midnight.addingTimeInterval(-3600)
         let morning = try XCTUnwrap(c.onNewDay(midnight.addingTimeInterval(8 * 3600)))
         XCTAssertEqual(morning.waterOz, 0)

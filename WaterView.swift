@@ -58,8 +58,7 @@ enum Goals {
         var count = 0
         if met(day) { count = 1 }
         for _ in 0..<365 {
-            guard let prev = cal.date(byAdding: .day, value: -1, to: day) else { break }
-            day = prev
+            day = cal.day(-1, from: day)
             if skip(day) { continue }
             if met(day) { count += 1 } else { break }
         }
@@ -473,8 +472,8 @@ enum WaterReminders {
             while minute <= end {
                 defer { minute += interval }
                 // By the clock: minutes counted from midnight are an hour off on the day the clocks change.
-                guard let day = cal.date(byAdding: .day, value: offset + minute / (24 * 60), to: cal.startOfDay(for: now)),
-                      let fire = cal.date(bySettingHour: minute / 60 % 24, minute: minute % 60, second: 0, of: day),
+                let day = cal.day(offset + minute / (24 * 60), from: now)
+                guard let fire = cal.date(bySettingHour: minute / 60 % 24, minute: minute % 60, second: 0, of: day),
                       fire > now else { continue }
                 out.append((fire, offset == 0, Double(minute - start) / Double(end - start)))
             }

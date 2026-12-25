@@ -86,7 +86,7 @@ struct CalorieBalance {
         let today = cal.startOfDay(for: now)
         var p = Period()
         for i in 0..<days {
-            guard let d = cal.date(byAdding: .day, value: -i, to: today) else { continue }
+            let d = cal.day(-i, from: today)
             let ate = eaten[d] ?? 0
             if i > 0 && ate < Self.minLoggedKcal { continue }
             p.eaten += ate
@@ -100,8 +100,8 @@ struct CalorieBalance {
     func daily(days: Int) -> [(day: Date, balance: Double?)] {
         let eaten = eatenByDay, gym = gymMinutesByDay
         let today = cal.startOfDay(for: now)
-        return (0..<days).reversed().compactMap { i in
-            guard let d = cal.date(byAdding: .day, value: -i, to: today) else { return nil }
+        return (0..<days).reversed().map { i in
+            let d = cal.day(-i, from: today)
             let ate = eaten[d] ?? 0
             if i > 0 && ate < Self.minLoggedKcal { return (d, nil) }
             if i == 0 && ate == 0 { return (d, nil) }

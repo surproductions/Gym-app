@@ -38,17 +38,25 @@ final class IconAndSharingUITests: AppUITestCase {
         XCTAssertTrue(theme.waitForExistence(timeout: 10))
         theme.tap()
         XCTAssertTrue(app.navigationBars["Theme"].waitForExistence(timeout: 10))
-        let icon = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'App icon'")).firstMatch
-        XCTAssertTrue(icon.waitForExistence(timeout: 5))
+        let toggle = app.switches["Change the app icon to match"].firstMatch
+        XCTAssertTrue(toggle.waitForExistence(timeout: 5))
+        // The page underneath has a row for the icon as well: the one on top is the one that can be tapped.
+        func icon() -> String {
+            app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'App icon'")).allElementsBoundByIndex.last { $0.isHittable }?.label ?? "nothing"
+        }
+        // Back to the first row, and no further: one more swipe closes the whole window.
+        func toTheTop() {
+            var tries = 0
+            while !(toggle.exists && toggle.isHittable) && tries < 10 { app.swipeDown(velocity: .slow); tries += 1 }
+            Thread.sleep(forTimeInterval: 1)
+        }
         let mono = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Mono'")).firstMatch
         scrollTo(mono, in: app, "the Mono theme")
         mono.tap()
         iconMessage(app)
-        var tries = 0
-        while !icon.isHittable && tries < 6 { app.swipeDown(); tries += 1 }
+        toTheTop()
         Gallery.shoot("A theme with its icon")
-        let now = expectation(for: NSPredicate(format: "label CONTAINS 'Mono'"), evaluatedWith: icon)
-        XCTAssertEqual(XCTWaiter().wait(for: [now], timeout: 5), .completed, "The list still says “\(icon.label)”")
+        XCTAssertTrue(icon().contains("Mono"), "The list still says “\(icon())”")
 
         // With the switch off, a theme leaves the icon alone.
         flip("Change the app icon to match", in: app)
@@ -58,9 +66,8 @@ final class IconAndSharingUITests: AppUITestCase {
         crimson.tap()
         Thread.sleep(forTimeInterval: 2)
         XCTAssertFalse(app.alerts.firstMatch.exists || springboard.alerts.firstMatch.exists, "The icon changed anyway")
-        tries = 0
-        while !icon.isHittable && tries < 8 { app.swipeDown(); tries += 1 }
-        XCTAssertTrue(icon.label.contains("Mono"), "The icon changed anyway: “\(icon.label)”")
+        toTheTop()
+        XCTAssertTrue(icon().contains("Mono"), "The icon changed anyway: “\(icon())”")
     }
 
     // MARK: Sharing

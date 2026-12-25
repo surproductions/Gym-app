@@ -180,9 +180,9 @@ struct TrendsSection: View {
 
     private func period(_ offset: Int) -> DateInterval {
         let cal = Calendar.current
-        let endOfToday = cal.date(byAdding: .day, value: 1, to: cal.startOfDay(for: .now)) ?? .now
-        let end = cal.date(byAdding: .day, value: -range.days * offset, to: endOfToday) ?? endOfToday
-        let start = cal.date(byAdding: .day, value: -range.days, to: end) ?? end
+        let endOfToday = cal.day(1, from: .now)
+        let end = cal.day(-range.days * offset, from: endOfToday)
+        let start = cal.day(-range.days, from: end)
         return DateInterval(start: start, end: end)
     }
 

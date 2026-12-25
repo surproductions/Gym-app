@@ -208,7 +208,7 @@ struct CheckInSection: View {
         let cal = Calendar.current
         let now = Date.now
         // Today and the six days before, the same seven the training days and water are counted on.
-        let start = cal.date(byAdding: .day, value: -6, to: cal.startOfDay(for: now)) ?? now
+        let start = cal.day(-6, from: now)
         let df = DateFormatter()
         df.dateFormat = "EEE MMM d"
         var lines: [String] = []

@@ -33,6 +33,8 @@ final class BackupUITests: AppUITestCase {
         app.tabBars.buttons["Food"].tap()
         let oats = button("Overnight oats", in: app)
         scrollTo(oats, in: app, "the saved meal")
+        // iOS tucks the tabs away while scrolling down.
+        for _ in 0..<4 where !app.tabBars.buttons["Progress"].exists { app.swipeDown() }
         app.tabBars.buttons["Progress"].tap()
         XCTAssertTrue(text("kg", in: app).waitForExistence(timeout: 10), "The backup is from someone using kilograms")
         app.tabBars.buttons["Workout"].tap()

@@ -64,7 +64,7 @@ struct FriendSnapshot: Codable {
                       cardio: [CardioItem] = []) -> FriendSnapshot {
         let cal = Calendar.current
         let now = Date.now
-        func since(_ days: Int) -> Date { cal.date(byAdding: .day, value: -days, to: cal.startOfDay(for: now)) ?? now }
+        func since(_ days: Int) -> Date { cal.day(-days, from: now) }
 
         let mine = sessions.filter { $0.personID == person.id && $0.isFinished }.sorted { $0.startedAt < $1.startedAt }
         let workouts = mine.filter { $0.startedAt >= since(90) }.map {
@@ -76,13 +76,13 @@ struct FriendSnapshot: Codable {
         let planned = max(1, Goals.trainingDays.count)
         var weekStart = cal.dateInterval(of: .weekOfYear, for: now)?.start ?? now
         func count(_ start: Date) -> Int {
-            let end = cal.date(byAdding: .day, value: 7, to: start) ?? start
+            let end = cal.day(7, from: start)
             return Set(mine.filter { $0.startedAt >= start && $0.startedAt < end }.map { cal.startOfDay(for: $0.startedAt) }).count
         }
         let thisWeek = count(weekStart)
         var weeks = thisWeek >= planned ? 1 : 0
         for _ in 0..<52 {
-            guard let prev = cal.date(byAdding: .day, value: -7, to: weekStart) else { break }
+            let prev = cal.day(-7, from: weekStart)
             weekStart = prev
             if count(prev) >= planned { weeks += 1 } else { break }
         }

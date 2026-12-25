@@ -146,4 +146,24 @@ final class ClockTests: XCTestCase {
         p.birthYear = 2569   // saved by a phone with the Thai calendar
         XCTAssertNil(p.age)
     }
+
+    /// Where the clocks skip midnight itself (Egypt, Chile, Cuba), that day starts at 1:00. The days around it still start
+    /// at theirs.
+    func testDaysWithoutAMidnight() throws {
+        for zone in ["Africa/Cairo", "America/Santiago", "America/Havana", "America/New_York"] {
+            var cal = Calendar(identifier: .gregorian)
+            cal.timeZone = try XCTUnwrap(TimeZone(identifier: zone))
+            var starts: [Date] = []
+            var noon = try XCTUnwrap(cal.date(from: DateComponents(year: 2026, month: 1, day: 1, hour: 12)))
+            for _ in 0..<730 {
+                starts.append(cal.startOfDay(for: noon))
+                noon = try XCTUnwrap(cal.date(byAdding: .day, value: 1, to: noon))
+            }
+            for i in 7..<(starts.count - 7) {
+                for offset in [-7, -1, 0, 1, 7] {
+                    XCTAssertEqual(cal.day(offset, from: starts[i]), starts[i + offset], "\(offset) days from \(starts[i]) in \(zone)")
+                }
+            }
+        }
+    }
 }

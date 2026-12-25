@@ -15,7 +15,8 @@ final class CalorieBalanceTests: XCTestCase {
         return c
     }
 
-    /// Noon today, so "today so far" is exactly half a day.
+    /// How much of today is over at noon: half, except on the day the clocks change.
+    private var half: Double { noon.timeIntervalSince(cal.startOfDay(for: noon)) / 86_400 }
     private var noon: Date { cal.date(bySettingHour: 12, minute: 0, second: 0, of: .now)! }
     private func day(_ offset: Int, hour: Int = 9) -> Date {
         cal.date(byAdding: .day, value: offset, to: cal.date(bySettingHour: hour, minute: 0, second: 0, of: .now)!)!
@@ -58,13 +59,13 @@ final class CalorieBalanceTests: XCTestCase {
 
         let today = b.today
         XCTAssertEqual(today.eaten, 1000)
-        XCTAssertEqual(today.burned, r * 0.5 + 200, accuracy: 1)
-        XCTAssertEqual(today.balance, 1000 - (r * 0.5 + 200), accuracy: 1)
+        XCTAssertEqual(today.burned, r * half + 200, accuracy: 1)
+        XCTAssertEqual(today.balance, 1000 - (r * half + 200), accuracy: 1)
 
         let week = b.week
         XCTAssertEqual(week.days, 2)
         XCTAssertEqual(week.eaten, 3500)
-        XCTAssertEqual(week.burned, (r * 0.5 + 200) + (r + 500), accuracy: 1)
+        XCTAssertEqual(week.burned, (r * half + 200) + (r + 500), accuracy: 1)
         XCTAssertEqual(week.pounds, week.balance / 3500, accuracy: 0.0001)
         XCTAssertTrue(b.usesHealth)
     }
@@ -75,7 +76,7 @@ final class CalorieBalanceTests: XCTestCase {
         let p = person(ctx)
         let foods = [meal(p, 2500, day(-1), ctx)]
         let b = CalorieBalance(person: p, foods: foods, sessions: [], bodyWeight: 180, activeByDay: [:], now: noon)
-        XCTAssertEqual(b.week.burned, b.restingPerDay * 1.5 * 1.2, accuracy: 1)
+        XCTAssertEqual(b.week.burned, b.restingPerDay * (1 + half) * 1.2, accuracy: 1)
     }
 
     func testEstimateWithoutHealthCountsWorkouts() throws {
@@ -90,7 +91,7 @@ final class CalorieBalanceTests: XCTestCase {
         let week = b.week
         // Today (nothing eaten yet) plus yesterday.
         XCTAssertEqual(week.days, 2)
-        XCTAssertEqual(week.burned, r * 0.5 * 1.2 + r * 1.2 + 60 * 5, accuracy: 1)
+        XCTAssertEqual(week.burned, r * half * 1.2 + r * 1.2 + 60 * 5, accuracy: 1)
         XCTAssertFalse(b.usesHealth)
         // Positive means more eaten than burned.
         let surplus = CalorieBalance(person: p, foods: [meal(p, 6000, day(-1), ctx)], sessions: [], bodyWeight: 180,

@@ -125,7 +125,7 @@ final class HealthStore {
 
         await loadDailyActive()
 
-        let since = cal.date(byAdding: .day, value: -14, to: startOfDay) ?? startOfDay
+        let since = cal.day(-14, from: startOfDay)
         let query = HKSampleQueryDescriptor(
             predicates: [.workout(HKQuery.predicateForSamples(withStart: since, end: .now))],
             sortDescriptors: [SortDescriptor(\.endDate, order: .reverse)],
@@ -141,7 +141,7 @@ final class HealthStore {
         guard available, HealthSettings.on else { activeKcalByDay = [:]; return }
         let cal = Calendar.current
         let today = cal.startOfDay(for: .now)
-        let start = cal.date(byAdding: .day, value: -(CalorieBalance.sixMonths + 1), to: today) ?? today
+        let start = cal.day(-(CalorieBalance.sixMonths + 1), from: today)
         let descriptor = HKStatisticsCollectionQueryDescriptor(
             predicate: .quantitySample(type: energy, predicate: HKQuery.predicateForSamples(withStart: start, end: .now)),
             options: .cumulativeSum,

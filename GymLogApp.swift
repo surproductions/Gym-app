@@ -382,7 +382,8 @@ struct ContentView: View {
         let protein = p.proteinTarget ?? FoodTargets.suggestedProtein(person: p, goal: p.goalWeight, bodyWeight: bw)
         var waterDays = 0, proteinDays = 0
         for i in 0..<7 {
-            guard let d = cal.date(byAdding: .day, value: i, to: week.start), d <= .now else { continue }
+            let d = cal.day(i, from: week.start)
+            guard d <= .now else { continue }
             if Goals.ounces(on: d, mineWater) >= Goals.waterGoal(person: p, bodyWeight: bw, on: d) { waterDays += 1 }
             let pr = mineFood.filter { cal.isDate($0.date, inSameDayAs: d) }.reduce(0) { $0 + $1.protein }
             if pr >= protein { proteinDays += 1 }

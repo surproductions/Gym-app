@@ -156,7 +156,7 @@ struct LiveWorkoutInfo: Codable, Hashable {
     /// three hours after it started. The app may not have been opened since.
     var leftOpen: Date {
         let cal = Calendar.current
-        let nextDay = cal.date(byAdding: .day, value: 1, to: cal.startOfDay(for: startedAt)) ?? startedAt.addingTimeInterval(86_400)
+        let nextDay = cal.day(1, from: startedAt)
         return max(nextDay, startedAt.addingTimeInterval(3 * 3600))
     }
 }

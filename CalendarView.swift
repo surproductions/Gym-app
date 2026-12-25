@@ -99,7 +99,7 @@ struct CalendarView: View {
 
     private var daysInMonth: [Date] {
         guard let range = cal.range(of: .day, in: .month, for: month) else { return [] }
-        return range.compactMap { cal.date(byAdding: .day, value: $0 - 1, to: month) }
+        return range.map { cal.day($0 - 1, from: month) }
     }
 
     private var leadingBlanks: Int {
@@ -182,8 +182,7 @@ struct CalendarView: View {
             } else if day < today && days.contains(cal.component(.weekday, from: day)) {
                 return count
             }
-            guard let prev = cal.date(byAdding: .day, value: -1, to: day) else { break }
-            day = prev
+            day = cal.day(-1, from: day)
         }
         return count
     }
@@ -195,7 +194,8 @@ struct CalendarView: View {
         guard let range = cal.range(of: .day, in: .month, for: thisMonth) else { return (0, 0) }
         var went = 0, planned = 0
         for d in range {
-            guard let date = cal.date(byAdding: .day, value: d - 1, to: thisMonth), date <= today else { continue }
+            let date = cal.day(d - 1, from: thisMonth)
+            guard date <= today else { continue }
             let st = status(for: date, ix)
             let isTraining = ix.trainingDays.contains(cal.component(.weekday, from: date))
             if st == .full || st == .partial || st == .other { went += 1 }

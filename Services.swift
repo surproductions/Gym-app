@@ -168,8 +168,8 @@ enum Reminders {
         var lastFire: Date?
 
         for offset in 0..<windowDays {
-            guard let day = cal.date(byAdding: .day, value: offset, to: today),
-                  trainingDays.contains(cal.component(.weekday, from: day)),
+            let day = cal.day(offset, from: today)
+            guard trainingDays.contains(cal.component(.weekday, from: day)),
                   let fire = cal.date(bySettingHour: hour, minute: minute, second: 0, of: day),
                   fire > .now else { continue }
             if offset == 0 && wentToday { continue }
@@ -297,8 +297,8 @@ enum SmartReminders {
         let today = cal.startOfDay(for: .now)
 
         for offset in 0..<windowDays {
-            guard let day = cal.date(byAdding: .day, value: offset, to: today),
-                  trainingDays.contains(cal.component(.weekday, from: day)),
+            let day = cal.day(offset, from: today)
+            guard trainingDays.contains(cal.component(.weekday, from: day)),
                   let fire = cal.date(bySettingHour: nudge / 60, minute: nudge % 60, second: 0, of: day),
                   fire > .now else { continue }
             if offset == 0 && startedToday { continue }

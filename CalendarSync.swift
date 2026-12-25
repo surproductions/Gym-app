@@ -27,8 +27,8 @@ enum CalendarSync {
         var out: [(Date, WorkoutDay)] = []
         var index = Program.index(of: next.id)
         for offset in 0..<daysAhead {
-            guard let d = cal.date(byAdding: .day, value: offset, to: today),
-                  trainingDays.contains(cal.component(.weekday, from: d)) else { continue }
+            let d = cal.day(offset, from: today)
+            guard trainingDays.contains(cal.component(.weekday, from: d)) else { continue }
             if offset == 0 && wentToday { continue }
             if TrainingSettings.splitMode == .weekdays {
                 out.append((d, MissedDays.weekdayDay(for: d, trainingDays: trainingDays)))

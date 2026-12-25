@@ -80,7 +80,7 @@ extension PlanContext {
         let avg = recent.isEmpty ? 0 : recent.reduce(0) { $0 + $1.duration } / Double(recent.count) / 60
         var missed = 0
         for i in 1...28 {
-            guard let day = cal.date(byAdding: .day, value: -i, to: cal.startOfDay(for: .now)) else { continue }
+            let day = cal.day(-i, from: .now)
             if Goals.isTrainingDay(day) && !d.trained(day) { missed += 1 }
         }
         return PlanContext(goalWeight: p.goalWeight, bodyWeight: d.bodyWeights.last?.weight, height: p.height,
@@ -530,7 +530,7 @@ private struct WeekStrip: View {
 
     var body: some View {
         let start = data.week?.start ?? cal.startOfDay(for: .now)
-        let days = (0..<7).compactMap { cal.date(byAdding: .day, value: $0, to: start) }
+        let days = (0..<7).map { cal.day($0, from: start) }
         Button(action: open) {
             VStack(alignment: .leading, spacing: 12) {
                 CardHeader(title: "This week", systemImage: "calendar", tint: .blue,

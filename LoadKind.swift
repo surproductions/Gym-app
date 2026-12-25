@@ -307,7 +307,7 @@ enum Progression {
             .sorted(by: >)
         guard doneDays.count >= 2 else { return nil }
         func weight(onDay day: Date) -> Double? {
-            guard let endOfDay = cal.date(byAdding: .day, value: 1, to: day) else { return nil }
+            let endOfDay = cal.day(1, from: day)
             return alike.last { $0.date < endOfDay }?.weight
         }
         guard let last = weight(onDay: doneDays[0]), let before = weight(onDay: doneDays[1]),

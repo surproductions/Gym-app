@@ -40,7 +40,7 @@ struct FoodView: View {
         guard let p = person else { return [] }
         let cal = Calendar.current
         let start = cal.startOfDay(for: .now)
-        let end = cal.date(byAdding: .day, value: 1, to: start) ?? .distantFuture
+        let end = cal.day(1, from: start)
         var out: [FoodEntry] = []
         for e in foods {
             if e.date < start { break }
@@ -305,7 +305,7 @@ struct FoodView: View {
 
     private var pastDays: [(day: Date, kcal: Double, protein: Double)] {
         let cal = Calendar.current
-        let start = cal.date(byAdding: .day, value: -7, to: cal.startOfDay(for: .now)) ?? .now
+        let start = cal.day(-7, from: .now)
         let older = mine.filter { !cal.isDateInToday($0.date) && $0.date >= start }
         let grouped = Dictionary(grouping: older) { cal.startOfDay(for: $0.date) }
         return grouped.map { (day: $0.key, kcal: $0.value.reduce(0) { $0 + $1.calories },

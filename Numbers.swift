@@ -13,6 +13,16 @@ extension Int {
     }
 }
 
+extension Calendar {
+    /// When the day so many days later (or earlier) starts. Not every day starts at midnight: in Egypt or Chile the clocks
+    /// skip that hour once a year. Counted from such a day's start, 1:00, every other day would "start" at 1:00 too, and
+    /// nothing kept by the start of its day would be found again.
+    func day(_ offset: Int, from date: Date) -> Date {
+        let noon = startOfDay(for: date).addingTimeInterval(12 * 3600)
+        return startOfDay(for: self.date(byAdding: .day, value: offset, to: noon) ?? noon.addingTimeInterval(Double(offset) * 86_400))
+    }
+}
+
 /// Reads what people type.
 enum Typed {
     /// More than anything typed in the app needs, in any unit. A longer number is a slip or a paste gone wrong.

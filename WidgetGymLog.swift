@@ -23,7 +23,7 @@ struct GymProvider: TimelineProvider {
     /// Now, and at midnight, so "done today" rolls over to the next workout.
     static func dates(from now: Date) -> [Date] {
         let cal = Calendar.current
-        return [now, cal.startOfDay(for: cal.date(byAdding: .day, value: 1, to: now) ?? now)]
+        return [now, cal.day(1, from: now)]
     }
 }
 
