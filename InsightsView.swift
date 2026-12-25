@@ -144,6 +144,23 @@ struct CheckInSection: View {
                 .frame(maxWidth: .infinity)
             }
             .disabled(loading)
+            // On this one row: on the whole section, every row of it tries to open the sheet, and none of them can.
+            .sheet(isPresented: $expanded) {
+                if let latest = reports.first {
+                    NavigationStack {
+                        ScrollView {
+                            MarkdownText(text: latest.text)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding()
+                        }
+                        .navigationTitle(latest.date.formatted(.dateTime.weekday(.wide).month(.abbreviated).day()))
+                        .navigationBarTitleDisplayMode(.inline)
+                        .toolbar {
+                            ToolbarItem(placement: .confirmationAction) { Button("Done") { expanded = false } }
+                        }
+                    }
+                }
+            }
 
             if let error {
                 Text(error).font(.caption).foregroundStyle(.red)
@@ -165,22 +182,6 @@ struct CheckInSection: View {
             Text("AI weekly check-in")
         } footer: {
             Text("Uses the Claude API key from Profile → Settings. Each check-in costs a cent or two.")
-        }
-        .sheet(isPresented: $expanded) {
-            if let latest = reports.first {
-                NavigationStack {
-                    ScrollView {
-                        MarkdownText(text: latest.text)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding()
-                    }
-                    .navigationTitle(latest.date.formatted(.dateTime.weekday(.wide).month(.abbreviated).day()))
-                    .navigationBarTitleDisplayMode(.inline)
-                    .toolbar {
-                        ToolbarItem(placement: .confirmationAction) { Button("Done") { expanded = false } }
-                    }
-                }
-            }
         }
         .onAppear { reports = CheckInStore.load(person.id) }
         .onChange(of: person.id) { _, id in reports = CheckInStore.load(id) }

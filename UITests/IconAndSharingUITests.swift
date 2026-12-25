@@ -3,9 +3,10 @@ import XCTest
 /// The app's icon, which iOS changes (and says so itself), and what opens iOS's share sheet.
 final class IconAndSharingUITests: AppUITestCase {
 
-    /// iOS's own message about the icon. It belongs to the app on some versions and to the home screen on others.
-    private func iconMessage(_ app: XCUIApplication, _ when: String) {
-        for _ in 0..<20 {
+    /// iOS's own message about the icon, when it shows one: some versions of the simulator don't. It belongs to the app on
+    /// some versions and to the home screen on others. Whether the icon changed is what the app says afterwards.
+    private func iconMessage(_ app: XCUIApplication) {
+        for _ in 0..<10 {
             for alert in [app.alerts.firstMatch, springboard.alerts.firstMatch] where alert.exists {
                 alert.buttons["OK"].firstMatch.tap()
                 XCTAssertTrue(alert.waitForNonExistence(timeout: 5))
@@ -13,7 +14,7 @@ final class IconAndSharingUITests: AppUITestCase {
             }
             Thread.sleep(forTimeInterval: 0.5)
         }
-        XCTFail("The icon didn't change \(when)")
+        Gallery.shoot("No message about the icon")
     }
 
     func testChangingTheAppIcon() {
@@ -27,7 +28,7 @@ final class IconAndSharingUITests: AppUITestCase {
         XCTAssertTrue(use.waitForExistence(timeout: 5), "Swiping didn't get to another icon")
         Gallery.shoot("App icons")
         use.tap()
-        iconMessage(app, "when it was picked")
+        iconMessage(app)
         XCTAssertTrue(app.staticTexts["Your icon"].waitForExistence(timeout: 5), "The new icon isn't marked as the one in use")
         XCTAssertFalse(text("Couldn't change", in: app).exists)
         app.navigationBars["App icon"].buttons.firstMatch.tap()
@@ -42,7 +43,7 @@ final class IconAndSharingUITests: AppUITestCase {
         let mono = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Mono'")).firstMatch
         scrollTo(mono, in: app, "the Mono theme")
         mono.tap()
-        iconMessage(app, "with the theme")
+        iconMessage(app)
         var tries = 0
         while !icon.isHittable && tries < 6 { app.swipeDown(); tries += 1 }
         Gallery.shoot("A theme with its icon")
@@ -57,6 +58,9 @@ final class IconAndSharingUITests: AppUITestCase {
         crimson.tap()
         Thread.sleep(forTimeInterval: 2)
         XCTAssertFalse(app.alerts.firstMatch.exists || springboard.alerts.firstMatch.exists, "The icon changed anyway")
+        tries = 0
+        while !icon.isHittable && tries < 8 { app.swipeDown(); tries += 1 }
+        XCTAssertTrue(icon.label.contains("Mono"), "The icon changed anyway: “\(icon.label)”")
     }
 
     // MARK: Sharing

@@ -10,6 +10,12 @@ class AppUITestCase: XCTestCase {
         executionTimeAllowance = 600
     }
 
+    /// What was on the screen when it failed.
+    override func record(_ issue: XCTIssue) {
+        Gallery.shoot("Failed: \(name)")
+        super.record(issue)
+    }
+
     /// `arguments` pick who answers instead of the real servers (see DebugServers.swift).
     func launch(_ arguments: [String], tab: String) -> XCUIApplication {
         let app = XCUIApplication()

@@ -6,6 +6,15 @@ import UIKit
 struct GymLogApp: App {
     @UIApplicationDelegateAdaptor(AppDelegate.self) private var appDelegate
 
+    #if DEBUG
+    /// UI tests start from an empty app: without what an earlier one picked either (kilograms, another plan, a theme).
+    init() {
+        guard UserDefaults.standard.bool(forKey: "dbgReset"), let id = Bundle.main.bundleIdentifier else { return }
+        UserDefaults.standard.removePersistentDomain(forName: id)
+        UserDefaults(suiteName: AppGroup.id)?.removePersistentDomain(forName: AppGroup.id)
+    }
+    #endif
+
     var body: some Scene {
         WindowGroup {
             if Self.hostsUnitTests {

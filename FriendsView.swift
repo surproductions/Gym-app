@@ -90,6 +90,20 @@ struct FriendsSection: View {
                 } label: {
                     Label("Add a friend", systemImage: "person.badge.plus")
                 }
+                .alert("Add a friend", isPresented: $showAdd) {
+                    TextField("Friend code", text: $code)
+                        .textInputAutocapitalization(.characters)
+                        .autocorrectionDisabled()
+                    Button("Add") {
+                        Task { addResult = await store.add(code: code) }
+                    }
+                    Button("Cancel", role: .cancel) {}
+                } message: {
+                    Text("Ask your friend for the 6-letter code under Profile → Friends in Gym Log.")
+                }
+                .alert(addResult ?? "", isPresented: Binding(get: { addResult != nil }, set: { if !$0 { addResult = nil } })) {
+                    Button("OK", role: .cancel) {}
+                }
 
                 if !store.cheers.isEmpty {
                     DisclosureGroup("Cheers you got (\(store.cheers.count))") {
@@ -130,6 +144,11 @@ struct FriendsSection: View {
                         CenteredLabel(store.keyIsElsewhere ? "Start again" : "Start sharing with friends", systemImage: "person.2.wave.2.fill")
                     }
                     .buttonStyle(PrimaryButtonStyle(height: 46))
+                    .sheet(isPresented: $showJoin) {
+                        JoinFriendsSheet(defaultName: person.givenName ?? "") { name, w, b, f in
+                            Task { await store.startSharing(name: name, workouts: w, body: b, food: f) }
+                        }
+                    }
                 }
                 .padding(.vertical, 8)
             }
@@ -144,25 +163,6 @@ struct FriendsSection: View {
             }
         }
         .task { await store.refresh() }
-        .sheet(isPresented: $showJoin) {
-            JoinFriendsSheet(defaultName: person.givenName ?? "") { name, w, b, f in
-                Task { await store.startSharing(name: name, workouts: w, body: b, food: f) }
-            }
-        }
-        .alert("Add a friend", isPresented: $showAdd) {
-            TextField("Friend code", text: $code)
-                .textInputAutocapitalization(.characters)
-                .autocorrectionDisabled()
-            Button("Add") {
-                Task { addResult = await store.add(code: code) }
-            }
-            Button("Cancel", role: .cancel) {}
-        } message: {
-            Text("Ask your friend for the 6-letter code under Profile → Friends in Gym Log.")
-        }
-        .alert(addResult ?? "", isPresented: Binding(get: { addResult != nil }, set: { if !$0 { addResult = nil } })) {
-            Button("OK", role: .cancel) {}
-        }
     }
 }
 

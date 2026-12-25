@@ -293,6 +293,11 @@ struct ActivitySection: View {
                         CenteredLabel("Connect Apple Health", systemImage: "heart.text.square.fill")
                     }
                     .buttonStyle(PrimaryButtonStyle(tint: .pink, height: 46))
+                    .alert("Apple Health isn't available", isPresented: $denied) {
+                        Button("OK", role: .cancel) {}
+                    } message: {
+                        Text("Allow Gym Log in the Health app under Profile → Apps → Gym Log.")
+                    }
                 }
                 .padding(.vertical, 8)
             } else {
@@ -324,6 +329,7 @@ struct ActivitySection: View {
                 } label: {
                     Label("Log a walk or run", systemImage: "figure.walk")
                 }
+                .sheet(isPresented: $showLog) { LogCardioSheet(bodyWeight: bodyWeight) }
             }
         } header: {
             Text("Activity")
@@ -335,12 +341,6 @@ struct ActivitySection: View {
             }
         }
         .task { await health.refresh() }
-        .sheet(isPresented: $showLog) { LogCardioSheet(bodyWeight: bodyWeight) }
-        .alert("Apple Health isn't available", isPresented: $denied) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text("Allow Gym Log in the Health app under Profile → Apps → Gym Log.")
-        }
     }
 }
 

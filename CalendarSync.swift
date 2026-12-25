@@ -120,6 +120,11 @@ struct CalendarSyncSection: View {
     var body: some View {
         Section {
             Toggle("Add gym days to my calendar", isOn: $on)
+                .alert("Calendar access is off", isPresented: $denied) {
+                    Button("OK", role: .cancel) {}
+                } message: {
+                    Text("Allow full calendar access for Gym Log in the iPhone Settings app under Privacy & Security → Calendars.")
+                }
             if on {
                 DatePicker("Time", selection: time, displayedComponents: .hourAndMinute)
                 Picker("Length", selection: $length) {
@@ -144,11 +149,6 @@ struct CalendarSyncSection: View {
                     denied = true
                 }
             }
-        }
-        .alert("Calendar access is off", isPresented: $denied) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text("Allow full calendar access for Gym Log in the iPhone Settings app under Privacy & Security → Calendars.")
         }
     }
 }

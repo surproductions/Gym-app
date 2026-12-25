@@ -138,5 +138,8 @@ final class ClaudeUITests: AppUITestCase {
         XCTAssertTrue(done.waitForExistence(timeout: 5), "The check-in didn't open")
         done.tap()
         XCTAssertTrue(button("New check-in", in: app).waitForExistence(timeout: 5))
+        button("Read full check-in", in: app).tap()
+        XCTAssertTrue(done.waitForExistence(timeout: 5), "It doesn't open again")
+        done.tap()
     }
 }

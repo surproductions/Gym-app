@@ -392,7 +392,7 @@ struct WaterSettingsSection: View {
             Text("Leave the goal blank to use the suggestion: about half your body weight in ounces, plus 16 oz on training days. Reminders are skipped when you're on pace and stop once you hit your goal.")
         }
         .onAppear {
-            showGoal()
+            if !focused { showGoal() }   // each row, when it comes up again
         }
         // The goal typed in one unit reads as that many of the other otherwise.
         .onChange(of: inML) { _, _ in showGoal() }

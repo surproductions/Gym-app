@@ -290,7 +290,8 @@ struct BodyWeightSection: View {
         } footer: {
             Text("Set the goal above your weight to gain, or below it to lose. Progress and food targets follow it.")
         }
-        .onAppear { goalInput = formatWeight(person.goalWeight) }
+        // (Each row says when it comes up again: not while the goal is being typed.)
+        .onAppear { if focused != .goal { goalInput = formatWeight(person.goalWeight) } }
         .onChange(of: person.id) { _, _ in goalInput = formatWeight(person.goalWeight) }
     }
 
@@ -373,6 +374,11 @@ struct ReminderSection: View {
                 DatePicker("Remind me at", selection: time, displayedComponents: .hourAndMinute)
             }
             Toggle("Smart nudge", isOn: $smartOn)
+                .alert("Notifications are off", isPresented: $showDenied) {
+                    Button("OK", role: .cancel) {}
+                } message: {
+                    Text("To get reminders, turn on notifications for Gym Log in the iPhone Settings app under Notifications.")
+                }
         } header: {
             Text("Reminders")
         } footer: {
@@ -396,11 +402,6 @@ struct ReminderSection: View {
                     showDenied = true
                 }
             }
-        }
-        .alert("Notifications are off", isPresented: $showDenied) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text("To get reminders, turn on notifications for Gym Log in the iPhone Settings app under Notifications.")
         }
     }
 }
