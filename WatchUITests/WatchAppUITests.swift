@@ -24,13 +24,25 @@ final class WatchAppUITests: XCTestCase {
         }
     }
 
-    private func scrollTo(_ element: XCUIElement, _ what: String) {
-        var tries = 0
-        while !(element.exists && element.isHittable) && tries < 12 {
-            app.swipeUp(velocity: .slow)
-            tries += 1
+    private func seen(_ element: XCUIElement) -> Bool { element.exists && element.isHittable }
+
+    /// `crown`: in the list the crown scrolls, a bit at a time. In an exercise it changes the weight, so that's swiped.
+    private func scrollTo(_ element: XCUIElement, _ what: String, crown: Bool = false) {
+        if crown {
+            for turn in [0.15, -0.15] {   // down to the end, then back up
+                for _ in 0..<20 where !seen(element) {
+                    XCUIDevice.shared.rotateDigitalCrown(delta: turn)
+                    Thread.sleep(forTimeInterval: 0.4)
+                }
+            }
         }
-        XCTAssertTrue(element.exists && element.isHittable, "Couldn't find \(what)")
+        for _ in 0..<12 where !seen(element) { app.swipeUp(velocity: .slow) }
+        for _ in 0..<12 where !seen(element) { app.swipeDown(velocity: .slow) }
+        if seen(element) { return }
+        print("PROBE couldn't find \(what). On screen:")
+        for line in app.debugDescription.split(separator: "\n").prefix(150) { print("PROBE   \(line.prefix(200))") }
+        Self.shoot("Couldn't find \(what)")
+        XCTFail("Couldn't find \(what)")
     }
 
     private func text(_ part: String) -> XCUIElement {
@@ -42,7 +54,7 @@ final class WatchAppUITests: XCTestCase {
         open()
         Self.shoot("Today, from the iPhone")
         let eight = app.buttons["+8 oz"]
-        scrollTo(eight, "the water buttons")
+        scrollTo(eight, "the water buttons", crown: true)
         eight.tap()
         XCTAssertTrue(text("8 oz").waitForExistence(timeout: 5))
         XCTAssertFalse(text("24 oz").waitForExistence(timeout: 2), "One tap counted for both buttons")
@@ -50,7 +62,7 @@ final class WatchAppUITests: XCTestCase {
         XCTAssertTrue(text("24 oz").waitForExistence(timeout: 5), "The water didn't add up")
 
         let first = rows.firstMatch
-        scrollTo(first, "the first exercise")
+        scrollTo(first, "the first exercise", crown: true)
         let name = first.label
         print("PROBE first exercise: \(name)")
         first.tap()
@@ -86,7 +98,7 @@ final class WatchAppUITests: XCTestCase {
         open()
         XCTAssertTrue(text("32 oz").waitForExistence(timeout: 30), "The iPhone's water isn't here")
         let second = rows.element(boundBy: 1)
-        scrollTo(second, "the second exercise")
+        scrollTo(second, "the second exercise", crown: true)
         Self.shoot("After a set on the iPhone")
         XCTAssertTrue(second.label.contains("1/"), "The iPhone's set isn't here: \(second.label)")
     }
