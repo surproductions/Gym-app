@@ -774,7 +774,7 @@ struct FoodSettingsSheet: View {
                     numberRow("Calories", $calories, placeholder: "\(Int(suggestedCalories))")
                     numberRow("Protein (g)", $protein, placeholder: "\(Int(suggestedProtein))")
                 } header: {
-                    Text("\(person.name)'s daily targets")
+                    Text(person.whose("daily targets"))
                 } footer: {
                     Text("Leave blank to use the suggested target for your goal (\(Int(suggestedCalories)) kcal and \(Int(suggestedProtein)) g protein, based on your body weight, goal, and the height, age and training days from setup). If the scale isn’t moving the right way after 2 weeks, adjust by about 250 kcal.")
                 }

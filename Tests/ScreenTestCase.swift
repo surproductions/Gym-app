@@ -142,6 +142,47 @@ class ScreenTestCase: XCTestCase {
     }
 }
 
+/// Screens with settings, the program or animations that the test changes: all of it goes back at the end.
+@MainActor
+class ChangedAppTestCase: ScreenTestCase {
+    private var savedDefaults: [String: Any] = [:]
+    private var savedDays: [WorkoutDay] = []
+    private var savedExtras: [Exercise] = []
+    private var savedPast = ProgramStore.Past()
+    private var savedMoves: Set<String> = []
+    private var stores: [ModelContainer] = []
+
+    private var domain: String { Bundle.main.bundleIdentifier ?? "" }
+
+    override func setUp() async throws {
+        savedDefaults = UserDefaults.standard.persistentDomain(forName: domain) ?? [:]
+        savedDays = ProgramStore.shared.days
+        savedExtras = ProgramStore.shared.extras
+        savedPast = ProgramStore.shared.past
+        savedMoves = Set(AIMoves.shared.specs.keys)
+        try await super.setUp()
+    }
+
+    override func tearDown() async throws {
+        try await super.tearDown()
+        ProgramStore.shared.days = savedDays
+        ProgramStore.shared.extras = savedExtras
+        ProgramStore.shared.setPast(savedPast)
+        for k in AIMoves.shared.specs.keys where !savedMoves.contains(k) { AIMoves.shared.remove(k) }
+        UserDefaults.standard.setPersistentDomain(savedDefaults, forName: domain)
+        stores = []
+    }
+
+    /// Another phone, with nothing on it.
+    func emptyStore() throws -> ModelContext {
+        let c = try ModelContainer(for: Person.self, Session.self, WeightEntry.self, BodyWeight.self, SetEntry.self,
+                                   FoodEntry.self, WaterEntry.self,
+                                   configurations: ModelConfiguration(isStoredInMemoryOnly: true))
+        stores.append(c)
+        return c.mainContext
+    }
+}
+
 /// Training, food, water and weigh-ins for one person: about eight weeks, or as many as asked for.
 enum Seed {
     static func fill(_ ctx: ModelContext, weeks: Int = 8, mealsPerDay: Int = 1, drinksPerDay: Int = 1) -> Person {

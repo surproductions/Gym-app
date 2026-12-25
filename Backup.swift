@@ -85,11 +85,11 @@ struct BackupFile: Codable {
 
     var summary: String {
         let workouts = sessions.filter { $0.endedAt != nil }.count
-        var parts = ["\(people.count) \(people.count == 1 ? "person" : "people")", "\(workouts) workouts",
-                     "\(weights.count) weight logs"]
-        if let n = sets?.count, n > 0 { parts.append("\(n) sets") }
-        if let n = foods?.count, n > 0 { parts.append("\(n) meals") }
-        if let n = aiAnimations?.count, n > 0 { parts.append("\(n) AI animations") }
+        var parts = ["\(people.count) \(people.count == 1 ? "person" : "people")", plural(workouts, "workout"),
+                     plural(weights.count, "weight log")]
+        if let n = sets?.count, n > 0 { parts.append(plural(n, "set")) }
+        if let n = foods?.count, n > 0 { parts.append(plural(n, "meal")) }
+        if let n = aiAnimations?.count, n > 0 { parts.append(plural(n, "AI animation")) }
         if let n = friends?.count, n > 0 { parts.append("friends for \(n) \(n == 1 ? "person" : "people")") }
         if skipped > 0 { parts.append("\(skipped) damaged \(skipped == 1 ? "entry" : "entries") skipped") }
         return parts.joined(separator: ", ")
@@ -500,6 +500,14 @@ enum Backup {
         return out
     }
 
+    /// When a workout still going in a backup was over: like `Session.staleEnd`, two minutes after its last set that day.
+    private static func lastSet(of s: BackupFile.SessionRec, in file: BackupFile) -> Date {
+        let sets = (file.sets ?? []).filter {
+            $0.personID == s.personID && $0.date >= s.startedAt && Calendar.current.isDate($0.date, inSameDayAs: s.startedAt)
+        }
+        return sets.map(\.date).max().map { $0.addingTimeInterval(120) } ?? s.startedAt.addingTimeInterval(60 * 60)
+    }
+
     // MARK: Restore (merges: nothing already in the app is deleted or duplicated)
 
     @discardableResult
@@ -543,10 +551,15 @@ enum Backup {
         let inFile = Set(file.sessions.map(\.id))
         let sessionKeys = Set(sessions.filter { !inFile.contains($0.id) }.map { dayKey($0.personID, $0.dayID, $0.startedAt) })
         var sessionIDs = Set(sessions.map(\.id))
-        for s in file.sessions where !sessionKeys.contains(dayKey(s.personID, s.dayID, s.startedAt)) && sessionIDs.insert(s.id).inserted {
+        // One workout at a time: with one going here already, one that was still going when the backup was made is saved
+        // the way it was. (Two at once, and the app picked either.)
+        var going = Set(sessions.filter { !$0.isFinished }.map(\.personID))
+        for s in file.sessions.sorted(by: { $0.startedAt > $1.startedAt })
+            where !sessionKeys.contains(dayKey(s.personID, s.dayID, s.startedAt)) && sessionIDs.insert(s.id).inserted {
             let session = Session(personID: s.personID, dayID: s.dayID, totalCount: s.totalCount, startedAt: s.startedAt)
             session.id = s.id
             session.endedAt = s.endedAt
+            if s.endedAt == nil, !going.insert(s.personID).inserted { session.endedAt = lastSet(of: s, in: file) }
             session.completedIDs = s.completedIDs
             session.swaps = s.swaps ?? [:]
             session.avgHeartRate = s.avgHeartRate
@@ -626,10 +639,10 @@ enum Backup {
             }
         }
         try context.save()
-        var msg = "Restored \(addedWorkouts) workouts and \(addedWeights) weight logs"
-        if addedSets > 0 { msg += ", \(addedSets) sets" }
-        if addedFoods > 0 { msg += ", \(addedFoods) meals" }
-        if addedAnimations > 0 { msg += ", \(addedAnimations) AI animations" }
+        var msg = "Restored \(plural(addedWorkouts, "workout")) and \(plural(addedWeights, "weight log"))"
+        if addedSets > 0 { msg += ", \(plural(addedSets, "set"))" }
+        if addedFoods > 0 { msg += ", \(plural(addedFoods, "meal"))" }
+        if addedAnimations > 0 { msg += ", \(plural(addedAnimations, "AI animation"))" }
         if reconnected > 0 { msg += ", and reconnected your friends" }
         msg += "."
         if file.skipped > 0 {

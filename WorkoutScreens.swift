@@ -146,7 +146,7 @@ struct WorkoutSummary: Identifiable {
 
     var shareText: String {
         var lines = ["Workout complete: \(title) (\(date.formatted(date: .abbreviated, time: .omitted)))",
-                     "\(clock(duration)) · \(compactNumber(Units.show(volume))) \(Units.unit) volume · \(exercises) exercises · \(sets) sets"]
+                     "\(clock(duration)) · \(compactNumber(Units.show(volume))) \(Units.unit) volume · \(plural(exercises, "exercise")) · \(plural(sets, "set"))"]
         if !records.isEmpty { lines.append("New records: " + records.map { "\($0.name) \($0.detail)" }.joined(separator: "; ")) }
         lines.append("Logged with Gym Log")
         return lines.joined(separator: "\n")

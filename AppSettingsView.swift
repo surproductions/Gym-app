@@ -277,7 +277,7 @@ struct TrainingSettingsView: View {
                                 in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                 VStack(alignment: .leading, spacing: 2) {
                     Text(PlanLibrary.currentName).font(.headline)
-                    Text("\(Program.days.count) workouts · \(Goals.trainingDays.count) days a week")
+                    Text("\(plural(Program.days.count, "workout")) · \(plural(Goals.trainingDays.count, "day")) a week")
                         .font(.caption).foregroundStyle(.secondary)
                 }
             }

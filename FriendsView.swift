@@ -144,7 +144,7 @@ struct FriendsSection: View {
         }
         .task { await store.refresh() }
         .sheet(isPresented: $showJoin) {
-            JoinFriendsSheet(defaultName: person.name) { name, w, b, f in
+            JoinFriendsSheet(defaultName: person.givenName ?? "") { name, w, b, f in
                 Task { await store.startSharing(name: name, workouts: w, body: b, food: f) }
             }
         }

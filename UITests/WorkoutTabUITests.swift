@@ -132,6 +132,31 @@ final class WorkoutTabUITests: XCTestCase {
         XCTAssertTrue(app.staticTexts["Workout time"].firstMatch.waitForExistence(timeout: 5), "No clock in the workout card")
     }
 
+    /// A few sets and nothing ticked off yet is a workout too: it could only be thrown away.
+    func testFinishingWithOnlyASetLogged() {
+        let app = launch()
+        openWorkoutTab(app)
+        let start = app.buttons["Start workout"].firstMatch
+        XCTAssertTrue(start.waitForExistence(timeout: 10))
+        start.tap()
+        let finish = app.buttons["Finish workout"].firstMatch
+        XCTAssertTrue(finish.waitForExistence(timeout: 10), "The workout didn't start")
+        XCTAssertFalse(finish.isEnabled, "There's nothing to finish")
+        let check = app.buttons["Log set 1"].firstMatch
+        var tries = 0
+        while !(check.exists && check.isHittable) && tries < 6 { app.swipeUp(velocity: .slow); tries += 1 }
+        check.tap()
+        XCTAssertTrue(app.buttons["Log set 2"].firstMatch.waitForExistence(timeout: 5), "The set wasn't logged")
+        XCTAssertTrue(finish.isEnabled, "It can only be thrown away")
+        finish.tap()
+        // It asks first, with a button of the same name.
+        XCTAssertTrue(app.staticTexts["Finish this workout?"].waitForExistence(timeout: 5), "It doesn't ask first")
+        let same = NSPredicate(format: "label == 'Finish workout'")
+        let inFront = [app.sheets, app.popovers, app.alerts].map { $0.buttons.matching(same).firstMatch }.first { $0.exists }
+        (inFront ?? app.buttons.matching(same).allElementsBoundByIndex.last { $0.isHittable })?.tap()
+        XCTAssertTrue(app.staticTexts["Workout Complete"].waitForExistence(timeout: 15), "It didn't finish")
+    }
+
     /// The More menu opens each of its pages and they close again.
     func testMoreMenu() {
         let app = launch()

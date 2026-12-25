@@ -89,7 +89,7 @@ struct SettingsView: View {
             }
             .themedBackground()
             .confirmationDialog(
-                "Delete \(personToDelete?.name ?? "")?",
+                "Delete \(personToDelete?.givenName ?? "this person")?",
                 isPresented: Binding(get: { personToDelete != nil }, set: { if !$0 { personToDelete = nil } }),
                 titleVisibility: .visible
             ) {
@@ -112,6 +112,14 @@ struct SettingsView: View {
     }
 
     private func delete(_ p: Person) {
+        // On disk first: deleting in bulk, below, only finds what's there.
+        try? context.save()
+        // A workout they had going: its rest timer and the one on the Lock Screen go with it.
+        if sessions.contains(where: { $0.personID == p.id && !$0.isFinished }) {
+            UserDefaults.standard.set(0.0, forKey: "restEnd")
+            RestNotifier.cancel()
+            LiveWorkout.end()
+        }
         sessions.filter { $0.personID == p.id }.forEach { context.delete($0) }
         entries.filter { $0.personID == p.id }.forEach { context.delete($0) }
         bodyWeights.filter { $0.personID == p.id }.forEach { context.delete($0) }
@@ -196,6 +204,9 @@ struct PersonRow: View {
     @Bindable var person: Person
     let isActive: Bool
     let onSelect: () -> Void
+    /// The name before it was changed: one left empty goes back to it.
+    @State private var savedName = ""
+    @FocusState private var typing: Bool
 
     var body: some View {
         HStack {
@@ -205,8 +216,21 @@ struct PersonRow: View {
                     .foregroundStyle(isActive ? Color.accentColor : Color.secondary)
             }
             .buttonStyle(.borderless)
+            .accessibilityLabel("Log for \(person.name)")
+            .accessibilityAddTraits(isActive ? .isSelected : [])
             TextField("Name", text: $person.name)
+                .focused($typing)
+                .onChange(of: typing) { _, now in
+                    if now { savedName = person.name } else { keepAName() }
+                }
+                .onDisappear(perform: keepAName)
         }
+    }
+
+    private func keepAName() {
+        guard person.modelContext != nil, !person.isDeleted,
+              person.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        person.name = savedName.isEmpty ? Person.noName : savedName
     }
 }
 
@@ -259,7 +283,7 @@ struct BodyWeightSection: View {
                     .disabled(Units.parseAboveZero(input) == nil)
             }
         } header: {
-            Text("\(person.name)'s body weight")
+            Text(person.whose("body weight"))
         } footer: {
             Text("Set the goal above your weight to gain, or below it to lose. Progress and food targets follow it.")
         }

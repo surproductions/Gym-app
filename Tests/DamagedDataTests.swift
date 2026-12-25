@@ -6,43 +6,12 @@ import XCTest
 /// Data that can't be right: a damaged backup, a number nobody could lift, a reply cut off halfway, a database that won't
 /// open. None of it may stop the app, and whatever is fine in it must still be there.
 @MainActor
-final class DamagedDataTests: ScreenTestCase {
-    private var savedDefaults: [String: Any] = [:]
-    private var savedDays: [WorkoutDay] = []
-    private var savedExtras: [Exercise] = []
-    private var savedPast = ProgramStore.Past()
-    private var savedMoves: Set<String> = []
-    private var stores: [ModelContainer] = []
+final class DamagedDataTests: ChangedAppTestCase {
     private var savedZone: TimeZone?
-
-    private var domain: String { Bundle.main.bundleIdentifier ?? "" }
-
-    override func setUp() async throws {
-        savedDefaults = UserDefaults.standard.persistentDomain(forName: domain) ?? [:]
-        savedDays = ProgramStore.shared.days
-        savedExtras = ProgramStore.shared.extras
-        savedPast = ProgramStore.shared.past
-        savedMoves = Set(AIMoves.shared.specs.keys)
-        try await super.setUp()
-    }
 
     override func tearDown() async throws {
         try await super.tearDown()
         if let savedZone { NSTimeZone.default = savedZone }
-        ProgramStore.shared.days = savedDays
-        ProgramStore.shared.extras = savedExtras
-        ProgramStore.shared.setPast(savedPast)
-        for k in AIMoves.shared.specs.keys where !savedMoves.contains(k) { AIMoves.shared.remove(k) }
-        UserDefaults.standard.setPersistentDomain(savedDefaults, forName: domain)
-        stores = []
-    }
-
-    private func emptyStore() throws -> ModelContext {
-        let c = try ModelContainer(for: Person.self, Session.self, WeightEntry.self, BodyWeight.self, SetEntry.self,
-                                   FoodEntry.self, WaterEntry.self,
-                                   configurations: ModelConfiguration(isStoredInMemoryOnly: true))
-        stores.append(c)
-        return c.mainContext
     }
 
     private func count<T: PersistentModel>(_ type: T.Type, _ ctx: ModelContext) throws -> Int {

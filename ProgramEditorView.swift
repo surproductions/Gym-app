@@ -17,7 +17,7 @@ struct ProgramEditorView: View {
                             Circle().fill(day.color).frame(width: 12, height: 12)
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(day.title).font(.headline)
-                                Text("\(day.exercises.count) exercises").font(.caption).foregroundStyle(.secondary)
+                                Text(plural(day.exercises.count, "exercise")).font(.caption).foregroundStyle(.secondary)
                             }
                         }
                     }
@@ -42,7 +42,7 @@ struct ProgramEditorView: View {
             }
 
             Section {
-                Button("Reset to the original 4-day program", role: .destructive) { confirmReset = true }
+                Button("Reset to the original 5-day program", role: .destructive) { confirmReset = true }
             }
         }
         .navigationTitle("Edit program")

@@ -25,6 +25,18 @@ final class Person {
         self.goalWeight = goalWeight
         self.createdAt = .now
     }
+
+    /// What someone is called when setup was skipped.
+    static let noName = "Me"
+
+    /// The name, or nil when none was given.
+    var givenName: String? {
+        let n = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        return n.isEmpty || n == Person.noName ? nil : n
+    }
+
+    /// "Sam's workout", or "My workout" without a name.
+    func whose(_ thing: String) -> String { givenName.map { "\($0)'s \(thing)" } ?? "My \(thing)" }
 }
 
 /// One gym visit for one person. `endedAt == nil` means it's in progress.
@@ -59,8 +71,9 @@ final class Session {
     /// Never below 0, also when the phone's clock was set back during the workout.
     var duration: TimeInterval { max(0, (endedAt ?? .now).timeIntervalSince(startedAt)) }
     /// Still open but started on an earlier day, more than a few hours ago: left unfinished, not in progress.
-    var isStale: Bool {
-        !isFinished && !Calendar.current.isDateInToday(startedAt) && Date.now.timeIntervalSince(startedAt) > 3 * 3600
+    var isStale: Bool { isStale(at: .now) }
+    func isStale(at now: Date) -> Bool {
+        !isFinished && !Calendar.current.isDate(startedAt, inSameDayAs: now) && now.timeIntervalSince(startedAt) > 3 * 3600
     }
 
     /// Whether a set belongs to this workout, not to one done earlier the same day.

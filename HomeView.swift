@@ -244,7 +244,7 @@ private struct HomeContent: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
             PersonPicker()
-            HomeGreeting(name: person.name).staggeredAppear(0)
+            HomeGreeting(name: person.givenName).staggeredAppear(0)
             if on(.homeUpNext) {
                 NextWorkoutCard(data: data) {
                     // Start actually starts it (Resume just goes to it).
@@ -276,7 +276,7 @@ private struct HomeContent: View {
 }
 
 private struct HomeGreeting: View {
-    let name: String
+    let name: String?
 
     private func greeting(_ now: Date) -> String {
         switch Calendar.current.component(.hour, from: now) {
@@ -293,7 +293,7 @@ private struct HomeGreeting: View {
                 Text(tl.date.formatted(.dateTime.weekday(.wide).month(.wide).day()).uppercased())
                     .font(.caption.weight(.bold))
                     .foregroundStyle(.secondary)
-                Text("\(greeting(tl.date)), \(name)").font(.title2.bold()).lineLimit(1).minimumScaleFactor(0.7)
+                Text(greeting(tl.date) + (name.map { ", \($0)" } ?? "")).font(.title2.bold()).lineLimit(1).minimumScaleFactor(0.7)
             }
         }
         .padding(.horizontal, 4)
@@ -722,7 +722,7 @@ struct FriendsHomeCard: View {
         .task(id: DayClock.shared.opens) { await store.refresh() }
         .onReceive(NotificationCenter.default.publisher(for: .profileClosed)) { _ in Task { await store.refresh() } }
         .sheet(isPresented: $showJoin) {
-            JoinFriendsSheet(defaultName: person.name) { name, w, b, f in
+            JoinFriendsSheet(defaultName: person.givenName ?? "") { name, w, b, f in
                 Task { await store.startSharing(name: name, workouts: w, body: b, food: f) }
             }
         }

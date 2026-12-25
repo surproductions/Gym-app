@@ -18,8 +18,10 @@ enum TrainingSettings {
     static var travelGear: TravelGear { TravelGear(rawValue: UserDefaults.standard.string(forKey: travelGearKey) ?? "") ?? .dumbbells }
     static var splitMode: SplitMode { SplitMode(rawValue: UserDefaults.standard.string(forKey: splitModeKey) ?? "") ?? .shift }
 
-    static var todayKey: String {
-        let c = Calendar.current.dateComponents([.year, .month, .day], from: .now)
+    static var todayKey: String { dayKey(.now) }
+
+    static func dayKey(_ date: Date) -> String {
+        let c = Calendar.current.dateComponents([.year, .month, .day], from: date)
         return "\(c.year ?? 0)-\(c.month ?? 0)-\(c.day ?? 0)"
     }
 }
@@ -71,12 +73,15 @@ enum MissedDays {
 enum ShortOnTime {
     static let choices = [30, 45, 60]
 
-    /// Minutes picked for today, if any.
-    static var todayMinutes: Int? {
+    /// Minutes picked for today, if any. A workout that runs past midnight keeps what was picked for it: the exercises
+    /// left out came back in the middle of it.
+    static func minutes(during session: Session? = nil, now: Date = .now) -> Int? {
         let raw = UserDefaults.standard.string(forKey: TrainingSettings.shortOnTimeKey) ?? ""
         let parts = raw.split(separator: "|")
-        guard parts.count == 2, String(parts[0]) == TrainingSettings.todayKey else { return nil }
-        return Int(parts[1])
+        guard parts.count == 2 else { return nil }
+        var days = [TrainingSettings.dayKey(now)]
+        if let session, !session.isFinished, !session.isStale(at: now) { days.append(TrainingSettings.dayKey(session.startedAt)) }
+        return days.contains(String(parts[0])) ? Int(parts[1]) : nil
     }
 
     static func setToday(_ minutes: Int?) {
@@ -224,7 +229,7 @@ struct TodayPlan {
         let base = day.exercises.map { slot in
             swaps[slot.id].flatMap { Program.exercise($0) } ?? travel[slot.id] ?? slot
         }
-        let short = ShortOnTime.todayMinutes.map { ShortOnTime.plan(base, minutes: $0) }
+        let short = ShortOnTime.minutes(during: session).map { ShortOnTime.plan(base, minutes: $0) }
         var doing: [String: Exercise] = [:]
         for (i, slot) in day.exercises.enumerated() {
             var ex = base[i].done(by: person)
@@ -237,6 +242,33 @@ struct TodayPlan {
 
     func exercise(for slot: Exercise) -> Exercise { doing[slot.id] ?? slot }
     func exercise(slotID: String) -> Exercise? { doing[slotID] }
+}
+
+// MARK: - The workout that's going
+
+extension Session {
+    /// Keeps the number of exercises right when the list changes during the workout: an edit of the program, or short on
+    /// time. One done before it was taken off the list still counts as done.
+    func matchExercises() {
+        guard !isFinished, !isStale else { return }
+        let listed = Set(TodayPlan(day: Program.day(of: self), session: self, person: personID).slots.map(\.id))
+        let total = listed.union(completedIDs).count
+        if totalCount != total { totalCount = total }
+    }
+
+    /// Does `choice` in place of `slot`: for this workout only, or in the program from now on.
+    func swap(_ slot: Exercise, for choice: Exercise, fromNowOn: Bool) {
+        if fromNowOn {
+            ProgramStore.shared.replace(slot, with: choice)
+            if Program.day(of: self).exercises.contains(where: { $0.id == choice.id }) {
+                swaps[slot.id] = nil
+                completedIDs = completedIDs.map { $0 == slot.id ? choice.id : $0 }
+                return
+            }
+            // This workout's day isn't in the program any more (another plan was picked since): only the workout changes.
+        }
+        swaps[slot.id] = choice.id == slot.id && !TrainingSettings.travelMode ? nil : choice.id
+    }
 }
 
 // MARK: - Gym music

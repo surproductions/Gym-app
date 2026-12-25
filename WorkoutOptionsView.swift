@@ -2,6 +2,8 @@ import SwiftUI
 
 /// The slider button on the Workout tab: progression, travel, missed days, short on time and music.
 struct WorkoutOptionsSheet: View {
+    /// The workout that's going, if any.
+    var session: Session? = nil
     @Environment(\.dismiss) private var dismiss
     @AppStorage(TrainingSettings.autoProgressKey) private var autoProgress = true
     @AppStorage(TrainingSettings.autoProgressSessionsKey) private var autoProgressSessions = 1
@@ -22,7 +24,7 @@ struct WorkoutOptionsSheet: View {
 
     private var shortBinding: Binding<Int> {
         Binding(
-            get: { _ = shortOnTimeRaw; return ShortOnTime.todayMinutes ?? 0 },
+            get: { _ = shortOnTimeRaw; return ShortOnTime.minutes(during: session) ?? 0 },
             set: {
                 ShortOnTime.setToday($0 == 0 ? nil : $0)
                 shortOnTimeRaw = UserDefaults.standard.string(forKey: TrainingSettings.shortOnTimeKey) ?? ""

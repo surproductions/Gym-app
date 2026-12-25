@@ -170,7 +170,7 @@ struct WorkoutNudgeWatcher: ViewModifier {
 
     private var activity: String {
         guard let s = session else { return "" }
-        return "\(s.id)-\(s.completedIDs.count)-\(s.isFinished)-\(loggedSetCount)"
+        return "\(s.id)-\(s.completedIDs.count)-\(s.totalCount)-\(s.isFinished)-\(loggedSetCount)"
     }
 
     func body(content: Content) -> some View {

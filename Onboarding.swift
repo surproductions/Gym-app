@@ -35,11 +35,11 @@ enum Onboarding {
         if let p = people.first(where: { $0.id.uuidString == activeID }) ?? people.first {
             person = p
         } else {
-            person = Person(name: "Me")
+            person = Person(name: Person.noName)
             context.insert(person)
         }
         let trimmed = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        person.name = trimmed.isEmpty ? (person.name.isEmpty ? "Me" : person.name) : trimmed
+        person.name = trimmed.isEmpty ? (person.name.isEmpty ? Person.noName : person.name) : trimmed
         if let goalLb, goalLb > 0 { person.goalWeight = goalLb }
         if let heightIn, heightIn > 0 { person.height = heightIn }
         if let birthYear { person.birthYear = birthYear }

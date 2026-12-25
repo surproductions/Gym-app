@@ -135,6 +135,7 @@ struct WorkoutView: View {
                 }
 
                 Section {
+                    if slots.isEmpty { emptyDay }
                     ForEach(slots) { slot in
                         let ex = effective(slot)
                         let auto = autoTarget(for: ex)
@@ -205,8 +206,8 @@ struct WorkoutView: View {
                             CenteredLabel("Finish workout", systemImage: "flag.checkered")
                         }
                         .buttonStyle(PrimaryButtonStyle(tint: day.color))
-                        .disabled(s.completedIDs.isEmpty)
-                        .opacity(s.completedIDs.isEmpty ? 0.45 : 1)
+                        .disabled(!hasStarted(s))
+                        .opacity(hasStarted(s) ? 1 : 0.45)
                         .listRowBackground(Color.clear)
                         .listRowInsets(EdgeInsets())
                     } footer: {
@@ -214,7 +215,7 @@ struct WorkoutView: View {
                     }
                     Section {
                         Button {
-                            withAnimation(Design.spring) { s.completedIDs = slots.map(\.id) }
+                            withAnimation(Design.spring) { markAllDone(s) }
                         } label: {
                             Label("Mark all exercises done", systemImage: "checkmark.circle")
                         }
@@ -236,7 +237,7 @@ struct WorkoutView: View {
                 }
             }
             .cleanSections()
-            .navigationTitle(person.map { "\($0.name)'s workout" } ?? "Workout")
+            .navigationTitle(person?.whose("workout") ?? "Workout")
             .themedBackground()
             .scrollDismissesKeyboard(.immediately)
             // The clock and Finish are in the workout card. Once that has scrolled away, a small box with the same
@@ -255,7 +256,8 @@ struct WorkoutView: View {
                     if let s = activeSession, staleSession == nil {
                         FloatingTimer(clock: clock) {
                             LiveTimerBar(session: s, tint: day.color, done: doneCount(s), total: slots.count,
-                                         now: currentSlot(in: s).map { effective($0).name }) { finish(s) }
+                                         now: currentSlot(in: s).map { effective($0).name },
+                                         canFinish: hasStarted(s)) { finish(s) }
                         }
                         .transition(.move(edge: .top).combined(with: .opacity))
                     }
@@ -293,7 +295,7 @@ struct WorkoutView: View {
                     .presentationDetents([.medium, .large])
             }
             .sheet(isPresented: $showOptions) {
-                WorkoutOptionsSheet()
+                WorkoutOptionsSheet(session: activeSession)
             }
             .modifier(WorkoutMoments(showRest: $showRestSheet, summary: $summary, tint: day.color, dayID: selectedDayID,
                                      onAddRest: { addRest(30) }, onSkipRest: { stopRest() }, onNewDay: pickNextDay))
@@ -336,9 +338,7 @@ struct WorkoutView: View {
             .navigationDestination(isPresented: $showCalisthenics) { CalisthenicsView() }
             .task(id: restEnd) { await watchRest() }
             .task(id: liveSignature) { syncLive() }
-            .onChange(of: shortOnTimeRaw) { _, _ in
-                if let s = activeSession { s.totalCount = slots.count }
-            }
+            .onChange(of: shortOnTimeRaw) { _, _ in activeSession?.matchExercises() }
             .task(id: prBanner) {
                 guard prBanner != nil else { return }
                 try? await Task.sleep(nanoseconds: 4_000_000_000)
@@ -362,6 +362,13 @@ struct WorkoutView: View {
     }
 
     // MARK: Pieces
+
+    /// A day just added in Edit program has nothing on it yet.
+    private var emptyDay: some View {
+        Label("No exercises on this day yet. Add some in Profile → Training → Edit program.", systemImage: "plus.circle")
+            .font(.subheadline)
+            .foregroundStyle(.secondary)
+    }
 
     /// Toolbar symbols fitted to the same box so they match in size.
     private func toolbarIcon(_ name: String) -> some View {
@@ -658,7 +665,7 @@ struct WorkoutView: View {
                         .minimumScaleFactor(0.6)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .accessibilityLabel("Workout time")
-                    FinishPill(done: done, total: slots.count, height: 44) { finish(s) }
+                    FinishPill(done: done, total: slots.count, height: 44, canFinish: hasStarted(s)) { finish(s) }
                 }
                 .tells(clock, live: true)
             }
@@ -691,6 +698,18 @@ struct WorkoutView: View {
     }
 
     private func doneCount(_ s: Session) -> Int { slots.filter { s.completedIDs.contains($0.id) }.count }
+
+    /// Something was ticked off or logged, so there's a workout to finish. (Three of four sets of the first exercise is one
+    /// too: with nothing ticked off yet it could only be thrown away.)
+    private func hasStarted(_ s: Session) -> Bool {
+        !s.completedIDs.isEmpty || slots.contains { !todaySets(for: effective($0)).isEmpty }
+    }
+
+    private func markAllDone(_ s: Session) {
+        // What was done before it was taken off today's list stays done.
+        let listed = slots.map(\.id)
+        s.completedIDs = s.completedIDs.filter { !listed.contains($0) } + listed
+    }
 
     /// Today's numbers, three across. The minutes are the clock above them.
     private func statsRow(_ s: Session, now: Date) -> some View {
@@ -740,6 +759,7 @@ struct WorkoutView: View {
                 .buttonStyle(PrimaryButtonStyle(tint: .orange, height: 44))
                 Button {
                     withAnimation(Design.spring) { s.startedAt = .now }
+                    s.matchExercises()
                 } label: {
                     CenteredLabel("Resume now", systemImage: "play.fill")
                 }
@@ -947,7 +967,7 @@ struct WorkoutView: View {
 
     private var shortMinutes: Int? {
         _ = shortOnTimeRaw
-        return ShortOnTime.todayMinutes
+        return ShortOnTime.minutes(during: activeSession)
     }
 
     private func setShortOnTime(_ minutes: Int?) {
@@ -997,20 +1017,9 @@ struct WorkoutView: View {
 
     private func applySwap(slot: Exercise, to choice: Exercise, permanent: Bool) {
         guard let p = person else { return }
-        if permanent {
-            ProgramStore.shared.replace(slot, with: choice)
-            if let s = activeSession {
-                var sw = s.swaps
-                sw[slot.id] = nil
-                s.swaps = sw
-                s.completedIDs = s.completedIDs.map { $0 == slot.id ? choice.id : $0 }
-            }
-            return
-        }
-        let s = activeSession ?? startSession(for: p)
-        var sw = s.swaps
-        sw[slot.id] = choice.id == slot.id && !travelMode ? nil : choice.id
-        s.swaps = sw
+        // From now on, with no workout going: the program is all there is to change.
+        if permanent, activeSession == nil { return ProgramStore.shared.replace(slot, with: choice) }
+        (activeSession ?? startSession(for: p)).swap(slot, for: choice, fromNowOn: permanent)
     }
 
     // MARK: Sets and PRs
@@ -1248,6 +1257,7 @@ struct WorkoutView: View {
     private func finish(_ s: Session) {
         focusedField = nil
         let done = workoutSummary(s)
+        s.matchExercises()
         s.endedAt = .now
         stopRest()
         WaterReminders.postWorkout()
@@ -2048,6 +2058,8 @@ struct FinishPill: View {
     let done: Int
     let total: Int
     var height: CGFloat = 36
+    /// Something is ticked off or logged.
+    let canFinish: Bool
     let onFinish: () -> Void
     @State private var confirmEarly = false
 
@@ -2059,11 +2071,11 @@ struct FinishPill: View {
                 .font(height > 40 ? Font.headline : Font.subheadline.weight(.bold))
                 .padding(.horizontal, height * 0.45)
                 .frame(height: height)
-                .background(done == 0 ? Color.secondary.opacity(0.2) : Color.green, in: Capsule())
-                .foregroundStyle(done == 0 ? Color.secondary : Color.white)
+                .background(canFinish ? Color.green : Color.secondary.opacity(0.2), in: Capsule())
+                .foregroundStyle(canFinish ? Color.white : Color.secondary)
         }
         .buttonStyle(PressableStyle())
-        .disabled(done == 0)
+        .disabled(!canFinish)
         .accessibilityLabel("Finish workout")
         .confirmationDialog("Finish this workout?", isPresented: $confirmEarly, titleVisibility: .visible) {
             Button("Finish workout", action: onFinish)
@@ -2151,6 +2163,7 @@ struct LiveTimerBar: View {
     let total: Int
     /// The exercise you're on, or nil when they're all done.
     let now: String?
+    let canFinish: Bool
     let onFinish: () -> Void
 
     var body: some View {
@@ -2180,7 +2193,7 @@ struct LiveTimerBar: View {
                     .lineLimit(1)
             }
             Spacer(minLength: 8)
-            FinishPill(done: done, total: total, onFinish: onFinish)
+            FinishPill(done: done, total: total, canFinish: canFinish, onFinish: onFinish)
         }
         .padding(.leading, 12).padding(.trailing, 14).padding(.vertical, 10)
         .modifier(FloatingBox())

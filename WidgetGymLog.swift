@@ -55,7 +55,7 @@ struct WidgetDisplay {
             short = s.nextShort
             title = s.nextTitle
             color = DayPalette.color(s.nextColor)
-            statusText = "Up next · \(s.nextCount) exercises"
+            statusText = "Up next · \(s.nextCount) exercise\(s.nextCount == 1 ? "" : "s")"
             statusIcon = "arrow.right.circle"
             nextShort = nil
         }

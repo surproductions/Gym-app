@@ -155,7 +155,7 @@ struct ContentView: View {
                     try? context.delete(model: FoodEntry.self)
                     try? context.delete(model: WaterEntry.self)
                     try? context.delete(model: Person.self)
-                    let me = Person(name: "Me", goalWeight: 160)
+                    let me = Person(name: Person.noName, goalWeight: 160)
                     context.insert(me)
                     activePersonID = me.id.uuidString
                     try? context.save()
@@ -163,7 +163,7 @@ struct ContentView: View {
                 }
                 #endif
                 if people.isEmpty {
-                    let me = Person(name: "Me", goalWeight: 160)
+                    let me = Person(name: Person.noName, goalWeight: 160)
                     context.insert(me)
                     activePersonID = me.id.uuidString
                 }
@@ -192,8 +192,11 @@ struct ContentView: View {
             .onChange(of: calendarNonce) { _, _ in sync() }
             .onChange(of: splitMode) { _, _ in sync() }
             .onChange(of: waterSignature) { _, _ in syncWater(); PhoneBridge.shared.pushContext() }
-            // The Watch shows weights in the same unit, and the same exercises.
-            .onChange(of: watchOptions) { _, _ in PhoneBridge.shared.pushContext() }
+            // The Watch shows weights in the same unit, and the same exercises. A workout that's going counts them too.
+            .onChange(of: watchOptions) { _, _ in
+                liveSession?.matchExercises()
+                PhoneBridge.shared.pushContext()
+            }
             // A new day while the app is open: what's up next, today's water and the reminders start over.
             .onReceive(NotificationCenter.default.publisher(for: UIApplication.significantTimeChangeNotification)) { _ in
                 DayClock.shared.refresh()
