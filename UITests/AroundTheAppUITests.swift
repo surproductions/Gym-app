@@ -61,24 +61,6 @@ final class AroundTheAppUITests: XCTestCase {
         return false
     }
 
-    // MARK: After an update
-
-    /// The data an older version left (see upgrade.sh), in the real app.
-    func testAfterAnUpdate() throws {
-        try only(in: "upgrade")
-        app.launchArguments = ["-dbgOffline", "YES"]
-        app.launch()
-        XCTAssertTrue(app.tabBars.buttons["Home"].waitForExistence(timeout: 30), "No tabs: is it asking to set up again?")
-        for tab in ["Home", "Workout", "Progress", "Food", "Calendar"] {
-            app.tabBars.buttons[tab].tap()
-            Thread.sleep(forTimeInterval: 2)
-            Gallery.shoot("\(tab), after the update")
-        }
-        app.tabBars.buttons["Workout"].tap()
-        let day = app.staticTexts["My push day"]
-        XCTAssertTrue(day.exists || app.buttons["Day 1"].exists || app.staticTexts.matching(NSPredicate(format: "label CONTAINS 'Day '")).count > 0)
-    }
-
     // MARK: Widgets
 
     /// Adds the widget that's `swipes` pages along in Gym Log's part of the widget gallery.

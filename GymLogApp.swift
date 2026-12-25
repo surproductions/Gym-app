@@ -89,7 +89,7 @@ struct ContentView: View {
     @AppStorage(TrainingSettings.autoProgressKey) private var autoProgress = true
     @AppStorage(TrainingSettings.autoProgressSessionsKey) private var autoProgressSessions = 1
     @AppStorage(ThemeSettings.key) private var themeID = Theme.classic.id
-    @State private var tab: AppTab = .home
+    @State private var tab = AppTab.first
     @AppStorage(Units.key) private var useKg = false
     /// The unit the tabs were last drawn in; they redraw when it changes (after Profile closes).
     @State private var drawnInKg = UserDefaults.standard.bool(forKey: Units.key)
@@ -523,7 +523,18 @@ struct ResumeAccessoryContent: View {
 #endif
 
 /// The tabs along the bottom. People, friends and settings live behind the profile picture at the top.
-enum AppTab: Hashable { case home, workout, progress, food, calendar }
+enum AppTab: String, Hashable {
+    case home, workout, progress, food, calendar
+
+    /// The tab the app opens on.
+    static var first: AppTab {
+        #if DEBUG
+        // The check of an update (Tools/probe/upgrade.sh) can't tap: it opens the app on each tab.
+        if let t = AppTab(rawValue: UserDefaults.standard.string(forKey: "dbgTab") ?? "") { return t }
+        #endif
+        return .home
+    }
+}
 
 /// Shared "who's lifting" switcher shown at the top of each tab when there's more than one person.
 struct PersonPicker: View {
