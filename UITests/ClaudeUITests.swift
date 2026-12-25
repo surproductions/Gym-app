@@ -108,7 +108,8 @@ final class ClaudeUITests: AppUITestCase {
         let app = launch("good", tab: "Home")
         app.buttons["Profile and settings"].firstMatch.tap()
         let training = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Training'")).firstMatch
-        XCTAssertTrue(training.waitForExistence(timeout: 10), "No Training in the profile")
+        XCTAssertTrue(app.navigationBars["Profile"].waitForExistence(timeout: 10), "Profile didn't open")
+        scrollTo(training, in: app, "Training in the profile")
         training.tap()
         let ask = button("Ask AI to pick a plan", in: app)
         XCTAssertTrue(ask.waitForExistence(timeout: 10))

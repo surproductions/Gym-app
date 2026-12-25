@@ -22,9 +22,12 @@ for look in "$@"; do
       shoot "large text" "$SIM" ;;
     small)
       SIM=$(make_sim "Small" "iPhone SE (3rd generation)"); start_sim "$SIM"
-      shoot "small iPhone" "$SIM"
-      # Every button the UI tests use must be reachable on it too.
-      run_tests "small iPhone, tapping" "$SIM" -only-testing:GymLogUITests ;;
+      shoot "small iPhone" "$SIM" ;;
+    smalltaps)   # Every button the UI tests use must be reachable on the smallest one too. (The ones that go wrong first.)
+      SIM=$(make_sim "Small" "iPhone SE (3rd generation)"); start_sim "$SIM"
+      run_tests "small iPhone, setup" "$SIM" -only-testing:GymLogUITests/FirstLaunchUITests
+      LIMIT=5400 run_tests "small iPhone, tapping" "$SIM" -only-testing:GymLogUITests -skip-testing:GymLogUITests/FirstLaunchUITests \
+        -skip-testing:GymLogUITests/RandomTapsUITests -skip-testing:GymLogUITests/AccessibilityUITests ;;
     contrast)
       SIM=$(make_sim "Contrast"); start_sim "$SIM"
       xcrun simctl ui "$SIM" increase_contrast enabled

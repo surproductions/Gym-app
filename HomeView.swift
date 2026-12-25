@@ -59,15 +59,13 @@ struct HomeView: View {
 private struct HomeSky: ViewModifier {
     let themeHasBackground: Bool
 
+    // The `if` is around the background only: around `content`, picking a theme would make a new Home, and Profile, which is
+    // open over it while a theme is picked, would close.
     func body(content: Content) -> some View {
-        if themeHasBackground {
-            content.themedBackground()
-        } else {
-            content
-                .scrollContentBackground(.hidden)
-                .background { SkyBackground() }
-                .environment(\.glassCards, true)
-        }
+        content
+            .scrollContentBackground(.hidden)
+            .background { if themeHasBackground { ThemeBackdrop() } else { SkyBackground() } }
+            .environment(\.glassCards, !themeHasBackground)
     }
 }
 

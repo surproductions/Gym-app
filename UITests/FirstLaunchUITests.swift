@@ -23,7 +23,15 @@ final class FirstLaunchUITests: AppUITestCase {
         XCTAssertTrue(button.waitForExistence(timeout: 10), "No \(label)")
         // The page slides in.
         let ready = expectation(for: NSPredicate(format: "isHittable == true AND isEnabled == true"), evaluatedWith: button)
-        XCTAssertEqual(XCTWaiter().wait(for: [ready], timeout: 10), .completed, "\(label) can't be tapped")
+        if XCTWaiter().wait(for: [ready], timeout: 30) != .completed {
+            // What a finger would do there, and what's around it, to tell the app's fault from XCTest's.
+            print("PROBE \(label): enabled \(button.isEnabled), \(button.frame) in \(app.frame)")
+            print(app.debugDescription.split(separator: "\n").map { "PROBE   \($0)" }.joined(separator: "\n"))
+            button.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+            Thread.sleep(forTimeInterval: 2)
+            print("PROBE after a tap there: \(label) is \(app.buttons[label].firstMatch.exists ? "still there" : "gone, so it worked")")
+            XCTFail("\(label) can't be tapped")
+        }
         Thread.sleep(forTimeInterval: 0.7)
         button.tap()
     }

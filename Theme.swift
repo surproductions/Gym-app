@@ -100,30 +100,35 @@ extension Color {
 /// Puts the theme's gradient behind a List, Form or ScrollView.
 struct ThemedBackground: ViewModifier {
     var fallback: Color? = nil
+
+    // One way to build the page, whatever the theme: with an `if` around `content`, picking a theme would make a new page,
+    // scrolled back to the top and without what was open on it.
+    func body(content: Content) -> some View {
+        content
+            // Pages opened from Home get their own background, so its glass cards (made for the sky) don't carry over.
+            .environment(\.glassCards, false)
+            .scrollContentBackground(.hidden)
+            .background { ThemeBackdrop() }
+    }
+}
+
+/// The theme's own gradient, or a soft wash of its accent color at the top fading into the canvas.
+struct ThemeBackdrop: View {
     @AppStorage(ThemeSettings.key) private var themeID = Theme.classic.id
 
-    func body(content: Content) -> some View {
+    var body: some View {
         let theme = Theme.named(themeID)
-        // Pages opened from Home get their own background, so its glass cards (made for the sky) don't carry over.
-        let content = content.environment(\.glassCards, false)
         if let bg = theme.background {
-            content
-                .scrollContentBackground(.hidden)
-                .background(LinearGradient(colors: bg, startPoint: .top, endPoint: .bottom).ignoresSafeArea())
+            LinearGradient(colors: bg, startPoint: .top, endPoint: .bottom).ignoresSafeArea()
         } else {
-            // Vibrant default: a soft wash of the accent color at the top fading into the canvas.
             let accent = theme.accent == .primary ? Color.gray : theme.accent
-            content
-                .scrollContentBackground(.hidden)
-                .background {
-                    ZStack(alignment: .top) {
-                        Design.canvas
-                        LinearGradient(colors: [accent.opacity(theme.id == "mono" ? 0.08 : 0.22), accent.opacity(0)],
-                                       startPoint: .top, endPoint: .bottom)
-                            .frame(height: 360)
-                    }
-                    .ignoresSafeArea()
-                }
+            ZStack(alignment: .top) {
+                Design.canvas
+                LinearGradient(colors: [accent.opacity(theme.id == "mono" ? 0.08 : 0.22), accent.opacity(0)],
+                               startPoint: .top, endPoint: .bottom)
+                    .frame(height: 360)
+            }
+            .ignoresSafeArea()
         }
     }
 }

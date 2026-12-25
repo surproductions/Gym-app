@@ -41,9 +41,12 @@ class AppUITestCase: XCTestCase {
     }
 
     func scrollTo(_ element: XCUIElement, in app: XCUIApplication, _ what: String) {
+        // Half a small iPhone's screen at a time, so nothing is passed by, starting above where a keyboard would be.
         var tries = 0
-        while !(element.exists && element.isHittable) && tries < 15 {
-            app.swipeUp(velocity: .slow)
+        while !(element.exists && element.isHittable) && tries < 25 {
+            app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.55))
+                .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2)),
+                       withVelocity: .default, thenHoldForDuration: 0.1)
             tries += 1
         }
         XCTAssertTrue(element.exists && element.isHittable, "Couldn't find \(what)")
