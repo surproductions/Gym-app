@@ -63,7 +63,7 @@ run_tests() {
   if [ "$left" -lt 120 ]; then echo "[$label] SKIPPED: no time left"; FAILED=$((FAILED + 1)); return 0; fi
   [ "$most" -gt "$left" ] && most=$left
   local log="$LOGS/$(echo "$label" | tr -c 'A-Za-z0-9\n' '-').log"
-  local start=$SECONDS
+  local start=$SECONDS began; began=$(date +%s)
   local tag; tag=$(printf '%s' "$label" | sed 's/[&|\\]/\\&/g')   # safe to put into sed: names of places have slashes
   limit "$most" xcodebuild -project GymLog.xcodeproj -scheme "${SCHEME:-GymLog}" -destination "platform=${PLATFORM:-iOS Simulator},id=$sim" ARCHS=arm64 \
     -derivedDataPath build CODE_SIGNING_ALLOWED=NO \
@@ -77,6 +77,11 @@ run_tests() {
   # A test that crashes never says "failed"; show why.
   grep -a -B4 -A40 -E "Fatal error|unexpected exit|Restarting after|EXC_|AddressSanitizer|ThreadSanitizer|runtime error" "$log" \
     | head -150 | sed "s|^|[$tag] |"
+  # And where it crashed. (macOS takes a moment to write the report.)
+  if grep -aqE "Restarting after|unexpected exit|crashed" "$log"; then
+    sleep 15
+    python3 Tools/probe/crashes.py "$label" "$began" || true
+  fi
   # (The Watch's log is in the Watch. With the Mac's clock moved, "the last minutes" isn't when the tests ran.)
   [ -n "${PLATFORM:-}${NO_COMPLAINTS:-}" ] || complaints "$label" "$sim" $((SECONDS - start))
   echo "[$label] took $((SECONDS - start)) s, exit $code"
