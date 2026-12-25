@@ -59,31 +59,33 @@ final class OddProgramsTests: ChangedAppTestCase {
     func testOddProgramsOnEveryScreen() {
         let ctx = container.mainContext
         for (what, days) in oddPrograms {
-            ProgramStore.shared.days = days
-            open(ContentView())
-            spin("\(what): the app", 1)
-            closeAll()
-            let s = start(days[0])
-            openAllTabs(top: .workout)
-            spin("\(what): a workout", 1)
-            for ex in days[0].exercises {
-                ctx.insert(SetEntry(personID: person.id, exerciseID: ex.id, setIndex: 1, weight: 100, reps: 8))
+            autoreleasepool {
+                ProgramStore.shared.days = days
+                open(ContentView())
+                spin("\(what): the app", 1)
+                closeAll()
+                let s = start(days[0])
+                openAllTabs(top: .workout)
+                spin("\(what): a workout", 1)
+                for ex in days[0].exercises {
+                    ctx.insert(SetEntry(personID: person.id, exerciseID: ex.id, setIndex: 1, weight: 100, reps: 8))
+                }
+                s.completedIDs = days[0].exercises.map(\.id)
+                spin("\(what): all of it done", 0.7)
+                s.matchExercises()
+                XCTAssertEqual(s.totalCount, days[0].exercises.count, what)
+                s.endedAt = .now
+                spin("\(what): finished", 0.7)
+                closeAll()
+                show("\(what): the day in the calendar", DayDetailSheet(date: .now, person: person), asSheet: true, seconds: 0.7)
+                show("\(what): its editor", NavigationStack { DayEditorView(day: .constant(days[0])) }, seconds: 0.7)
+                show("\(what): Edit program", NavigationStack { ProgramEditorView() }, seconds: 0.7)
+                show("\(what): Training", NavigationStack { TrainingSettingsView() }, seconds: 0.7)
+                for ex in days[0].exercises where ex.reps != "8" || ex.name.count > 100 || ex.name.isEmpty {
+                    show("\(what): \(ex.id) full screen", FocusScreen(ex), seconds: 0.4)
+                }
+                ctx.delete(s)
             }
-            s.completedIDs = days[0].exercises.map(\.id)
-            spin("\(what): all of it done", 0.7)
-            s.matchExercises()
-            XCTAssertEqual(s.totalCount, days[0].exercises.count, what)
-            s.endedAt = .now
-            spin("\(what): finished", 0.7)
-            closeAll()
-            show("\(what): the day in the calendar", DayDetailSheet(date: .now, person: person), asSheet: true, seconds: 0.7)
-            show("\(what): its editor", NavigationStack { DayEditorView(day: .constant(days[0])) }, seconds: 0.7)
-            show("\(what): Edit program", NavigationStack { ProgramEditorView() }, seconds: 0.7)
-            show("\(what): Training", NavigationStack { TrainingSettingsView() }, seconds: 0.7)
-            for ex in days[0].exercises where ex.reps != "8" || ex.name.count > 100 || ex.name.isEmpty {
-                show("\(what): \(ex.id) full screen", FocusScreen(ex), seconds: 0.4)
-            }
-            ctx.delete(s)
         }
     }
 

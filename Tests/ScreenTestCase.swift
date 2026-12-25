@@ -38,14 +38,23 @@ class ScreenTestCase: XCTestCase {
     /// Takes the screens down completely. A hidden window keeps its views alive, and they'd keep reacting to settings
     /// (like the active person) after this test's data is gone, crashing a later test.
     func closeAll() {
-        windows.forEach {
-            $0.isHidden = true
-            $0.rootViewController?.dismiss(animated: false)
-            $0.rootViewController = nil
+        // In a pool of its own, like `open`: otherwise they live on until the test ends, and every later step also pays for
+        // redrawing them.
+        autoreleasepool {
+            windows.forEach {
+                $0.isHidden = true
+                $0.rootViewController?.dismiss(animated: false)
+                $0.rootViewController = nil
+            }
+            windows = []
+            RunLoop.main.run(until: Date().addingTimeInterval(0.3))
         }
-        windows = []
-        RunLoop.main.run(until: Date().addingTimeInterval(0.3))
+        hosts.removeAll { $0.value == nil }
+        if !hosts.isEmpty { print("PROBE \(hosts.count) closed screens are still there") }
     }
+
+    private struct Weak { weak var value: UIViewController? }
+    private var hosts: [Weak] = []
 
     // MARK: Helpers
 
@@ -127,12 +136,15 @@ class ScreenTestCase: XCTestCase {
     /// Puts a view in a window of its own, until the test ends.
     @discardableResult
     func open<V: View>(_ view: V, store: ModelContainer? = nil) -> UIViewController {
-        let host = UIHostingController(rootView: view.modelContainer(store ?? container))
-        let window = UIWindow(frame: UIScreen.main.bounds)
-        window.rootViewController = host
-        window.makeKeyAndVisible()
-        windows.append(window)
-        return host
+        autoreleasepool {
+            let host = UIHostingController(rootView: view.modelContainer(store ?? container))
+            let window = UIWindow(frame: UIScreen.main.bounds)
+            window.rootViewController = host
+            window.makeKeyAndVisible()
+            windows.append(window)
+            hosts.append(Weak(value: host))
+            return host
+        }
     }
 
     /// Every tab at once, the way they're all alive in the app, with `top` in front.
