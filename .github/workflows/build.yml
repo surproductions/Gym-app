@@ -19,10 +19,14 @@ on:
         description: "Chase an intermittent failure: run only these tests (comma-separated, like GymLogTests/AllScreensTests/testOtherScreensOpen) 8 times, each on a freshly erased simulator (no IPA)"
         type: string
         default: ""
+      probe:
+        description: "Only run these extra checks from Tools/probe (comma-separated, like regions,clocks; no IPA)"
+        type: string
+        default: ""
 
 jobs:
   build:
-    if: ${{ !inputs.gallery && !inputs.screens && !inputs.repeat_tests }}
+    if: ${{ !inputs.gallery && !inputs.screens && !inputs.repeat_tests && !inputs.probe }}
     runs-on: macos-15
     permissions:
       contents: write   # to publish the IPA as a release download
@@ -120,7 +124,7 @@ jobs:
     # The tests still run (and report) when the build fails, but not when the run was cancelled: a cancelled run's
     # tests would hold the only Mac and leave the next build waiting until GitHub cancels it too.
     needs: build
-    if: ${{ !cancelled() }}
+    if: ${{ !cancelled() && !inputs.probe }}
     runs-on: macos-15
     steps:
       - uses: actions/checkout@v4
@@ -258,3 +262,36 @@ jobs:
           grep -B4 -A40 -E "Fatal error|unexpected exit|Restarting after|crashed|EXC_" test.log | head -120 || true
           # Exercise animation contact sheets (base64 JPEG), for reviewing the animations by eye.
           grep "^GALLERY" test.log || true
+
+  # The extra checks in Tools/probe, one after another. Each says at the end how many of its parts failed.
+  probe:
+    if: ${{ inputs.probe }}
+    runs-on: macos-15
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0   # the upgrade check builds an old version too
+
+      - name: Use Xcode 26
+        run: |
+          XC=$(ls -d /Applications/Xcode_26*.app 2>/dev/null | sort -V | tail -1)
+          if [ -z "$XC" ]; then echo "::error::No Xcode 26 on this runner."; exit 1; fi
+          sudo xcode-select -s "$XC/Contents/Developer"
+          xcodebuild -version
+
+      - name: Generate Xcode project
+        run: brew install xcodegen && xcodegen generate
+
+      - name: Run the checks
+        env:
+          PROBE: ${{ inputs.probe }}
+        run: |
+          failed=0
+          for p in $(echo "$PROBE" | tr ',' ' '); do
+            # "name" or "name:argument+argument"
+            name=${p%%:*}; args=${p#"$name"}
+            echo "######## $p"
+            bash "Tools/probe/$name.sh" $(echo "${args#:}" | tr '+' ' ') || failed=1
+          done
+          exit $failed
