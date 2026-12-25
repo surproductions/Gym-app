@@ -1,0 +1,53 @@
+#!/bin/bash
+# The Watch app on a simulated Watch paired with a simulated iPhone: what's logged on the Watch must be on the iPhone, and the
+# other way round. (Only while both are on: simulators don't have the queue for later.)
+. Tools/probe/lib.sh
+build_tests
+xcodebuild -project GymLog.xcodeproj -scheme GymLogWatch -destination "generic/platform=watchOS Simulator" ARCHS=arm64 \
+  -derivedDataPath build CODE_SIGNING_ALLOWED=NO build-for-testing > "$LOGS/watch-build.log" 2>&1 \
+  || { echo "---- the Watch app's tests don't build"; grep -E "error:" "$LOGS/watch-build.log" | sort -u | head -40; tail -20 "$LOGS/watch-build.log"; exit 1; }
+
+# The newest watchOS there is, and the newest Watch it can be.
+read -r WATCH_RUNTIME WATCH_TYPE <<< "$(xcrun simctl list runtimes available -j | python3 -c '
+import json, sys
+found = [r for r in json.load(sys.stdin)["runtimes"] if r.get("platform") == "watchOS"]
+if found:
+    newest = max(found, key=lambda r: [int(x) for x in r["version"].split(".")])
+    watches = [d["identifier"] for d in newest["supportedDeviceTypes"] if "Series" in d["name"]]
+    print(newest["identifier"], sorted(watches, key=lambda i: [int(p) if p.isdigit() else 0 for p in i.split("-")])[-1])')"
+[ -n "${WATCH_TYPE:-}" ] || { echo "PROBE this Mac has no simulated Watch"; xcrun simctl list runtimes; exit 1; }
+echo "PROBE Watch: $WATCH_TYPE, $WATCH_RUNTIME"
+PHONE=$(make_sim "Phone")
+WATCH=$(xcrun simctl create "Watch" "$WATCH_TYPE" "$WATCH_RUNTIME")
+PAIR=$(xcrun simctl pair "$WATCH" "$PHONE")
+xcrun simctl pair_activate "$PAIR"
+start_sim "$PHONE"
+start_sim "$WATCH"
+xcrun simctl list pairs
+
+ID=com.surproductions.gymlog
+APP=build/Build/Products/Debug-iphonesimulator/GymLog.app
+xcrun simctl install "$PHONE" "$APP"
+xcrun simctl install "$WATCH" "$APP/Watch/GymLogWatch.app"
+open_phone() { xcrun simctl launch "$PHONE" $ID -dbgOffline YES -autoRest NO -restFullScreen NO -onboardingDone YES "$@" >/dev/null; sleep 8; }
+phone_data() { sqlite3 "$(xcrun simctl get_app_container "$PHONE" $ID data)/Library/Application Support/default.store" "$1"; }
+
+open_phone -dbgReset YES
+shoot_sim "$PHONE" 900 "iPhone, before"
+SCHEME=GymLogWatch PLATFORM="watchOS Simulator" TEST_RUNNER_GALLERY_FROM=920 \
+  run_tests "on the Watch" "$WATCH" -only-testing:GymLogWatchUITests/WatchAppUITests/test1LoggingOnTheWatch
+shoot_sim "$PHONE" 901 "iPhone, after logging on the Watch"
+LOGGED=$(grep -ao "PROBE sets logged on the Watch: [0-9]*" "$LOGS/on-the-Watch.log" | grep -o "[0-9]*$" | head -1)
+SETS=$(phone_data "select count(*) from ZSETENTRY"); WATER=$(phone_data "select count(*) || ' drinks, ' || cast(sum(ZOUNCES) as int) || ' oz' from ZWATERENTRY")
+WORKOUTS=$(phone_data "select count(*) || ' workouts, ' || sum(ZENDEDAT is null) || ' going' from ZSESSION")
+echo "PROBE on the iPhone now: $SETS sets, $WATER, $WORKOUTS"
+[ "$SETS" = "${LOGGED:-none}" ] || { echo "PROBE FAILED: ${LOGGED:-no} sets were logged on the Watch"; FAILED=$((FAILED + 1)); }
+[ "$WATER" = "2 drinks, 24 oz" ] || { echo "PROBE FAILED: the Watch added 2 drinks, 24 oz"; FAILED=$((FAILED + 1)); }
+[ "$WORKOUTS" = "1 workouts, 1 going" ] || { echo "PROBE FAILED: the Watch started one workout"; FAILED=$((FAILED + 1)); }
+
+TEST_RUNNER_CHECK=watch TEST_RUNNER_GALLERY_FROM=940 \
+  run_tests "on the iPhone" "$PHONE" -only-testing:GymLogUITests/AroundTheAppUITests/testAfterLoggingOnTheWatch
+open_phone
+SCHEME=GymLogWatch PLATFORM="watchOS Simulator" TEST_RUNNER_GALLERY_FROM=960 \
+  run_tests "back on the Watch" "$WATCH" -only-testing:GymLogWatchUITests/WatchAppUITests/test2WhatTheIPhoneDid
+finish

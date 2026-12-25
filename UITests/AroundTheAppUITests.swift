@@ -198,6 +198,31 @@ final class AroundTheAppUITests: XCTestCase {
         Thread.sleep(forTimeInterval: 2)
     }
 
+    // MARK: The Watch
+
+    /// After logging on the Watch (see watch.sh): the workout it started is going here too. Then a set and a drink for it to
+    /// show.
+    func testAfterLoggingOnTheWatch() throws {
+        try only(in: "watch")
+        launch(empty: false, ["-autoRest", "NO", "-restFullScreen", "NO", "-onboardingDone", "YES"])
+        _ = answer(["Allow"], timeout: 4)
+        app.tabBars.buttons["Workout"].tap()
+        XCTAssertTrue(app.buttons["Finish workout"].firstMatch.waitForExistence(timeout: 10), "The Watch's workout isn't going here")
+        Gallery.shoot("Workout, after logging on the Watch")
+        let set = app.buttons["Log set 1"].firstMatch
+        scrollTo(set)
+        set.tap()
+        XCTAssertTrue(app.buttons["Log set 2"].firstMatch.waitForExistence(timeout: 10))
+        app.tabBars.buttons["Food"].tap()
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS '24 oz'")).firstMatch.waitForExistence(timeout: 10), "The Watch's water isn't here")
+        let glass = app.buttons.matching(NSPredicate(format: "label ENDSWITH '8 oz'")).firstMatch
+        scrollTo(glass)
+        glass.tap()
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS '32 oz'")).firstMatch.waitForExistence(timeout: 10))
+        // On disk before the app is stopped.
+        Thread.sleep(forTimeInterval: 4)
+    }
+
     // MARK: Permissions
 
     /// Saying yes to Apple Health, then logging a walk. (AroundTheAppTests.testAppleHealth goes on from here.)

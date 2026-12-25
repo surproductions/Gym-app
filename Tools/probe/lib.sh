@@ -29,12 +29,21 @@ build_tests() {
   echo "options: $*" > build/.probe
 }
 
-# run_tests LABEL SIMULATOR [xcodebuild options]: runs tests and shows what matters, each line with the label.
+# shoot_sim ID PAGE NAME: prints a simulator's screen the way the tests print theirs (see UITests/Gallery.swift).
+shoot_sim() {
+  xcrun simctl io "$1" screenshot --type=png "$LOGS/screen.png" >/dev/null 2>&1 || { echo "PROBE no picture of $3"; return; }
+  sips -s format jpeg -s formatOptions 60 -Z 1300 "$LOGS/screen.png" --out "$LOGS/screen.jpg" >/dev/null
+  echo "GALLERY name p$2 $3"
+  base64 -i "$LOGS/screen.jpg" | tr -d '\n' | fold -w 3000 | awk -v p="$2" '{ print "GALLERY p" p " c" NR - 1 " " $0 }'
+}
+
+# run_tests LABEL SIMULATOR [xcodebuild options]: runs tests and shows what matters, each line with the label. For the Watch
+# app's, set SCHEME and PLATFORM.
 run_tests() {
   local label=$1 sim=$2; shift 2
   local log="$LOGS/$(echo "$label" | tr -c 'A-Za-z0-9\n' '-').log"
   local start=$SECONDS
-  xcodebuild -project GymLog.xcodeproj -scheme GymLog -destination "platform=iOS Simulator,id=$sim" ARCHS=arm64 \
+  xcodebuild -project GymLog.xcodeproj -scheme "${SCHEME:-GymLog}" -destination "platform=${PLATFORM:-iOS Simulator},id=$sim" ARCHS=arm64 \
     -derivedDataPath build CODE_SIGNING_ALLOWED=NO \
     -test-timeouts-enabled YES -default-test-execution-time-allowance 180 -maximum-test-execution-time-allowance 600 \
     "$@" test-without-building > "$log" 2>&1

@@ -151,7 +151,9 @@ targets:
       properties:
         com.apple.developer.healthkit: true
         com.apple.developer.healthkit.access: []
-    scheme: {}
+    scheme:
+      testTargets:
+        - GymLogWatchUITests
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: $(GYMLOG_APP_ID).watchkitapp
@@ -187,4 +189,17 @@ targets:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.surproductions.gymlog.uitests
+        GENERATE_INFOPLIST_FILE: YES
+  # Taps through the Watch app, on a simulated Watch paired with a simulated iPhone (see Tools/probe/watch.sh).
+  GymLogWatchUITests:
+    type: bundle.ui-testing
+    platform: watchOS
+    deploymentTarget: "10.0"
+    sources:
+      - path: WatchUITests
+    dependencies:
+      - target: GymLogWatch
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.surproductions.gymlog.watchuitests
         GENERATE_INFOPLIST_FILE: YES
