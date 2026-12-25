@@ -229,7 +229,7 @@ final class WidgetTests: XCTestCase {
                         fits(view(GymEntry(date: now, snap: s.snap)), .systemMedium, phone.medium, phone, "\(what): \(s.name)")
                     }
                     shoot("\(what) \(from / 4 + 1), \(phone.name)", VStack(alignment: .leading, spacing: 10) {
-                        ForEach(four.indices, id: \.self) { i in
+                        ForEach(four.indices, id: \.self) { [self] i in
                             caption(four[i].name)
                             HStack(spacing: 10) {
                                 tile(view(GymEntry(date: now, snap: four[i].snap)), .systemSmall, small, phone)
@@ -252,7 +252,7 @@ final class WidgetTests: XCTestCase {
             }
             shoot("Water and Lock Screen widgets, \(phone.name)", VStack(alignment: .leading, spacing: 10) {
                 LazyVGrid(columns: [GridItem(.fixed(phone.small + 100), alignment: .leading), GridItem(.fixed(phone.small + 80), alignment: .leading)], alignment: .leading, spacing: 10) {
-                    ForEach(water.indices, id: \.self) { i in
+                    ForEach(water.indices, id: \.self) { [self] i in
                         VStack(alignment: .leading) {
                             caption(water[i].name)
                             HStack(alignment: .top) {
@@ -261,7 +261,7 @@ final class WidgetTests: XCTestCase {
                             }
                         }
                     }
-                    ForEach(lifts.indices, id: \.self) { i in
+                    ForEach(lifts.indices, id: \.self) { [self] i in
                         VStack(alignment: .leading) {
                             caption(lifts[i].name)
                             tile(WorkoutWidgetView(entry: GymEntry(date: now, snap: lifts[i].snap)), .accessoryRectangular, phone.rectangle, phone)
@@ -276,7 +276,7 @@ final class WidgetTests: XCTestCase {
                 XCTAssertLessThanOrEqual(tall, 160, "Lock Screen, \(name): too tall on a \(phone.name)")
             }
             shoot("Lock Screen, \(phone.name)", VStack(alignment: .leading, spacing: 8) {
-                ForEach(banners.indices, id: \.self) { i in
+                ForEach(banners.indices, id: \.self) { [self] i in
                     caption(banners[i].0)
                     WorkoutLockScreenView(info: banners[i].1, stale: banners[i].2)
                         .dynamicTypeSize(phone.text)
