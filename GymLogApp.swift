@@ -60,11 +60,13 @@ struct ContentView: View {
     @Environment(\.scenePhase) private var scenePhase
     @Query(sort: \Person.createdAt) private var people: [Person]
     @Query private var sessions: [Session]
-    @Query(sort: \WeightEntry.date) private var entries: [WeightEntry]
+    // Only the latest of what piles up over the years: this view is redrawn, and these are read again, after every set. What
+    // needs all of them (the weekly recap, friends) gets them itself with `every`.
+    @Query(ContentView.latest(\WeightEntry.date)) private var entries: [WeightEntry]
     @Query(sort: \BodyWeight.date) private var bodies: [BodyWeight]
-    @Query(sort: \SetEntry.date) private var loggedSets: [SetEntry]
-    @Query(sort: \FoodEntry.date) private var foods: [FoodEntry]
-    @Query(sort: \WaterEntry.date) private var water: [WaterEntry]
+    @Query(ContentView.latest(\SetEntry.date)) private var loggedSets: [SetEntry]
+    @Query(ContentView.latest(\FoodEntry.date)) private var foods: [FoodEntry]
+    @Query(ContentView.latest(\WaterEntry.date)) private var water: [WaterEntry]
     @AppStorage(WaterSettings.remindersKey) private var waterReminders = false
     @AppStorage(WaterSettings.startKey) private var waterStart = 8 * 60
     @AppStorage(WaterSettings.endKey) private var waterEnd = 22 * 60
@@ -109,7 +111,7 @@ struct ContentView: View {
             .modifier(MinimizeTabBarOnScroll())
             .modifier(ResumeAccessory(session: liveSession, show: tab != .workout) { tab = .workout })
             // Finish / still-working-out reminders for the open workout (they arrive even with the app closed).
-            .modifier(WorkoutNudgeWatcher(session: liveSession, loggedSetCount: loggedSets.count, tab: $tab))
+            .modifier(WorkoutNudgeWatcher(session: liveSession, loggedSets: "\(loggedSets.count)-\(loggedSets.first?.date.timeIntervalSince1970 ?? 0)", tab: $tab))
             // No scroll bars anywhere, for a cleaner look.
             .scrollIndicators(.hidden)
             // Tapping a number field selects its number, so typing replaces it (8 → 12) instead of adding to it (128).
@@ -296,9 +298,20 @@ struct ContentView: View {
 
     /// Uploads what friends can see (only for people who turned on sharing).
     private func pushFriends() async {
-        await FriendsSync.push(people: people, sessions: sessions, sets: loggedSets, weights: entries,
-                               bodies: bodies, foods: foods, water: water)
+        guard people.contains(where: { FriendsIdentity.secret(for: $0.id) != nil }) else { return }
+        await FriendsSync.push(people: people, sessions: sessions, sets: every(), weights: every(),
+                               bodies: bodies, foods: every(), water: every())
     }
+
+    /// The newest first: enough for today, and to see that something was logged.
+    private nonisolated static func latest<T: PersistentModel>(_ date: KeyPath<T, Date> & Sendable) -> FetchDescriptor<T> {
+        var d = FetchDescriptor<T>(sortBy: [SortDescriptor(date, order: .reverse)])
+        d.fetchLimit = 200
+        return d
+    }
+
+    /// All there is of something.
+    private func every<T: PersistentModel>(_ d: FetchDescriptor<T> = FetchDescriptor<T>()) -> [T] { (try? context.fetch(d)) ?? [] }
 
     /// Changes whenever a workout starts, finishes, or gets ticked.
     private var sessionSignature: String {
@@ -308,17 +321,16 @@ struct ContentView: View {
 
     /// Changes whenever any logged data changes.
     private var dataSignature: String {
-        // Added up for the latest entries only, and counted for all: this is worked out with every redraw, and over years of
-        // entries that took longer than drawing. Something older that's corrected goes along with the next change, and into
-        // the backup made when the app is left.
-        let latest = 200
-        let w = entries.suffix(latest).reduce(0.0) { $0 + $1.weight + $1.date.timeIntervalSince1970 }
-        let b = bodies.suffix(latest).reduce(0.0) { $0 + $1.weight + $1.date.timeIntervalSince1970 }
-        let setSum: Double = loggedSets.suffix(latest).reduce(0) { $0 + $1.weight * Double($1.reps) }
+        // These are the latest entries. Something older that's corrected goes along with the next change, and into the backup
+        // made when the app is left. The dates tell a new entry that's the same as the one it pushes out.
+        func dates(_ all: [Date]) -> Double { all.reduce(0) { $0 + $1.timeIntervalSince1970 } }
+        let w = entries.reduce(0.0) { $0 + $1.weight } + dates(entries.map(\.date))
+        let b = bodies.reduce(0.0) { $0 + $1.weight } + dates(bodies.map(\.date))
+        let setSum: Double = loggedSets.reduce(0) { $0 + $1.weight * Double($1.reps) } + dates(loggedSets.map(\.date))
         let names = people.map(\.name).joined()
-        let waterSum: Double = water.suffix(latest).reduce(0) { $0 + $1.ounces }
+        let waterSum: Double = water.reduce(0) { $0 + $1.ounces } + dates(water.map(\.date))
         // A meal corrected afterwards counts too, not only a new one.
-        let foodSum: Double = foods.suffix(latest).reduce(0) { $0 + $1.calories + $1.protein }
+        let foodSum: Double = foods.reduce(0) { $0 + $1.calories + $1.protein } + dates(foods.map(\.date))
         return "\(sessionSignature)#\(entries.count)-\(w)#\(bodies.count)-\(b)#\(names)#\(loggedSets.count)-\(setSum)#\(foods.count)-\(foodSum)#\(water.count)-\(waterSum)"
     }
 
@@ -381,8 +393,9 @@ struct ContentView: View {
         let bw = latestBodyWeight(p)
         let workouts = Set(sessions.filter { $0.personID == p.id && $0.isFinished && week.contains($0.startedAt) }
             .map { cal.startOfDay(for: $0.startedAt) }).count
-        let mineWater = water.of(p)
-        let mineFood = foods.of(p)
+        let from = week.start
+        let mineWater = every(FetchDescriptor<WaterEntry>(predicate: #Predicate { $0.date >= from })).of(p)
+        let mineFood = every(FetchDescriptor<FoodEntry>(predicate: #Predicate { $0.date >= from })).of(p)
         let protein = p.proteinTarget ?? FoodTargets.suggestedProtein(person: p, goal: p.goalWeight, bodyWeight: bw)
         var waterDays = 0, proteinDays = 0
         for i in 0..<7 {
@@ -395,7 +408,7 @@ struct ContentView: View {
         let weights = bodies.filter { $0.personID == p.id && week.contains($0.date) }.sorted { $0.date < $1.date }
         let change = weights.count >= 2 ? weights.last!.weight - weights.first!.weight : nil
         // Grouped first, so years of sets are gone through once and not once per exercise.
-        let mine = Dictionary(grouping: loggedSets.of(p), by: \.exerciseID)
+        let mine = Dictionary(grouping: every(FetchDescriptor<SetEntry>()).of(p), by: \.exerciseID)
         let prs = mine.filter { id, sets in
             let thisWeek = sets.filter { week.contains($0.date) }
             guard !thisWeek.isEmpty, let ex = Program.exercise(id)?.done(by: p.id) else { return false }

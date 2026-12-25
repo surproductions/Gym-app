@@ -24,6 +24,8 @@ class ScreenTestCase: XCTestCase {
                                        FoodEntry.self, WaterEntry.self,
                                        configurations: ModelConfiguration(isStoredInMemoryOnly: true))
         person = fill(container.mainContext)
+        // On disk already, as it is on an iPhone: the first save of thousands of entries redraws every screen that's open.
+        try container.mainContext.save()
         UserDefaults.standard.set(person.id.uuidString, forKey: "activePersonID")
         if Self.patience == 1 { MainThreadWatchdog.start() }
         // Like the app at launch: the graphics driver loads in the background, before a screen needs it. The first

@@ -162,7 +162,8 @@ enum WorkoutNudges {
 /// ticked, cleared when it's finished, and switching to the Workout tab when a reminder is tapped.
 struct WorkoutNudgeWatcher: ViewModifier {
     let session: Session?
-    let loggedSetCount: Int
+    /// Changes with every set.
+    let loggedSets: String
     @Binding var tab: AppTab
     @Environment(\.scenePhase) private var scenePhase
     @AppStorage(WorkoutNudges.onKey) private var on = true
@@ -170,7 +171,7 @@ struct WorkoutNudgeWatcher: ViewModifier {
 
     private var activity: String {
         guard let s = session else { return "" }
-        return "\(s.id)-\(s.completedIDs.count)-\(s.totalCount)-\(s.isFinished)-\(loggedSetCount)"
+        return "\(s.id)-\(s.completedIDs.count)-\(s.totalCount)-\(s.isFinished)-\(loggedSets)"
     }
 
     func body(content: Content) -> some View {
