@@ -44,17 +44,23 @@ final class IconAndSharingUITests: AppUITestCase {
         func icon() -> String {
             app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'App icon'")).allElementsBoundByIndex.last { $0.isHittable }?.label ?? "nothing"
         }
-        // Back to the first row, and no further: one more swipe closes the whole window.
+        // Back to the first rows in short, slow steps: a whole swipe at the top closes the window.
         func toTheTop() {
-            var tries = 0
-            while !(toggle.exists && toggle.isHittable) && tries < 10 { app.swipeDown(velocity: .slow); tries += 1 }
+            for _ in 0..<25 where icon() == "nothing" {
+                app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+                    .press(forDuration: 0.05, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.62)),
+                           withVelocity: .slow, thenHoldForDuration: 0.2)
+            }
             Thread.sleep(forTimeInterval: 1)
         }
+        let page = app.navigationBars["Theme"]
         let mono = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Mono'")).firstMatch
         scrollTo(mono, in: app, "the Mono theme")
         mono.tap()
         iconMessage(app)
+        XCTAssertTrue(page.exists, "Picking a theme closed the page")
         toTheTop()
+        XCTAssertTrue(page.exists, "Scrolling back up closed the page")
         Gallery.shoot("A theme with its icon")
         XCTAssertTrue(icon().contains("Mono"), "The list still says “\(icon())”")
 
@@ -66,6 +72,7 @@ final class IconAndSharingUITests: AppUITestCase {
         crimson.tap()
         Thread.sleep(forTimeInterval: 2)
         XCTAssertFalse(app.alerts.firstMatch.exists || springboard.alerts.firstMatch.exists, "The icon changed anyway")
+        XCTAssertTrue(page.exists, "Picking a theme closed the page")
         toTheTop()
         XCTAssertTrue(icon().contains("Mono"), "The icon changed anyway: “\(icon())”")
     }
