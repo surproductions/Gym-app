@@ -16,14 +16,20 @@ struct GymProvider: TimelineProvider {
     }
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<GymEntry>) -> Void) {
-        let cal = Calendar.current
-        let now = Date.now
-        let tomorrow = cal.startOfDay(for: cal.date(byAdding: .day, value: 1, to: now) ?? now)
-        // Refresh at midnight so "done today" rolls over to the next workout.
-        let snap = WidgetSnapshot.load()
-        completion(Timeline(entries: [GymEntry(date: now, snap: snap), GymEntry(date: tomorrow, snap: snap)],
-                            policy: .after(tomorrow)))
+        let snap = WidgetSnapshot.load(), dates = Self.dates(from: .now)
+        completion(Timeline(entries: dates.map { GymEntry(date: $0, snap: snap) }, policy: .after(dates[1])))
     }
+
+    /// Now, and at midnight, so "done today" rolls over to the next workout.
+    static func dates(from now: Date) -> [Date] {
+        let cal = Calendar.current
+        return [now, cal.startOfDay(for: cal.date(byAdding: .day, value: 1, to: now) ?? now)]
+    }
+}
+
+extension View {
+    /// Widgets don't grow with their text and can't be scrolled: anything bigger than this would only be cut off.
+    func widgetText() -> some View { dynamicTypeSize(...DynamicTypeSize.xxxLarge) }
 }
 
 /// What the widget should show for the entry's date.
@@ -82,6 +88,7 @@ struct GymWidgetView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             }
         }
+        .widgetText()
         .containerBackground(for: .widget) {
             LinearGradient(colors: [Color(red: 0.13, green: 0.16, blue: 0.20),
                                     Color(red: 0.05, green: 0.06, blue: 0.08)],
@@ -104,6 +111,7 @@ struct GymWidgetView: View {
                 .font(.caption2.weight(.semibold))
                 .foregroundStyle(.white.opacity(0.85))
                 .lineLimit(1)
+                .minimumScaleFactor(0.55)
             Spacer(minLength: 0)
             weekDots(d)
         }
@@ -130,6 +138,7 @@ struct GymWidgetView: View {
                     .font(.caption)
                     .foregroundStyle(.white.opacity(0.7))
                     .lineLimit(1)
+                    .minimumScaleFactor(0.7)
                 Spacer(minLength: 0)
                 WaterRow(water: WidgetWater(entry.snap, at: entry.date))
             }
@@ -145,6 +154,7 @@ struct GymWidgetView: View {
                     .frame(width: 10, height: 10)
             }
         }
+        .accessibilityElement()
         .accessibilityLabel("\(d.weekDone) of \(d.weekTarget) workouts this week")
     }
 }

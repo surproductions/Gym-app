@@ -87,20 +87,7 @@ final class WatchAppUITests: XCTestCase {
         XCTAssertTrue(second.label.contains("1/"), "The iPhone's set isn't here: \(second.label)")
     }
 
-    /// Prints the screen into the log, like UITests/Gallery.swift.
-    private static var page = Int(ProcessInfo.processInfo.environment["GALLERY_FROM"] ?? "") ?? 0
     private static func shoot(_ name: String) {
-        let b64 = XCUIScreen.main.screenshot().pngRepresentation.base64EncodedString()
-        print("GALLERY name p\(page) \(name)")
-        for _ in 0..<2 {
-            var i = b64.startIndex, n = 0
-            while i < b64.endIndex {
-                let j = b64.index(i, offsetBy: 3000, limitedBy: b64.endIndex) ?? b64.endIndex
-                print("GALLERY p\(page) c\(n) \(b64[i..<j])")
-                i = j
-                n += 1
-            }
-        }
-        page += 1
+        GalleryLog.add(XCUIScreen.main.screenshot().image, name, quality: 0.8)
     }
 }

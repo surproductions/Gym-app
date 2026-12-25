@@ -41,6 +41,12 @@ enum SnapshotWriter {
     static func update(people: [Person], sessions: [Session], activePersonID: String, trainingDays: Set<Int>,
                        waterOz: Double = 0, waterGoalOz: Double = 0) {
         guard let person = people.first(where: { $0.id.uuidString == activePersonID }) ?? people.first else { return }
+        snapshot(for: person, sessions: sessions, trainingDays: trainingDays, waterOz: waterOz, waterGoalOz: waterGoalOz).save()
+        WidgetCenter.shared.reloadAllTimelines()
+    }
+
+    static func snapshot(for person: Person, sessions: [Session], trainingDays: Set<Int>,
+                         waterOz: Double = 0, waterGoalOz: Double = 0) -> WidgetSnapshot {
         let cal = Calendar.current
         let finished = Planner.finishedSorted(sessions, personID: person.id)
         let next = Planner.nextDay(finished: finished)
@@ -76,15 +82,12 @@ enum SnapshotWriter {
         )
         snap.live = live == nil ? nil : WidgetSnapshot.load()?.live
         if TrainingSettings.splitMode == .weekdays {
-            // Two weeks, for a phone the app isn't opened on. At noon, so it's still that day after a flight.
-            let noon = cal.startOfDay(for: .now).addingTimeInterval(12 * 3600)
-            snap.ahead = (1...14).compactMap { cal.date(byAdding: .day, value: $0, to: noon) }.map {
-                let day = MissedDays.weekdayDay(for: $0, trainingDays: trainingDays)
-                return .init(day: $0, short: day.short, title: day.title, color: Program.index(of: day.id), count: day.exercises.count)
+            snap.weekdays = (1...7).map {
+                let day = MissedDays.weekdayDay($0, trainingDays: trainingDays)
+                return .init(short: day.short, title: day.title, color: Program.index(of: day.id), count: day.exercises.count)
             }
         }
-        snap.save()
-        WidgetCenter.shared.reloadAllTimelines()
+        return snap
     }
 }
 

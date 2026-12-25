@@ -13,12 +13,12 @@ final class ScreenshotTests: XCTestCase {
     private var person: Person!
     /// The checks in Tools/probe take the same screens on several phones in one go, each with numbers of its own.
     private let firstPage = Int(ProcessInfo.processInfo.environment["GALLERY_FROM"] ?? "") ?? 0
-    private lazy var page = firstPage
 
     override func setUp() async throws {
         container = try ModelContainer(for: Person.self, Session.self, WeightEntry.self, BodyWeight.self, SetEntry.self,
                                        FoodEntry.self, WaterEntry.self,
                                        configurations: ModelConfiguration(isStoredInMemoryOnly: true))
+        GalleryLog.page = firstPage
         person = Seed.fill(container.mainContext)
         person.name = "Alex"
         UserDefaults.standard.set(person.id.uuidString, forKey: "activePersonID")
@@ -69,19 +69,7 @@ final class ScreenshotTests: XCTestCase {
         }
         window.isHidden = true
         window.rootViewController = nil
-        guard let data = image.jpegData(compressionQuality: 0.7) else { return XCTFail("No image for \(name)") }
-        let b64 = data.base64EncodedString()
-        print("GALLERY name p\(page) \(name)\(dark ? " (dark)" : "")")
-        for _ in 0..<2 {
-            var i = b64.startIndex, n = 0
-            while i < b64.endIndex {
-                let j = b64.index(i, offsetBy: 3000, limitedBy: b64.endIndex) ?? b64.endIndex
-                print("GALLERY p\(page) c\(n) \(b64[i..<j])")
-                i = j
-                n += 1
-            }
-        }
-        page += 1
+        XCTAssertTrue(GalleryLog.add(image, name + (dark ? " (dark)" : ""), quality: 0.7), "No image for \(name)")
     }
 
     private func firstScrollView(in view: UIView) -> UIScrollView? {
@@ -116,12 +104,12 @@ final class ScreenshotTests: XCTestCase {
         for count in [1, 3] {
             shoot("Log a meal, photos: \(count)", SheetHost(content: MealLogSheet(person: person, photos: Array(plates.prefix(count)))), dark: count == 3)
         }
-        XCTAssertGreaterThan(page, 0)
+        XCTAssertGreaterThan(GalleryLog.page, firstPage)
     }
 
     /// Screens with the 3D figure on them. It takes a moment to get ready.
     func testFigureScreens() throws {
-        page = firstPage + 200
+        GalleryLog.page = firstPage + 200
         FigureArtist.warmUp()
         for (name, dark) in [("Bench press", true), ("Lat pulldown", false), ("Barbell squat", true)] {
             shoot("Form tips: \(name)", SheetHost(content: FormTipsSheet(exercise: .custom(name: name))), dark: dark, after: 5)
@@ -218,7 +206,7 @@ final class ScreenshotTests: XCTestCase {
 
     /// Everything about friends, with the sample ones of the stand-in for the server.
     func testFriendsScreens() throws {
-        page = firstPage + 300
+        GalleryLog.page = firstPage + 300
         Keychain.inMemory = [:]
         let server = FakeFriends()
         FakeServers.answer = { server.reply(to: $0, $1) }
@@ -265,7 +253,7 @@ final class ScreenshotTests: XCTestCase {
 
     /// The smaller screens: profile menu, settings, rest timer, timed exercise, finishing, body weight.
     func testMoreScreens() {
-        page = firstPage + 100
+        GalleryLog.page = firstPage + 100
         let ex = Program.days[0].exercises[0]
         let pull = Program.allExercises.first { $0.id == "pullup" } ?? ex
         shoot("Pull-ups: assisted and added", LoadRows(pull: pull), dark: true)

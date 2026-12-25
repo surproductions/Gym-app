@@ -46,11 +46,11 @@ struct WidgetSnapshot: Codable {
     var waterInML: Bool? = nil
     // the workout going on right now (nil when none)
     var live: LiveWorkoutInfo? = nil
-    /// With "Stick to weekdays" every day has its own workout, so what's up next changes overnight, with the app closed.
-    var ahead: [Upcoming]? = nil
+    /// With "Stick to weekdays" each day of the week has its own workout (Sunday's first), so what's up next changes
+    /// overnight, with the app closed.
+    var weekdays: [Upcoming]? = nil
 
     struct Upcoming: Codable, Equatable {
-        var day: Date
         var short: String
         var title: String
         var color: Int
@@ -59,8 +59,9 @@ struct WidgetSnapshot: Codable {
 
     /// The workout that's up next on a day.
     func next(on date: Date) -> Upcoming {
-        ahead?.first { Calendar.current.isDate($0.day, inSameDayAs: date) }
-            ?? Upcoming(day: date, short: nextShort, title: nextTitle, color: nextColor, count: nextCount)
+        let cal = Calendar.current, i = cal.component(.weekday, from: date) - 1
+        if let weekdays, weekdays.indices.contains(i), !cal.isDate(statusDay, inSameDayAs: date) { return weekdays[i] }
+        return Upcoming(short: nextShort, title: nextTitle, color: nextColor, count: nextCount)
     }
 
     static let key = "widgetSnapshot"

@@ -19,4 +19,16 @@ final class SessionStaleTests: XCTestCase {
         s.endedAt = s.startedAt.addingTimeInterval(3600)
         XCTAssertFalse(s.isStale)
     }
+
+    /// The widget decides on its own while the app is closed, and must say the same from the same second.
+    func testTheWidgetAgrees() {
+        let midnight = Calendar.current.startOfDay(for: .now)
+        for half in -52...52 {
+            let start = midnight.addingTimeInterval(Double(half) * 1800 + 7)
+            let s = Session(personID: UUID(), dayID: "d1", totalCount: 5, startedAt: start)
+            let end = LiveWorkoutInfo(dayTitle: "Push", colorIndex: 0, startedAt: start, exercise: "", setText: "", done: 0, total: 5).leftOpen
+            XCTAssertFalse(s.isStale(at: end.addingTimeInterval(-1)), "Started at \(start)")
+            XCTAssertTrue(s.isStale(at: end.addingTimeInterval(1)), "Started at \(start)")
+        }
+    }
 }

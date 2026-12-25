@@ -396,6 +396,21 @@ final class EdgeCaseTests: XCTestCase {
         XCTAssertEqual(snap.ounces(on: tomorrow), 0, "Drawn ahead of time for after midnight")
     }
 
+    /// With "Stick to weekdays" the widget is right on days the app isn't opened, too.
+    func testTheWidgetKnowsEveryDaysWorkout() throws {
+        let person = Person(name: "Alex"), week: Set<Int> = [2, 4, 6]   // Monday, Wednesday and Friday
+        XCTAssertNil(SnapshotWriter.snapshot(for: person, sessions: [], trainingDays: week).weekdays)
+        UserDefaults.standard.set(SplitMode.weekdays.rawValue, forKey: TrainingSettings.splitModeKey)
+        let snap = SnapshotWriter.snapshot(for: person, sessions: [], trainingDays: week)
+        for n in 0..<15 {
+            let day = try XCTUnwrap(Calendar.current.date(byAdding: .day, value: n, to: .now))
+            let expected = MissedDays.weekdayDay(for: day, trainingDays: week)
+            XCTAssertEqual(snap.next(on: day).title, expected.title, "In \(n) days")
+            XCTAssertEqual(snap.next(on: day).count, expected.exercises.count, "In \(n) days")
+        }
+        XCTAssertEqual(Set((snap.weekdays ?? []).map(\.title)).count, 3, "Three gym days, three workouts")
+    }
+
     func testScannedFoodsAreLeftToTheirLabels() throws {
         let with = NutritionService.mealContent(images: [], description: "rice", scanned: ["Protein bar", "Milk"])
         XCTAssertTrue(try XCTUnwrap(with.last?["text"] as? String).contains("Already logged from their labels"))

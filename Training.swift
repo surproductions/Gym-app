@@ -58,12 +58,15 @@ enum MissedDays {
 
     /// Weekday mode: the workout that belongs to this date's weekday (Monday-first order).
     static func weekdayDay(for date: Date, trainingDays: Set<Int>) -> WorkoutDay {
-        let cal = Calendar.current
+        weekdayDay(Calendar.current.component(.weekday, from: date), trainingDays: trainingDays)
+    }
+
+    /// The same for a day of the week, 1 (Sunday) … 7.
+    static func weekdayDay(_ weekday: Int, trainingDays: Set<Int>) -> WorkoutDay {
         func order(_ wd: Int) -> Int { (wd + 5) % 7 }          // Mon 0 … Sun 6
         let sorted = trainingDays.sorted { order($0) < order($1) }
         guard !sorted.isEmpty, !Program.days.isEmpty else { return Program.day("d1") }
-        let wd = cal.component(.weekday, from: date)
-        let i = sorted.firstIndex { order($0) >= order(wd) } ?? 0
+        let i = sorted.firstIndex { order($0) >= order(weekday) } ?? 0
         return Program.days[i % Program.days.count]
     }
 }

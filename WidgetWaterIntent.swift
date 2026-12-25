@@ -92,6 +92,7 @@ struct WaterWidgetView: View {
                 }
             }
         }
+        .widgetText()
         .containerBackground(for: .widget) {
             if family == .accessoryCircular {
                 Color.clear

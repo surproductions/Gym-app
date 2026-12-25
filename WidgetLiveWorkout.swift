@@ -76,6 +76,7 @@ struct WorkoutLockScreenView: View {
             }
         }
         .padding(16)
+        .widgetText()
     }
 }
 
@@ -136,14 +137,23 @@ struct WorkoutWidgetProvider: TimelineProvider {
     }
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<GymEntry>) -> Void) {
-        let snap = WidgetSnapshot.load(), cal = Calendar.current, now = Date.now
-        let tomorrow = cal.startOfDay(for: cal.date(byAdding: .day, value: 1, to: now) ?? now)
-        // Flips to "Rest's up" when the rest ends, and back to what's up next when a workout was left open overnight.
-        let flips = [snap?.live?.restEnd, snap?.live?.leftOpen, tomorrow].compactMap { $0 }.filter { $0 > now }.sorted()
+        let snap = WidgetSnapshot.load(), dates = Self.dates(snap, from: .now)
         // The app says when something changed. (Asking for the next entries right away, all day long, uses up the number
         // of times iOS lets a widget draw itself again.)
-        completion(Timeline(entries: ([now] + flips).map { GymEntry(date: $0, snap: snap) }, policy: .after(flips.last ?? tomorrow)))
+        completion(Timeline(entries: dates.map { GymEntry(date: $0, snap: snap) }, policy: .after(dates.last ?? .now)))
     }
+
+    /// Now, at midnight, and when it changes: "Rest's up" when the rest ends, and back to what's up next when a workout
+    /// was left open overnight.
+    static func dates(_ snap: WidgetSnapshot?, from now: Date) -> [Date] {
+        let changes = [snap?.live?.restEnd, snap?.live?.leftOpen].compactMap { $0 }.filter { $0 > now }
+        return Set(GymProvider.dates(from: now) + changes).sorted()
+    }
+}
+
+extension GymEntry {
+    /// The workout going on at this time; one left open the day before isn't.
+    var live: LiveWorkoutInfo? { snap?.live.flatMap { date < $0.leftOpen ? $0 : nil } }
 }
 
 struct WorkoutWidgetView: View {
@@ -152,12 +162,13 @@ struct WorkoutWidgetView: View {
 
     var body: some View {
         Group {
-            if let info = entry.snap?.live, entry.date < info.leftOpen {
+            if let info = entry.live {
                 live(info)
             } else {
                 idle
             }
         }
+        .widgetText()
         .containerBackground(for: .widget) {
             if family == .accessoryRectangular {
                 Color.clear

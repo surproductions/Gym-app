@@ -84,6 +84,7 @@ targets:
     scheme:
       testTargets:
         - GymLogTests
+        - GymLogWidgetTests
         - GymLogUITests
     settings:
       base:
@@ -178,12 +179,33 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.surproductions.gymlog.tests
         GENERATE_INFOPLIST_FILE: YES
+  # The widgets, drawn in every state and at every size. Their own files are compiled in: an extension can't be imported.
+  GymLogWidgetTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: WidgetTests
+      - path: Tests/GalleryLog.swift
+      - path: .
+        includes:
+          - "Widget*.swift"
+          - "SharedSnapshot.swift"
+          - "Numbers.swift"
+        excludes:
+          - "WidgetBundle.swift"
+    dependencies:
+      - target: GymLog
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.surproductions.gymlog.widgettests
+        GENERATE_INFOPLIST_FILE: YES
   # Taps through finishing a workout on the simulator, so a freeze there fails the build's tests.
   GymLogUITests:
     type: bundle.ui-testing
     platform: iOS
     sources:
       - path: UITests
+      - path: Tests/GalleryLog.swift
     dependencies:
       - target: GymLog
     settings:
@@ -197,6 +219,7 @@ targets:
     deploymentTarget: "10.0"
     sources:
       - path: WatchUITests
+      - path: Tests/GalleryLog.swift
     dependencies:
       - target: GymLogWatch
     settings:
