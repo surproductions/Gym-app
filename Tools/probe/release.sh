@@ -33,7 +33,7 @@ YML
       build_tests "${OPTIMIZED[@]}"
       SIM=$(make_sim "Optimized")
       start_sim "$SIM"
-      run_tests "optimized" "$SIM" "${OPTIMIZED[@]}" -only-testing:GymLogTests -skip-testing:GymLogTests/ScreenshotTests ;;
+      TEST_RUNNER_GALLERY_FROM=800 run_tests "optimized" "$SIM" "${OPTIMIZED[@]}" -only-testing:GymLogTests -skip-testing:GymLogTests/ScreenshotTests ;;
     *) echo "No part called $what"; FAILED=$((FAILED + 1)) ;;
   esac
 done
