@@ -13,6 +13,12 @@ final class AroundTheAppUITests: XCTestCase {
         executionTimeAllowance = 600
     }
 
+    /// What was on the screen when it failed.
+    override func record(_ issue: XCTIssue) {
+        Gallery.shoot("Failed: \(name)")
+        super.record(issue)
+    }
+
     private func only(in check: String) throws {
         try XCTSkipUnless(ProcessInfo.processInfo.environment["CHECK"] == check, "Only in the \(check) check")
     }
@@ -109,10 +115,12 @@ final class AroundTheAppUITests: XCTestCase {
 
     func testWidgets() throws {
         try only(in: "widgets")
+        // iOS only offers an app's widgets once it has been opened.
+        launch(empty: true)
+        Thread.sleep(forTimeInterval: 5)
         goHome()
-        // Before the app has ever been opened, then once it has something to show.
         for page in 0..<5 { addWidget(page: page) }
-        Gallery.shoot("Widgets before the app was opened")
+        Gallery.shoot("Widgets just added")
         launch(empty: true, ["-autoRest", "NO", "-restFullScreen", "NO"])
         Thread.sleep(forTimeInterval: 3)
         goHome()
@@ -256,7 +264,8 @@ final class AroundTheAppUITests: XCTestCase {
     private func openSettings(_ page: String) {
         app.buttons["Profile and settings"].firstMatch.tap()
         for row in ["Settings", page] {
-            let link = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", row)).firstMatch
+            // In the list: there's a Calendar tab too.
+            let link = app.collectionViews.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", row)).firstMatch
             XCTAssertTrue(link.waitForExistence(timeout: 10), "No \(row) in the list")
             scrollTo(link)
             link.tap()
@@ -312,6 +321,8 @@ final class AroundTheAppUITests: XCTestCase {
         log.tap()
         XCTAssertTrue(app.navigationBars["Log a walk"].waitForExistence(timeout: 10))
         Gallery.shoot("Log a walk")
+        Thread.sleep(forTimeInterval: 2)
+        XCTAssertTrue(app.navigationBars["Log a walk"].exists, "It closed again by itself")
         app.navigationBars["Log a walk"].buttons["Save"].tap()
         XCTAssertTrue(app.navigationBars["Log a walk"].waitForNonExistence(timeout: 15), "The walk wasn't saved")
         XCTAssertTrue(app.staticTexts["Walk"].firstMatch.waitForExistence(timeout: 10), "The walk isn't in the list")

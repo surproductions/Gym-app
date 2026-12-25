@@ -91,12 +91,14 @@ struct WorkoutLiveActivity: Widget {
         } dynamicIsland: { context in
             let info = context.state.info
             let color = DayPalette.color(info.colorIndex)
+            // Opened, its corners are very round: without the extra margin they cut off the first and last letters.
             return DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) {
                     Label(info.dayTitle, systemImage: "dumbbell.fill")
                         .font(.caption.bold())
                         .foregroundStyle(color)
                         .lineLimit(1)
+                        .padding(.leading, 10)
                 }
                 DynamicIslandExpandedRegion(.trailing) {
                     RestCountdown(info: info, stale: context.isStale, font: .title3.bold())
@@ -104,14 +106,17 @@ struct WorkoutLiveActivity: Widget {
                         .minimumScaleFactor(0.6)
                         .frame(maxWidth: 90, alignment: .trailing)
                         .multilineTextAlignment(.trailing)
+                        .padding(.trailing, 10)
                 }
                 DynamicIslandExpandedRegion(.bottom) {
                     VStack(alignment: .leading, spacing: 2) {
                         Text((isUpNext(info, stale: context.isStale) ? "Up next: " : "") + info.exercise)
                             .font(.headline).lineLimit(1)
-                        Text(info.setText).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+                        Text(info.setText).font(.subheadline).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.7)
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.horizontal, 10)
+                    .padding(.bottom, 4)
                 }
             } compactLeading: {
                 Image(systemName: info.restEnd != nil && !context.isStale ? "timer" : "dumbbell.fill")
