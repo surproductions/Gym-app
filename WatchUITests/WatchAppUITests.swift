@@ -15,7 +15,8 @@ final class WatchAppUITests: XCTestCase {
     private func open() {
         if let folder = ProcessInfo.processInfo.environment["LINK"], !folder.isEmpty { app.launchArguments = ["-dbgLink", folder] }
         app.launch()
-        if !rows.firstMatch.waitForExistence(timeout: 90) {
+        // The water is there as soon as anything is. The exercises under it aren't made until they're scrolled to.
+        if !app.buttons["+8 oz"].waitForExistence(timeout: 90) {
             print("PROBE nothing on the Watch. On screen:")
             for line in app.debugDescription.split(separator: "\n").prefix(80) { print("PROBE   \(line.prefix(200))") }
             Self.shoot("Nothing from the iPhone")
@@ -43,6 +44,8 @@ final class WatchAppUITests: XCTestCase {
         let eight = app.buttons["+8 oz"]
         scrollTo(eight, "the water buttons")
         eight.tap()
+        XCTAssertTrue(text("8 oz").waitForExistence(timeout: 5))
+        XCTAssertFalse(text("24 oz").waitForExistence(timeout: 2), "One tap counted for both buttons")
         app.buttons["+16 oz"].tap()
         XCTAssertTrue(text("24 oz").waitForExistence(timeout: 5), "The water didn't add up")
 

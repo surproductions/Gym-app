@@ -255,6 +255,8 @@ struct HeartRow: View {
                 }
                 Button("End tracking", role: .destructive) { heart.stop() }
                     .font(.caption2)
+                    .buttonStyle(.bordered)   // otherwise a tap anywhere on the row ends it
+                    .controlSize(.small)
             }
         } else {
             VStack(alignment: .leading, spacing: 4) {
@@ -286,10 +288,18 @@ struct WaterRowWatch: View {
             .font(.footnote.bold())
             ProgressView(value: min(1, ctx.waterOz / max(1, ctx.waterGoalOz))).tint(.cyan)
             HStack {
-                Button(ctx.inML ? "+250" : "+8 oz") { model.addWater(ctx.inML ? 250 / 29.5735 : 8) }
-                Button(ctx.inML ? "+500" : "+16 oz") { model.addWater(ctx.inML ? 500 / 29.5735 : 16) }
+                Button { model.addWater(ctx.inML ? 250 / 29.5735 : 8) } label: {
+                    Text(ctx.inML ? "+250" : "+8 oz").frame(maxWidth: .infinity)
+                }
+                Button { model.addWater(ctx.inML ? 500 / 29.5735 : 16) } label: {
+                    Text(ctx.inML ? "+500" : "+16 oz").frame(maxWidth: .infinity)
+                }
             }
             .font(.caption2.bold())
+            .lineLimit(1).minimumScaleFactor(0.7)
+            // With a style of their own: otherwise they're only words, and a tap anywhere on the row counts for both.
+            .buttonStyle(.bordered)
+            .controlSize(.small)
             .tint(.cyan)
         }
     }
