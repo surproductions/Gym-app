@@ -75,12 +75,13 @@ struct LiftsView: View {
     // This person's data, worked out outside `body` so the compiler can type-check `body` quickly
     // (many inline filter closures in one expression made it time out before).
     private var personID: UUID? { person?.id }
-    private var mySets: [SetEntry] { sets.filter { $0.personID == personID } }
-    private var mySessions: [Session] { sessions.filter { $0.personID == personID } }
-    private var myWeights: [WeightEntry] { entries.filter { $0.personID == personID } }
-    private var myBodyWeights: [BodyWeight] { bodyWeights.filter { $0.personID == personID } }
-    private var myFoods: [FoodEntry] { foods.filter { $0.personID == personID } }
-    private var myWater: [WaterEntry] { water.filter { $0.personID == personID } }
+    // Whose, worked out once and not again for each of thousands of entries.
+    private var mySets: [SetEntry] { let id = personID; return sets.filter { $0.personID == id } }
+    private var mySessions: [Session] { let id = personID; return sessions.filter { $0.personID == id } }
+    private var myWeights: [WeightEntry] { let id = personID; return entries.filter { $0.personID == id } }
+    private var myBodyWeights: [BodyWeight] { let id = personID; return bodyWeights.filter { $0.personID == id } }
+    private var myFoods: [FoodEntry] { let id = personID; return foods.filter { $0.personID == id } }
+    private var myWater: [WaterEntry] { let id = personID; return water.filter { $0.personID == id } }
 
     var body: some View {
         let _ = DayClock.shared.day   // redraws on a new day

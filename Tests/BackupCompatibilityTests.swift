@@ -321,7 +321,7 @@ final class BackupCompatibilityTests: XCTestCase {
         let message = try Backup.restore(back, into: context)
         XCTAssertTrue(AIMoves.shared.has(name))
         XCTAssertEqual(AIMoves.shared.muscles(named: name), [.quads, .glutes])
-        XCTAssertTrue(message.contains("AI animations"))
+        XCTAssertTrue(message.contains("1 AI animation"), message)
     }
 
     /// The backup format as version 1 read it: a file this version writes must still open there.

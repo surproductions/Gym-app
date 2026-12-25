@@ -71,7 +71,8 @@ struct WorkoutView: View {
 
     private var activeSession: Session? {
         guard let p = person else { return nil }
-        return sessions.first { $0.personID == p.id && $0.endedAt == nil }
+        let personID = p.id
+        return sessions.first { $0.endedAt == nil && $0.personID == personID }
     }
 
     private var day: WorkoutDay { activeSession.map(Program.day(of:)) ?? Program.day(selectedDayID) }
@@ -1004,7 +1005,9 @@ struct WorkoutView: View {
     /// The finished workout for the shown day today, if any.
     private var finishedToday: Session? {
         guard let p = person else { return nil }
-        return sessions.filter { $0.personID == p.id && $0.isFinished && $0.dayID == day.id
+        // Looked up once: finding the day goes through the workouts itself, and this through years of them.
+        let personID = p.id, dayID = day.id
+        return sessions.filter { $0.personID == personID && $0.isFinished && $0.dayID == dayID
             && Calendar.current.isDateInToday($0.startedAt) }
             .max { $0.startedAt < $1.startedAt }
     }

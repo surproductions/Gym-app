@@ -399,6 +399,7 @@ final class EdgeCaseTests: XCTestCase {
     /// With "Stick to weekdays" the widget is right on days the app isn't opened, too.
     func testTheWidgetKnowsEveryDaysWorkout() throws {
         let person = Person(name: "Alex"), week: Set<Int> = [2, 4, 6]   // Monday, Wednesday and Friday
+        UserDefaults.standard.set("2,4,6", forKey: "trainingDays")
         XCTAssertNil(SnapshotWriter.snapshot(for: person, sessions: [], trainingDays: week).weekdays)
         UserDefaults.standard.set(SplitMode.weekdays.rawValue, forKey: TrainingSettings.splitModeKey)
         let snap = SnapshotWriter.snapshot(for: person, sessions: [], trainingDays: week)

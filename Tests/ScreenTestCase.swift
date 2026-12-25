@@ -104,15 +104,22 @@ class ScreenTestCase: XCTestCase {
     /// (a stall makes this large).
     @discardableResult
     func show<V: View>(_ name: String, _ view: V, asSheet: Bool = false, seconds: TimeInterval = 1.5) -> TimeInterval {
-        let root: AnyView = asSheet ? AnyView(SheetHost(content: AnyView(view))) : AnyView(view)
-        let host = open(root), window = host.view.window
-        let m = runMeasured(seconds)
-        report("SCREEN", name, m)
-        // Take this screen down before the next one, so its animations stop and can't slow the next measurement.
-        window?.isHidden = true
-        host.dismiss(animated: false)
-        window?.rootViewController = nil
-        return m.extra
+        // In a pool of its own: otherwise every screen shown so far stays alive until the test ends, redrawing with each
+        // change, and its work counts as the next one's.
+        let extra: TimeInterval = autoreleasepool {
+            let root: AnyView = asSheet ? AnyView(SheetHost(content: AnyView(view))) : AnyView(view)
+            let host = open(root), window = host.view.window
+            let m = runMeasured(seconds)
+            report("SCREEN", name, m)
+            // Take this screen down before the next one, so its animations stop and can't slow the next measurement.
+            window?.isHidden = true
+            host.dismiss(animated: false)
+            window?.rootViewController = nil
+            windows.removeAll { $0 === window }
+            return m.extra
+        }
+        RunLoop.main.run(until: Date().addingTimeInterval(0.1))
+        return extra
     }
 
     /// Puts a view in a window of its own, until the test ends.
