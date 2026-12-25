@@ -65,11 +65,14 @@ run_tests() {
   local log="$LOGS/$(echo "$label" | tr -c 'A-Za-z0-9\n' '-').log"
   local start=$SECONDS began; began=$(date +%s)
   local tag; tag=$(printf '%s' "$label" | sed 's/[&|\\]/\\&/g')   # safe to put into sed: names of places have slashes
+  local busy="" watching="${log%.log}-busy.txt"
+  if [ -n "${WATCH_APP:-}" ]; then rm -f "$watching"; python3 Tools/probe/busy.py "$watching" & busy=$!; fi
   limit "$most" xcodebuild -project GymLog.xcodeproj -scheme "${SCHEME:-GymLog}" -destination "platform=${PLATFORM:-iOS Simulator},id=$sim" ARCHS=arm64 \
     -derivedDataPath build CODE_SIGNING_ALLOWED=NO \
     -test-timeouts-enabled YES -default-test-execution-time-allowance "${PER_TEST:-180}" -maximum-test-execution-time-allowance "${MOST_PER_TEST:-600}" \
     "$@" test-without-building > "$log" 2>&1
   local code=$?
+  if [ -n "$busy" ]; then kill "$busy" 2>/dev/null; wait "$busy" 2>/dev/null; fi
   # Xcode sometimes doesn't know a new simulator yet. No test has run then.
   if [ $code -eq 70 ] && [ -z "${AGAIN:-}" ] && grep -aq "Unable to find a device" "$log"; then
     echo "[$label] Xcode couldn't find the simulator: once more"
@@ -81,6 +84,12 @@ run_tests() {
   # Screenshots first (they're long), then the results.
   grep -a "GALLERY" "$log" | sed "s|GALLERY name \(p[0-9]*\)|GALLERY name \1 $tag:|"
   grep -aE "Test Case .*(failed|skipped)|error:|Executed [0-9]+ test|PROBE|SCREEN |STEP |STALL" "$log" | sed "s|^|[$tag] |"
+  # The last things a failed test did, and what the app was busy with.
+  if [ $code -ne 0 ]; then
+    awk '/ t = +[0-9.]+s/ { last[n++ % 25] = $0 } /Test Case .*started/ { n = 0; split("", last) }
+         /Test Case .*failed/ { for (i = (n > 25 ? n - 25 : 0); i < n; i++) print last[i % 25] }' "$log" | cut -c1-220 | head -150 | sed "s|^|[$tag] DID |"
+    [ -n "$busy" ] && sed "s|^|[$tag] BUSY |" "$watching"
+  fi
   # A test that crashes never says "failed"; show why.
   grep -a -B4 -A40 -E "Fatal error|unexpected exit|Restarting after|EXC_|AddressSanitizer|ThreadSanitizer|runtime error" "$log" \
     | head -150 | sed "s|^|[$tag] |"

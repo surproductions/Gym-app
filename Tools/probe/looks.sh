@@ -25,10 +25,10 @@ for look in "$@"; do
       shoot "small iPhone" "$SIM" ;;
     smallsetup)   # The setup of a new iPhone, on the smallest one.
       SIM=$(make_sim "Small" "iPhone SE (3rd generation)"); start_sim "$SIM"
-      run_tests "small iPhone, setup" "$SIM" -only-testing:GymLogUITests/FirstLaunchUITests ;;
+      WATCH_APP=1 run_tests "small iPhone, setup" "$SIM" -only-testing:GymLogUITests/FirstLaunchUITests ;;
     smalltaps)   # Every button the UI tests use must be reachable on the smallest one too. (The ones that go wrong first.)
       SIM=$(make_sim "Small" "iPhone SE (3rd generation)"); start_sim "$SIM"
-      run_tests "small iPhone, setup" "$SIM" -only-testing:GymLogUITests/FirstLaunchUITests
+      WATCH_APP=1 run_tests "small iPhone, setup" "$SIM" -only-testing:GymLogUITests/FirstLaunchUITests
       LIMIT=5400 run_tests "small iPhone, tapping" "$SIM" -only-testing:GymLogUITests -skip-testing:GymLogUITests/FirstLaunchUITests \
         -skip-testing:GymLogUITests/RandomTapsUITests -skip-testing:GymLogUITests/AccessibilityUITests ;;
     contrast)
