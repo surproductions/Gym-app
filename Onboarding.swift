@@ -420,6 +420,7 @@ struct OnboardingView: View {
                         VStack(spacing: 10) {
                             Text("TODAY").font(.caption.weight(.heavy)).foregroundStyle(.secondary)
                             WeightInput(value: $weight, tint: accent, coarse: true)
+                                .padding(.horizontal, 16)
                         }
                         .padding(.vertical, 16)
                         .frame(maxWidth: .infinity)
@@ -435,6 +436,7 @@ struct OnboardingView: View {
                             if goalKind != .maintain {
                                 WeightInput(value: Binding(get: { goal }, set: { goal = $0; pickedGoal = true }),
                                             tint: goalKind == .lose ? .green : .orange, coarse: true)
+                                    .padding(.horizontal, 16)
                                     .transition(.opacity.combined(with: .scale(scale: 0.95)))
                             } else {
                                 Text("Keep your weight about where it is.")
