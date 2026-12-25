@@ -32,8 +32,21 @@ final class PhoneBridge: NSObject, WCSessionDelegate {
     @MainActor
     func pushContext() {
         guard WCSession.isSupported(), WCSession.default.activationState == .activated,
-              WCSession.default.isWatchAppInstalled, let data = contextData() else { return }
-        try? WCSession.default.updateApplicationContext([WatchKeys.context: data])
+              WCSession.default.isWatchAppInstalled, let data = contextData() else {
+            watchLog("not sent: \(Self.state)")
+            return
+        }
+        do {
+            try WCSession.default.updateApplicationContext([WatchKeys.context: data])
+            watchLog("sent \(data.count) bytes")
+        } catch {
+            watchLog("sending failed: \(error)")
+        }
+    }
+
+    private static var state: String {
+        let s = WCSession.default
+        return "activated \(s.activationState == .activated), paired \(s.isPaired), installed \(s.isWatchAppInstalled), reachable \(s.isReachable)"
     }
 
     @MainActor
@@ -260,6 +273,12 @@ final class PhoneBridge: NSObject, WCSessionDelegate {
         Task { @MainActor in self.pushContext() }
     }
 
+    /// A Watch was paired, or Gym Log was put on it, while the app was open: it has nothing to show yet.
+    func sessionWatchStateDidChange(_ session: WCSession) {
+        watchLog("the Watch changed: \(Self.state)")
+        Task { @MainActor in self.pushContext() }
+    }
+
     func sessionDidBecomeInactive(_ session: WCSession) {}
 
     func sessionDidDeactivate(_ session: WCSession) { WCSession.default.activate() }
@@ -271,6 +290,7 @@ final class PhoneBridge: NSObject, WCSessionDelegate {
                 var reply: [String: Any] = [:]
                 if let data = self.contextData() { reply[WatchKeys.context] = data }
                 replyHandler(reply)
+                watchLog("the Watch asked; answered with \((reply[WatchKeys.context] as? Data)?.count ?? 0) bytes")
                 return
             }
             self.handle(message)

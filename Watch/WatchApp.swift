@@ -43,7 +43,8 @@ final class WatchModel: NSObject, ObservableObject, WCSessionDelegate {
     }
 
     private func apply(_ data: Data) {
-        guard let c = try? JSONDecoder().decode(WatchContext.self, from: data) else { return }
+        guard let c = try? JSONDecoder().decode(WatchContext.self, from: data) else { return watchLog("can't read \(data.count) bytes") }
+        watchLog("got \(c.dayTitle)")
         UserDefaults.standard.set(data, forKey: cacheKey)
         DispatchQueue.main.async {
             let wasGoing = self.ctx?.inProgress ?? false
@@ -57,17 +58,23 @@ final class WatchModel: NSObject, ObservableObject, WCSessionDelegate {
 
     /// On opening the app: a new day starts clean, and the iPhone is asked for what's current. It may not have been
     /// opened since yesterday, and then this still showed yesterday's workout, all ticked off.
-    func refresh() {
+    func refresh(tries: Int = 3) {
         if let today = ctx?.onNewDay() {
             ctx = today
             if !today.inProgress && HeartTracker.shared.running { HeartTracker.shared.stop() }
         }
         let s = WCSession.default
+        watchLog("asking: activated \(s.activationState == .activated), reachable \(s.isReachable), companion \(s.isCompanionAppInstalled)")
         guard s.activationState == .activated, s.isReachable, Date.now.timeIntervalSince(lastAsked) > 5 else { return }
         lastAsked = .now
         s.sendMessage([WatchKeys.action: WatchKeys.refresh], replyHandler: { reply in
             if let data = reply[WatchKeys.context] as? Data { self.apply(data) }
-        }, errorHandler: { _ in })
+        }, errorHandler: { error in
+            watchLog("no answer: \(error)")
+            // The iPhone app may still have been starting up for it.
+            guard tries > 1 else { return }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 6) { self.refresh(tries: tries - 1) }
+        })
     }
 
     /// Logged before the link to the iPhone was up (the first moment after opening the app): sent as soon as it is.

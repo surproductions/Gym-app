@@ -33,7 +33,23 @@ limit 300 xcrun simctl install "$WATCH" "$APP/Watch/GymLogWatch.app"
 open_phone() { limit 120 xcrun simctl launch "$PHONE" $ID -dbgOffline YES -autoRest NO -restFullScreen NO -onboardingDone YES "$@" >/dev/null; sleep 8; }
 phone_data() { sqlite3 "$(xcrun simctl get_app_container "$PHONE" $ID data)/Library/Application Support/default.store" "$1"; }
 
+# link: what each app said about the link, and what iOS did.
+link() {
+  local sim
+  for sim in "$PHONE" "$WATCH"; do
+    echo "---- the link, seen from $([ "$sim" = "$PHONE" ] && echo the iPhone || echo the Watch)"
+    limit 120 xcrun simctl spawn "$sim" log show --last 15m --style compact --predicate 'subsystem == "gymlog.link"' 2>/dev/null | cut -c1-260 | tail -40
+    limit 120 xcrun simctl spawn "$sim" log show --last 15m --style compact --predicate 'subsystem == "com.apple.wcd" OR subsystem == "com.apple.WatchConnectivity"' 2>/dev/null \
+      | grep -iE "gymlog|error|install|pair" | cut -c1-260 | tail -40
+  done
+}
 open_phone -dbgReset YES
+# It takes the iPhone a while to notice what's on a Watch it was just paired with.
+for i in $(seq 1 30); do
+  xcrun simctl spawn "$PHONE" log show --last 5m --style compact --predicate 'subsystem == "gymlog.link"' 2>/dev/null | grep -q " sent " && break
+  sleep 5
+done
+echo "PROBE waited $((i * 5)) s for the iPhone to find the Watch app"
 shoot_sim "$PHONE" 900 "iPhone, before"
 SCHEME=GymLogWatch PLATFORM="watchOS Simulator" TEST_RUNNER_GALLERY_FROM=920 \
   run_tests "on the Watch" "$WATCH" -only-testing:GymLogWatchUITests/WatchAppUITests/test1LoggingOnTheWatch
@@ -48,7 +64,9 @@ echo "PROBE on the iPhone now: $SETS sets, $WATER, $WORKOUTS"
 
 TEST_RUNNER_CHECK=watch TEST_RUNNER_GALLERY_FROM=940 \
   run_tests "on the iPhone" "$PHONE" -only-testing:GymLogUITests/AroundTheAppUITests/testAfterLoggingOnTheWatch
+link
 open_phone
 SCHEME=GymLogWatch PLATFORM="watchOS Simulator" TEST_RUNNER_GALLERY_FROM=960 \
   run_tests "back on the Watch" "$WATCH" -only-testing:GymLogWatchUITests/WatchAppUITests/test2WhatTheIPhoneDid
+link
 finish

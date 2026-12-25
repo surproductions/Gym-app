@@ -1,4 +1,5 @@
 import Foundation
+import os
 
 /// What the iPhone sends the Watch: today's workout and water. Compiled into both apps.
 struct WatchExercise: Codable, Identifiable, Hashable {
@@ -79,4 +80,12 @@ enum WatchKeys {
     static let kcal = "kcal"
     static let start = "start"
     static let end = "end"
+}
+
+/// How the link between the iPhone and the Watch is doing, in iOS's log (for Tools/probe/watch.sh; not in the app that's given out).
+func watchLog(_ what: @autoclosure () -> String) {
+    #if DEBUG
+    let text = what()
+    Logger(subsystem: "gymlog.link", category: "watch").notice("\(text, privacy: .public)")
+    #endif
 }
