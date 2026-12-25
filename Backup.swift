@@ -538,6 +538,14 @@ enum Backup {
 
     // MARK: Restore (merges: nothing already in the app is deleted or duplicated)
 
+    /// "Restored 3 workouts, 9 sets and 1 meal.": what came back, without the zeros.
+    static func restoredText(_ added: [(count: Int, word: String)]) -> String {
+        let parts = added.filter { $0.count > 0 }.map { plural($0.count, $0.word) }
+        guard let last = parts.last else { return "The workouts, sets and meals in this backup were already here." }
+        let list = parts.count > 1 ? parts.dropLast().joined(separator: ", ") + " and " + last : last
+        return "Restored \(list)."
+    }
+
     @discardableResult
     static func restore(_ file: BackupFile, into context: ModelContext) throws -> String {
         let cal = Calendar.current
@@ -683,13 +691,9 @@ enum Backup {
             }
         }
         try context.save()
-        var msg = "Restored \(plural(addedWorkouts, "workout")) and \(plural(addedWeights, "weight log"))"
-        if addedSets > 0 { msg += ", \(plural(addedSets, "set"))" }
-        if addedFoods > 0 { msg += ", \(plural(addedFoods, "meal"))" }
-        if addedMeals > 0 { msg += ", \(plural(addedMeals, "saved meal"))" }
-        if addedAnimations > 0 { msg += ", \(plural(addedAnimations, "AI animation"))" }
-        if reconnected > 0 { msg += ", and reconnected your friends" }
-        msg += "."
+        var msg = restoredText([(addedWorkouts, "workout"), (addedWeights, "weight log"), (addedSets, "set"), (addedFoods, "meal"),
+                                (addedMeals, "saved meal"), (addedAnimations, "AI animation")])
+        if reconnected > 0 { msg += " Your friends are connected again." }
         if switched {
             msg += " Your program is the one from the backup now. To go back to the one before: Profile → Training → Switch plan."
         }

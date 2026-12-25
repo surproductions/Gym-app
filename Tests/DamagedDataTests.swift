@@ -162,6 +162,13 @@ final class DamagedDataTests: ChangedAppTestCase {
         XCTAssertTrue(people.contains(someone.id))
     }
 
+    /// "Restored 0 workouts and 0 weight logs" sounds like it went wrong.
+    func testWhatRestoringSays() {
+        XCTAssertEqual(Backup.restoredText([(0, "workout"), (0, "set")]), "The workouts, sets and meals in this backup were already here.")
+        XCTAssertEqual(Backup.restoredText([(1, "workout"), (0, "weight log"), (0, "set")]), "Restored 1 workout.")
+        XCTAssertEqual(Backup.restoredText([(3, "workout"), (0, "weight log"), (9, "set"), (1, "meal")]), "Restored 3 workouts, 9 sets and 1 meal.")
+    }
+
     func testImpossibleEntriesAreLeftOutAndCounted() throws {
         var file = BackupFile(people: [someone], sessions: [workout(), workout()], weights: [], bodyWeights: [], settings: nil)
         file.people[0].goalWeight = 1e30
