@@ -22,11 +22,22 @@ start_sim() { xcrun simctl boot "$1" >/dev/null 2>&1; xcrun simctl bootstatus "$
 
 # build_tests [xcodebuild options]: the app and its tests, unless they're there already, built the same way.
 build_tests() {
-  [ -f build/.probe ] && [ "$(cat build/.probe)" = "options: $*" ] && return
-  xcodebuild -project GymLog.xcodeproj -scheme GymLog -destination "generic/platform=iOS Simulator" ARCHS=arm64 \
+  [ -f build/.probe ] && [ "$(cat build/.probe)" = "options: ${SCHEME:-} $*" ] && return
+  xcodebuild -project GymLog.xcodeproj -scheme "${SCHEME:-GymLog}" -destination "generic/platform=iOS Simulator" ARCHS=arm64 \
     -derivedDataPath build CODE_SIGNING_ALLOWED=NO "$@" build-for-testing > "$LOGS/build.log" 2>&1 \
     || { echo "---- the build failed"; grep -E "error:" "$LOGS/build.log" | sort -u | head -60; tail -30 "$LOGS/build.log"; exit 1; }
-  echo "options: $*" > build/.probe
+  echo "options: ${SCHEME:-} $*" > build/.probe
+}
+
+# complaints LABEL SIMULATOR SECONDS: what iOS had to say about the app in its own log: state changed in the middle of drawing,
+# two rows with the same ID, a database it couldn't read. In UI tests nobody else sees it: the app runs on its own there.
+complaints() {
+  xcrun simctl spawn "$2" log show --last "$(($3 / 60 + 1))m" --style compact --predicate 'process == "GymLog" AND
+    (subsystem == "com.apple.runtime-issues" OR ((messageType == error OR messageType == fault) AND
+     (subsystem == "com.apple.SwiftUI" OR subsystem == "com.apple.coredata" OR subsystem == "com.apple.SwiftData" OR
+      subsystem == "com.apple.UIKit" OR subsystem == "com.apple.Metal" OR subsystem == "com.apple.usernotifications")))' 2>/dev/null \
+    | sed -E 's/^[0-9-]+ [0-9:.]+ +//; s/GymLog\[[0-9a-f:]+\] *//; s/0x[0-9a-f]+/0x…/g; s/[0-9A-F]{8}-[0-9A-F-]{27}/…/g' \
+    | grep -vE '^Timestamp|^$' | cut -c1-400 | sort | uniq -c | sort -rn | head -25 | sed "s/^/[$1] COMPLAINT /"
 }
 
 # shoot_sim ID PAGE NAME: prints a simulator's screen the way the tests print theirs (see UITests/Gallery.swift).
@@ -54,6 +65,8 @@ run_tests() {
   # A test that crashes never says "failed"; show why.
   grep -a -B4 -A40 -E "Fatal error|unexpected exit|Restarting after|EXC_|AddressSanitizer|ThreadSanitizer|runtime error" "$log" \
     | head -150 | sed "s/^/[$label] /"
+  # (The Watch's log is in the Watch. With the Mac's clock moved, "the last minutes" isn't when the tests ran.)
+  [ -n "${PLATFORM:-}${NO_COMPLAINTS:-}" ] || complaints "$label" "$sim" $((SECONDS - start))
   echo "[$label] took $((SECONDS - start)) s, exit $code"
   [ $code -eq 0 ] || FAILED=$((FAILED + 1))
   return 0

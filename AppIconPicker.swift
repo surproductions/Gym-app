@@ -273,5 +273,7 @@ struct AppIconRow: View {
             }
         }
         .onAppear { currentID = AppIconOption.currentID() }
+        // Picking a theme just below it can bring another icon along.
+        .onReceive(NotificationCenter.default.publisher(for: .appIconChanged)) { _ in currentID = AppIconOption.currentID() }
     }
 }

@@ -54,13 +54,7 @@ final class BackupUITests: AppUITestCase {
 
     func testOpeningABackupWhileSettingsIsOpen() {
         let app = launch(["-dbgOpenFile", "YES"], tab: "Home")
-        app.buttons["Profile and settings"].firstMatch.tap()
-        for page in ["Settings", "Backup"] {
-            let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", page)).firstMatch
-            scrollTo(row, in: app, page)
-            row.tap()
-            XCTAssertTrue(app.navigationBars[page].waitForExistence(timeout: 10), "\(page) didn't open")
-        }
+        openProfile(["Settings", "Backup"], in: app)
         comeBackWithAFile(app)
         XCTAssertTrue(question(app).waitForExistence(timeout: 15), "Nothing happened with the file")
         restore(app)

@@ -56,6 +56,18 @@ final class FinishFlowTests: XCTestCase {
         XCTAssertLessThan(took, 12, "Workout Complete stalled for a first-ever workout")
     }
 
+    /// Share Summary: a workout that was only ticked off, or push-ups, isn't "0 lb volume · 0 sets".
+    func testTheSharedTextLeavesOutZeros() {
+        let ticked = WorkoutSummary(title: "Legs", date: .now, duration: 1800, volume: 0, exercises: 3, sets: 0, records: [])
+        XCTAssertEqual(ticked.shareText.components(separatedBy: "\n")[1], "30:00 · 3 exercises")
+        let pushUps = WorkoutSummary(title: "Push", date: .now, duration: 65 * 60, volume: 0, exercises: 1, sets: 1, records: [])
+        XCTAssertEqual(pushUps.shareText.components(separatedBy: "\n")[1], "1:05:00 · 1 exercise · 1 set")
+        let lifted = WorkoutSummary(title: "Push", date: .now, duration: 600, volume: 900, exercises: 2, sets: 4,
+                                    records: [WorkoutRecord(name: "Bench press", detail: "185 lb × 5")])
+        XCTAssertTrue(lifted.shareText.contains("10:00 · 900 lb volume · 2 exercises · 4 sets\nNew records: Bench press 185 lb × 5\n"),
+                      lifted.shareText)
+    }
+
     func testAllDoneScreenOpensWithoutStalling() throws {
         let c = try container()
         let took = present(AllDoneSheet(title: "Push", started: .now.addingTimeInterval(-2400), sets: 15, exercises: 5,

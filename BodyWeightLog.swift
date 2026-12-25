@@ -31,6 +31,7 @@ struct WeightInput: View {
     @State private var text = ""
     @State private var editing = false
     @FocusState private var focused: Bool
+    @AppStorage(Units.key) private var useKg = false
 
     var body: some View {
         HStack(spacing: 14) {
@@ -72,6 +73,12 @@ struct WeightInput: View {
             .frame(maxWidth: .infinity)
             stepButton("plus", 1)
         }
+        // Typing 80, seeing it says lb and picking kg means 80 kg, like it says on the screen then.
+        .onChange(of: useKg) { _, _ in
+            if editing, let lb = Units.parseAboveZero(text) { value = lb }
+        }
+        // On to another field without tapping Done.
+        .onChange(of: focused) { _, on in if !on && editing { finishEditing() } }
     }
 
     private func finishEditing() {

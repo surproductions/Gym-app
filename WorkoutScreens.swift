@@ -145,8 +145,12 @@ struct WorkoutSummary: Identifiable {
     var previousVolume: Double? = nil
 
     var shareText: String {
-        var lines = ["Workout complete: \(title) (\(date.formatted(date: .abbreviated, time: .omitted)))",
-                     "\(clock(duration)) · \(compactNumber(Units.show(volume))) \(Units.unit) volume · \(plural(exercises, "exercise")) · \(plural(sets, "set"))"]
+        // Only what there is: a workout of push-ups has no volume, and one that was only ticked off has no sets.
+        var done = [clock(duration)]
+        if volume > 0 { done.append("\(compactNumber(Units.show(volume))) \(Units.unit) volume") }
+        if exercises > 0 { done.append(plural(exercises, "exercise")) }
+        if sets > 0 { done.append(plural(sets, "set")) }
+        var lines = ["Workout complete: \(title) (\(date.formatted(date: .abbreviated, time: .omitted)))", done.joined(separator: " · ")]
         if !records.isEmpty { lines.append("New records: " + records.map { "\($0.name) \($0.detail)" }.joined(separator: "; ")) }
         lines.append("Logged with Gym Log")
         return lines.joined(separator: "\n")

@@ -13,6 +13,9 @@ class ScreenTestCase: XCTestCase {
     private(set) var person: Person!
     private var windows: [UIWindow] = []
 
+    /// How many times longer things may take: in the "sanitize" check (Tools/probe/sanitize.sh) everything is slow.
+    static let patience = ProcessInfo.processInfo.environment["PATIENCE"].flatMap(Double.init) ?? 1
+
     /// Puts this test's data in the app: eight weeks of training, unless a test class has its own.
     func fill(_ ctx: ModelContext) -> Person { Seed.fill(ctx) }
 
@@ -22,7 +25,7 @@ class ScreenTestCase: XCTestCase {
                                        configurations: ModelConfiguration(isStoredInMemoryOnly: true))
         person = fill(container.mainContext)
         UserDefaults.standard.set(person.id.uuidString, forKey: "activePersonID")
-        MainThreadWatchdog.start()
+        if Self.patience == 1 { MainThreadWatchdog.start() }
         // Like the app at launch: the graphics driver loads in the background, before a screen needs it. The first
         // test to draw something would otherwise load it on the main thread.
         FigureArtist.warmUp()
@@ -75,7 +78,7 @@ class ScreenTestCase: XCTestCase {
         if m.disk > 0.3 { note += " (\(String(format: "%.2f", m.disk)) s of it iOS waited for the disk)" }
         print("\(prefix) \(name): \(String(format: "%.2f", m.extra)) s over\(note)")
         if m.extra - m.paused > 1 { printStacks(name, m) }
-        XCTAssertLessThan(m.stall, 3, "\(name) stalled the app")
+        XCTAssertLessThan(m.stall, 3 * Self.patience, "\(name) stalled the app")
     }
 
     /// Where the main thread was while it was stuck: the first, middle and last of the watchdog's samples.

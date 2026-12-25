@@ -4,24 +4,6 @@ import XCTest
 /// (DebugServers.swift).
 final class FriendsUITests: AppUITestCase {
 
-    private func startSharing(_ server: String) -> XCUIApplication {
-        let app = launch(["-dbgFriends", server], tab: "Home")
-        let start = button("Start sharing", in: app)
-        scrollTo(start, in: app, "Start sharing")
-        start.tap()
-        let sheet = app.navigationBars["Share with friends"]
-        XCTAssertTrue(sheet.waitForExistence(timeout: 10))
-        let name = app.textFields["Name friends will see"].firstMatch
-        XCTAssertTrue(name.waitForExistence(timeout: 5))
-        XCTAssertFalse(sheet.buttons["Start"].isEnabled, "Friends would see someone without a name")
-        name.tap()
-        name.typeText("Alex")
-        sheet.buttons["Start"].tap()
-        allowNotifications()
-        XCTAssertTrue(button("Recap", in: app).waitForExistence(timeout: 15), "No friends")
-        return app
-    }
-
     func testFriendsFromStartToStop() {
         let app = startSharing("good")
         let accept = app.buttons["Accept"].firstMatch

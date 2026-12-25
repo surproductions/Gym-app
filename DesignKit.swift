@@ -934,6 +934,8 @@ enum DebugSwitch {
 extension Notification.Name {
     /// The profile sheet closed (settings like units may have changed).
     static let profileClosed = Notification.Name("profileClosed")
+    /// The icon on the home screen is another one now.
+    static let appIconChanged = Notification.Name("appIconChanged")
 }
 
 // MARK: - Number fields

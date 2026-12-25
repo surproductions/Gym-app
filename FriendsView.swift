@@ -33,6 +33,7 @@ struct FriendsSection: View {
                         Image(systemName: "square.and.arrow.up")
                     }
                     .buttonStyle(.bordered)
+                    .accessibilityLabel("Share your friend code")
                 }
 
                 ForEach(incoming) { f in

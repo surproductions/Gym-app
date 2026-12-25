@@ -84,7 +84,10 @@ enum ThemeSettings {
 
     static func setIcon(_ name: String?) {
         guard UIApplication.shared.supportsAlternateIcons, UIApplication.shared.alternateIconName != name else { return }
-        UIApplication.shared.setAlternateIconName(name) { _ in }
+        UIApplication.shared.setAlternateIconName(name) { _ in
+            // iOS doesn't say on which queue this is.
+            DispatchQueue.main.async { NotificationCenter.default.post(name: .appIconChanged, object: nil) }
+        }
     }
 }
 

@@ -92,6 +92,8 @@ struct OnboardingView: View {
     @State private var weight: Double = 170
     @State private var goalKind: GoalKind = .maintain
     @State private var goal: Double = 165
+    /// Until you set a goal weight yourself, it goes along with today's.
+    @State private var pickedGoal = false
     @State private var heightIn: Double = 69
     @State private var planID = PlanLibrary.split5.id
     @State private var age = 30
@@ -153,7 +155,9 @@ struct OnboardingView: View {
         switch step {
         case .welcome: go(.name)
         case .name: go(.body)
-        case .body: go(.height)
+        case .body:
+            settleGoal()
+            go(.height)
         case .height: go(.about)
         case .about: go(.plan)
         case .plan: go(.targets)
@@ -429,7 +433,8 @@ struct OnboardingView: View {
                             .pickerStyle(.segmented)
                             .padding(.horizontal, 16)
                             if goalKind != .maintain {
-                                WeightInput(value: $goal, tint: goalKind == .lose ? .green : .orange, coarse: true)
+                                WeightInput(value: Binding(get: { goal }, set: { goal = $0; pickedGoal = true }),
+                                            tint: goalKind == .lose ? .green : .orange, coarse: true)
                                     .transition(.opacity.combined(with: .scale(scale: 0.95)))
                             } else {
                                 Text("Keep your weight about where it is.")
@@ -451,12 +456,23 @@ struct OnboardingView: View {
             .scrollIndicators(.hidden)
             continueButton()
         }
-        .onChange(of: goalKind) { _, kind in
-            // Start the goal a sensible distance from today's weight.
-            let gap = Units.toLb(Units.isKg ? 5 : 10)
-            if kind == .lose && goal >= weight { goal = max(1, weight - gap) }
-            if kind == .gain && goal <= weight { goal = weight + gap }
-        }
+        .onChange(of: goalKind) { _, _ in suggestGoal() }
+        // Picking "Lose" first and then typing a lower weight left a goal above it, and food targets for gaining. (Not one
+        // you set: while 180 is being typed the weight is 1 for a moment.)
+        .onChange(of: weight) { _, _ in if !pickedGoal { suggestGoal() } }
+    }
+
+    /// Puts the goal a sensible distance from today's weight, unless you set one that makes sense.
+    private func suggestGoal() {
+        let gap = Units.toLb(Units.isKg ? 5 : 10)
+        if goalKind == .lose && (!pickedGoal || goal >= weight) { goal = max(1, weight - gap) }
+        if goalKind == .gain && (!pickedGoal || goal <= weight) { goal = weight + gap }
+    }
+
+    /// Both numbers set by hand and they don't go with the word: the numbers count.
+    private func settleGoal() {
+        guard pickedGoal, goalKind != .maintain else { return }
+        goalKind = goal < weight ? .lose : goal > weight ? .gain : .maintain
     }
 
     // Height

@@ -10,6 +10,7 @@ for t in EdgeCaseTests BackupCompatibilityTests CalorieBalanceTests CardClockTes
          LoadKindTests NextExerciseTests OnboardingTests PhaseOneTests SessionStaleTests WorkoutNudgeTests AllScreensTests/testTabsOpen; do
   TESTS+=("-only-testing:GymLogTests/$t")
 done
+NO_COMPLAINTS=1
 sudo systemsetup -setusingnetworktime off >/dev/null 2>&1
 # The real time, from the clock that only counts up.
 REAL=$(python3 -c 'import time; print(time.time() - time.monotonic())')
