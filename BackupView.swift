@@ -154,11 +154,8 @@ struct BackupSection: View {
 
     private func restore(_ file: BackupFile) {
         do {
-            message = try Backup.restore(file, into: context)
-            try? context.save()
+            message = try Backup.bringBack(file, into: context)
             restoredCount += 1
-            // Now that this phone has everything, auto-backup can save to the folder again.
-            AutoBackup.run(context: context)
             refresh += 1
         } catch {
             message = "Restore failed: \(error.localizedDescription)"
@@ -304,8 +301,12 @@ struct BackupSection: View {
             pickers.exportType = kind == .backup ? .json : .commaSeparatedText
             pickers.exportName = kind == .backup ? "GymLog-Backup-\(Self.stamp)" : "GymLog-\(Self.stamp)"
             pickers.onExport = { result in
-                if case .success = result {
+                switch result {
+                case .success:
                     message = kind == .backup ? "Backup file saved." : "Spreadsheet saved."
+                case .failure(let error):
+                    if (error as? CocoaError)?.code == .userCancelled { return }
+                    message = "Couldn't save the file: \(error.localizedDescription)"
                 }
             }
             pickers.exporting = true
@@ -386,10 +387,56 @@ struct IncomingBackup: Identifiable {
     let url: URL
 }
 
+extension Backup {
+    /// Restores a backup someone picked, with what goes along with it. Returns what came back.
+    @MainActor
+    static func bringBack(_ file: BackupFile, into context: ModelContext) throws -> String {
+        let message = try restore(file, into: context)
+        try? context.save()
+        // Now that this phone has everything, auto-backup (if it's set up here) can save again.
+        AutoBackup.run(context: context)
+        Task { await Reminders.allowRestored() }
+        return message
+    }
+
+    /// iOS copies a file opened from another app into Documents/Inbox and leaves it there for good. This one has been
+    /// read; anything a day old was too, by a version that didn't clear up.
+    static func clearInbox(after url: URL, in documents: URL? = nil) {
+        let fm = FileManager.default
+        guard let folder = (documents ?? fm.urls(for: .documentDirectory, in: .userDomainMask).first)?
+            .appendingPathComponent("Inbox", isDirectory: true).resolvingSymlinksInPath() else { return }
+        let read = url.resolvingSymlinksInPath()
+        guard read.deletingLastPathComponent().path == folder.path else { return }
+        try? fm.removeItem(at: read)
+        for file in (try? fm.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.creationDateKey])) ?? [] {
+            let made = (try? file.resourceValues(forKeys: [.creationDateKey]))?.creationDate ?? .now
+            if made < .now.addingTimeInterval(-24 * 3600) { try? fm.removeItem(at: file) }
+        }
+    }
+}
+
 /// Shown when a backup is opened in Gym Log from the Files app (Share → Gym Log): what's in it, and Restore.
 struct BackupImportSheet: View {
+    /// Shows it over whatever is open. SwiftUI has one sheet at a time for the whole app, so with Settings open (where it
+    /// says to open a backup this way) nothing happened until that was closed. False when nothing is open.
+    @MainActor
+    static func showOverSheet(_ url: URL, onRestored: @escaping () -> Void) -> Bool {
+        guard let top = DocumentPicker.topController(), top.presentingViewController != nil else { return false }
+        weak var sheet: UIViewController?
+        let view = BackupImportSheet(url: url, onRestored: onRestored) { sheet?.dismiss(animated: true) }
+            .modelContainer(AppDatabase.shared.container)
+            .tint(Theme.named(UserDefaults.standard.string(forKey: ThemeSettings.key) ?? "").accent)
+        let host = UIHostingController(rootView: view)
+        host.sheetPresentationController?.detents = [.medium(), .large()]
+        sheet = host
+        top.present(host, animated: true)
+        return true
+    }
+
     let url: URL
     var onRestored: () -> Void = {}
+    /// Closes it, when it isn't SwiftUI that opened it.
+    var close: (() -> Void)?
     @Environment(\.modelContext) private var context
     @Environment(\.dismiss) private var dismiss
     @State private var file: BackupFile?
@@ -435,12 +482,12 @@ struct BackupImportSheet: View {
             .safeAreaInset(edge: .bottom) {
                 VStack(spacing: 10) {
                     if done != nil || error != nil {
-                        Button { dismiss() } label: { Text(done != nil ? "Open Gym Log" : "Close") }
+                        Button { leave() } label: { Text(done == nil ? "Close" : close == nil ? "Open Gym Log" : "Done") }
                             .buttonStyle(PrimaryButtonStyle())
                     } else if let file {
                         Button { restore(file) } label: { Text("Restore") }
                             .buttonStyle(PrimaryButtonStyle(tint: .green))
-                        Button("Cancel") { dismiss() }
+                        Button("Cancel") { leave() }
                             .font(.subheadline.weight(.semibold))
                             .frame(height: 36)
                     }
@@ -457,9 +504,16 @@ struct BackupImportSheet: View {
         .presentationDetents([.medium, .large])
     }
 
+    private func leave() {
+        if let close { close() } else { dismiss() }
+    }
+
     private func load() async {
+        // Once: the file is gone after that.
+        guard file == nil, error == nil, done == nil else { return }
         do {
             let data = try await Backup.loadPicked(url)
+            Backup.clearInbox(after: url)
             if url.pathExtension.lowercased() == "json" || data.first == UInt8(ascii: "{") {
                 file = try Backup.read(data)
             } else {
@@ -472,9 +526,7 @@ struct BackupImportSheet: View {
 
     private func restore(_ f: BackupFile) {
         do {
-            let message = try Backup.restore(f, into: context)
-            try? context.save()
-            AutoBackup.run(context: context)
+            let message = try Backup.bringBack(f, into: context)
             withAnimation { done = message }
             onRestored()
         } catch {

@@ -124,7 +124,8 @@ final class BackupCompatibilityTests: XCTestCase {
     private var savedDays: [WorkoutDay] = []
     private var savedExtras: [Exercise] = []
     private var savedDefaults: [String: Any] = [:]
-    private let defaultsKeys = ["trainingDays", "reminderMinutes", "remindersOn", "activePersonID"]
+    private let defaultsKeys = ["trainingDays", "reminderMinutes", "remindersOn", "activePersonID", PlanLibrary.backupKey,
+                                PlanLibrary.backupDaysKey, PlanLibrary.backupPlanKey]
     private var addedAnimations: [String] = []
 
     override func setUp() {

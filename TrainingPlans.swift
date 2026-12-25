@@ -112,9 +112,9 @@ enum PlanLibrary {
 
     /// The plan you're on; "Custom" when the program has been edited away from every template.
     static var currentID: String {
-        let stored = UserDefaults.standard.string(forKey: currentKey) ?? split5.id
-        guard let p = plan(stored) else { return "custom" }
-        return sameDays(p.days, Program.days) ? p.id : "custom"
+        let stored = plan(UserDefaults.standard.string(forKey: currentKey) ?? split5.id)
+        // A program that came from a backup can be a plan too, without anyone having picked it on this phone.
+        return ([stored].compactMap { $0 } + all).first { sameDays($0.days, Program.days) }?.id ?? "custom"
     }
 
     static var currentName: String { plan(currentID)?.name ?? "Custom plan" }
@@ -125,12 +125,18 @@ enum PlanLibrary {
 
     static var hasBackup: Bool { UserDefaults.standard.data(forKey: backupKey) != nil }
 
-    /// Switches the program and training days. The old program is kept so you can switch back.
-    static func apply(_ plan: TrainingPlan) {
+    /// Keeps the program and training days there are now, for "Switch back to my previous plan".
+    static func keepForSwitchingBack() {
         let d = UserDefaults.standard
         if let data = try? JSONEncoder().encode(ProgramStore.shared.days) { d.set(data, forKey: backupKey) }
         d.set(d.string(forKey: "trainingDays") ?? "2,3,4,5,6", forKey: backupDaysKey)
         d.set(d.string(forKey: currentKey) ?? split5.id, forKey: backupPlanKey)
+    }
+
+    /// Switches the program and training days. The old program is kept so you can switch back.
+    static func apply(_ plan: TrainingPlan) {
+        let d = UserDefaults.standard
+        keepForSwitchingBack()
         ProgramStore.shared.days = plan.days
         d.set(plan.weekdays.map(String.init).joined(separator: ","), forKey: "trainingDays")
         d.set(plan.id, forKey: currentKey)

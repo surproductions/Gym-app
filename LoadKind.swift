@@ -166,6 +166,12 @@ final class LoadKinds {
         save()
     }
 
+    /// Someone was deleted.
+    func forget(_ person: UUID) {
+        all = all.filter { !$0.key.hasPrefix(person.uuidString + "|") }
+        save()
+    }
+
     /// From a backup: picks already on this phone win.
     func merge(_ incoming: [String: String]) {
         for (k, v) in incoming where all[k] == nil && LoadKind(rawValue: v) != nil { all[k] = v }

@@ -73,6 +73,9 @@ struct BackupFile: Codable {
     var exerciseLoads: [String: String]? = nil
     // Added in version 7: days and exercises no longer in the program, for the names and charts of past workouts.
     var past: ProgramStore.Past? = nil
+    // Added in version 8: each person's meals for one-tap logging (person ID → meals), and the choices in Settings.
+    var savedMeals: [String: [SavedMeal]]? = nil
+    var preferences: [String: BackupPrefs.Value]? = nil
     /// Damaged entries left out while reading the file (never saved in it).
     var skipped = 0
 
@@ -81,6 +84,7 @@ struct BackupFile: Codable {
     enum CodingKeys: String, CodingKey {
         case app, version, exportedAt, people, sessions, weights, bodyWeights, settings
         case sets, foods, program, extras, water, aiAnimations, friends, exerciseNotes, exerciseLoads, past
+        case savedMeals, preferences
     }
 
     var summary: String {
@@ -89,6 +93,7 @@ struct BackupFile: Codable {
                      plural(weights.count, "weight log")]
         if let n = sets?.count, n > 0 { parts.append(plural(n, "set")) }
         if let n = foods?.count, n > 0 { parts.append(plural(n, "meal")) }
+        if let n = savedMeals?.values.map(\.count).reduce(0, +), n > 0 { parts.append(plural(n, "saved meal")) }
         if let n = aiAnimations?.count, n > 0 { parts.append(plural(n, "AI animation")) }
         if let n = friends?.count, n > 0 { parts.append("friends for \(n) \(n == 1 ? "person" : "people")") }
         if skipped > 0 { parts.append("\(skipped) damaged \(skipped == 1 ? "entry" : "entries") skipped") }
@@ -130,6 +135,14 @@ extension BackupFile {
         exerciseNotes = try? c.decodeIfPresent([String: String].self, forKey: .exerciseNotes)
         exerciseLoads = try? c.decodeIfPresent([String: String].self, forKey: .exerciseLoads)
         past = try? c.decodeIfPresent(ProgramStore.Past.self, forKey: .past)
+        if let raw = try? c.decodeIfPresent([String: LossyValue<LossyArray<SavedMeal>>].self, forKey: .savedMeals) {
+            savedMeals = raw.compactMapValues(\.value?.elements)
+            skippedCount += raw.values.reduce(0) { $0 + ($1.value?.skipped ?? 1) }
+        } else {
+            savedMeals = nil
+        }
+        preferences = (try? c.decodeIfPresent([String: LossyValue<BackupPrefs.Value>].self, forKey: .preferences))?
+            .compactMapValues(\.value)
         skipped = skippedCount
         leaveOutTheImpossible()
     }
@@ -155,6 +168,14 @@ extension BackupFile {
         keep(&sets) { real($0.date) && Typed.fits($0.weight) && (0...100_000).contains($0.reps) && (0...100_000).contains($0.setIndex) }
         keep(&foods) { f in real(f.date) && [f.calories, f.protein, f.carbs, f.fat].allSatisfy(Typed.fits) }
         keep(&water) { real($0.date) && Typed.fits($0.ounces) }
+        for (person, meals) in savedMeals ?? [:] {
+            var some = meals
+            keep(&some) { m in
+                [m.kcal, m.protein, m.carbs, m.fat].allSatisfy(Typed.fits) && (0...1_000_000).contains(m.uses)
+                    && m.lastUsed.map(real) != false
+            }
+            savedMeals?[person] = some
+        }
         for i in people.indices {
             func amount(_ v: Double?) -> Double? { v.flatMap { $0 > 0 && Typed.fits($0) ? $0 : nil } }
             people[i].goalWeight = amount(people[i].goalWeight)
@@ -284,7 +305,7 @@ enum Backup {
         let foods = try context.fetch(FetchDescriptor<FoodEntry>())
         let d = UserDefaults.standard
         return BackupFile(
-            version: 7,
+            version: 8,
             people: people.map(record),
             sessions: sessions.map {
                 .init(id: $0.id, personID: $0.personID, dayID: $0.dayID, startedAt: $0.startedAt,
@@ -319,8 +340,15 @@ enum Backup {
             friends: friendKeys(people.map(\.id)),
             exerciseNotes: ExerciseNotes.shared.all.isEmpty ? nil : ExerciseNotes.shared.all,
             exerciseLoads: LoadKinds.shared.all.isEmpty ? nil : LoadKinds.shared.all,
-            past: ProgramStore.shared.past == .init() ? nil : ProgramStore.shared.past
+            past: ProgramStore.shared.past == .init() ? nil : ProgramStore.shared.past,
+            savedMeals: savedMeals(people.map(\.id)),
+            preferences: BackupPrefs.picked()
         )
+    }
+
+    private static func savedMeals(_ people: [UUID]) -> [String: [SavedMeal]]? {
+        let all = Dictionary(people.map { ($0.uuidString, SavedMealStore.load($0)) }) { a, _ in a }.filter { !$0.value.isEmpty }
+        return all.isEmpty ? nil : all
     }
 
     private static func record(_ p: Person) -> BackupFile.PersonRec {
@@ -614,7 +642,15 @@ enum Backup {
             context.insert(e)
         }
         let store = ProgramStore.shared
-        if let program = file.program, !program.isEmpty { store.days = program }
+        var switched = false
+        if let program = file.program, !program.isEmpty, program != store.days {
+            // On a phone that's in use the program it had isn't lost: Switch plan can go back to it.
+            if hasHistory {
+                PlanLibrary.keepForSwitchingBack()
+                switched = true
+            }
+            store.days = program
+        }
         for ex in file.extras ?? [] where !Program.allExercises.contains(where: { $0.id == ex.id }) {
             store.extras.append(ex)
         }
@@ -626,14 +662,22 @@ enum Backup {
         ExerciseNotes.shared.merge(file.exerciseNotes ?? [:])
         // Version 6: what each exercise's weight means (picks already on this phone are kept).
         LoadKinds.shared.merge(file.exerciseLoads ?? [:])
+        // Version 8: saved meals (ones already on this phone are kept) and what was picked in Settings.
+        var addedMeals = 0
+        for (person, meals) in file.savedMeals ?? [:] {
+            if let id = UUID(uuidString: person), personIDs.contains(id) { addedMeals += SavedMealStore.merge(meals, for: id) }
+        }
+        BackupPrefs.restore(file.preferences ?? [:], newPhone: !hasHistory)
         // Version 4: friends keys, for people in this backup.
         let reconnected = restoreFriendKeys((file.friends ?? []).filter { k in file.people.contains { $0.id == k.personID } })
 
         if let s = file.settings {
             let d = UserDefaults.standard
-            d.set(s.trainingDays, forKey: "trainingDays")
-            d.set(s.reminderMinutes, forKey: "reminderMinutes")
-            d.set(s.remindersOn, forKey: "remindersOn")
+            // A phone that's in use keeps its own reminders. Its gym days only change along with the program.
+            func mayChange(_ key: String) -> Bool { !hasHistory || d.object(forKey: key) == nil }
+            if switched || mayChange("trainingDays") { d.set(s.trainingDays, forKey: "trainingDays") }
+            if mayChange("reminderMinutes") { d.set(s.reminderMinutes, forKey: "reminderMinutes") }
+            if mayChange("remindersOn") { d.set(s.remindersOn, forKey: "remindersOn") }
             if file.people.contains(where: { $0.id.uuidString == s.activePersonID }) {
                 d.set(s.activePersonID, forKey: "activePersonID")
             }
@@ -642,9 +686,13 @@ enum Backup {
         var msg = "Restored \(plural(addedWorkouts, "workout")) and \(plural(addedWeights, "weight log"))"
         if addedSets > 0 { msg += ", \(plural(addedSets, "set"))" }
         if addedFoods > 0 { msg += ", \(plural(addedFoods, "meal"))" }
+        if addedMeals > 0 { msg += ", \(plural(addedMeals, "saved meal"))" }
         if addedAnimations > 0 { msg += ", \(plural(addedAnimations, "AI animation"))" }
         if reconnected > 0 { msg += ", and reconnected your friends" }
         msg += "."
+        if switched {
+            msg += " Your program is the one from the backup now. To go back to the one before: Profile → Training → Switch plan."
+        }
         if file.skipped > 0 {
             msg += " \(file.skipped) damaged \(file.skipped == 1 ? "entry was" : "entries were") skipped."
         }

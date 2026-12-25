@@ -27,6 +27,12 @@ final class ExerciseNotes {
         UserDefaults.standard.set(all, forKey: Self.key)
     }
 
+    /// Someone was deleted.
+    func forget(_ person: UUID) {
+        all = all.filter { !$0.key.hasPrefix(person.uuidString + "|") }
+        UserDefaults.standard.set(all, forKey: Self.key)
+    }
+
     /// From a backup: notes already on this phone win.
     func merge(_ incoming: [String: String]) {
         for (k, v) in incoming where all[k] == nil && !v.isEmpty { all[k] = v }

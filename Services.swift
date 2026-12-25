@@ -137,6 +137,19 @@ enum Reminders {
         }
     }
 
+    /// Reminders that came back with a backup need this iPhone's permission like any others. They go on once it's given,
+    /// which is also what plans them, and off without it, the way their switches in Settings do.
+    @MainActor
+    static func allowRestored() async {
+        let d = UserDefaults.standard
+        let on = ["remindersOn", SmartReminders.key, WaterSettings.remindersKey].filter { d.bool(forKey: $0) }
+        guard !on.isEmpty else { return }
+        let status = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
+        guard status == .notDetermined || status == .denied else { return }
+        on.forEach { d.set(false, forKey: $0) }
+        if await requestPermission() { on.forEach { d.set(true, forKey: $0) } }
+    }
+
     /// Schedules one reminder per training day for the next few weeks. Skips today if you've already been.
     static func reschedule(enabled: Bool, minutesOfDay: Int, trainingDays: Set<Int>, person: Person?, sessions: [Session]) {
         let center = UNUserNotificationCenter.current()

@@ -198,6 +198,72 @@ final class AroundTheAppUITests: XCTestCase {
         Thread.sleep(forTimeInterval: 2)
     }
 
+    // MARK: The Files app
+
+    /// A backup saved in Files, then shared from there to Gym Log, whose settings are still open.
+    func testBackupThroughFiles() throws {
+        try only(in: "files")
+        launch(empty: true, ["-autoRest", "NO", "-restFullScreen", "NO"])
+        app.tabBars.buttons["Workout"].tap()
+        app.buttons["Log set 1"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["Finish workout"].firstMatch.waitForExistence(timeout: 10))
+        _ = answer(["Allow"], timeout: 5)
+        app.tabBars.buttons["Home"].tap()
+        openSettings("Backup")
+        let export = app.buttons["Export backup file"].firstMatch
+        scrollTo(export)
+        export.tap()
+        guard let save = find("Save button", in: app, timeout: 20, app.navigationBars.buttons["Save"], app.buttons["Save"],
+                              app.navigationBars.buttons["Move"], app.buttons["Move"], app.buttons["Export"]) else {
+            return XCTFail("Nowhere to save it")
+        }
+        Thread.sleep(forTimeInterval: 1.5)
+        Gallery.shoot("Saving a backup in Files")
+        save.tap()
+        XCTAssertTrue(app.staticTexts["Backup file saved."].waitForExistence(timeout: 15), "It wasn't saved, or nothing says so")
+
+        let files = XCUIApplication(bundleIdentifier: "com.apple.DocumentsApp")
+        files.launch()
+        Thread.sleep(forTimeInterval: 3)
+        Gallery.shoot("Files")
+        let backup = NSPredicate(format: "label CONTAINS 'GymLog-Backup'")
+        if !files.cells.matching(backup).firstMatch.exists {
+            // From Recents or the list of places to the files on the iPhone.
+            let browse = files.tabBars.buttons["Browse"]
+            if browse.exists { browse.tap() }
+            find("On My iPhone", in: files, timeout: 5, files.cells["On My iPhone"], files.staticTexts["On My iPhone"],
+                 files.buttons["On My iPhone"])?.tap()
+        }
+        guard let file = find("the backup in Files", in: files, files.cells.matching(backup).firstMatch,
+                              files.staticTexts.matching(backup).firstMatch) else { return XCTFail("The backup isn't in Files") }
+        file.press(forDuration: 1.5)
+        guard let share = find("Share", in: files, files.buttons["Share"], files.menuItems["Share"]) else { return XCTFail("No Share") }
+        Gallery.shoot("A backup in Files")
+        share.tap()
+        guard let gymLog = find("Gym Log in the share sheet", in: files, timeout: 20, files.cells["Gym Log"], files.buttons["Gym Log"],
+                                files.cells["Open in Gym Log"], files.staticTexts["Gym Log"]) else { return XCTFail("Gym Log isn't offered") }
+        Gallery.shoot("Sharing a backup")
+        gymLog.tap()
+        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 15), "Gym Log didn't open")
+        XCTAssertTrue(app.staticTexts["Restore this backup?"].waitForExistence(timeout: 15), "Nothing happened with the file")
+        Thread.sleep(forTimeInterval: 1)
+        Gallery.shoot("A backup opened from Files, with Settings open")
+        app.buttons["Restore"].firstMatch.tap()
+        XCTAssertTrue(app.staticTexts["Everything's back"].waitForExistence(timeout: 10))
+        Gallery.shoot("After restoring it")
+    }
+
+    private func openSettings(_ page: String) {
+        app.buttons["Profile and settings"].firstMatch.tap()
+        for row in ["Settings", page] {
+            let link = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", row)).firstMatch
+            XCTAssertTrue(link.waitForExistence(timeout: 10), "No \(row) in the list")
+            scrollTo(link)
+            link.tap()
+            XCTAssertTrue(app.navigationBars[row].waitForExistence(timeout: 10), "\(row) didn't open")
+        }
+    }
+
     // MARK: The Watch
 
     /// After logging on the Watch (see watch.sh): the workout it started is going here too. Then a set and a drink for it to
@@ -256,14 +322,7 @@ final class AroundTheAppUITests: XCTestCase {
     func testCalendarQuestion() throws {
         try only(in: "calendarAsk")
         launch(empty: true)
-        app.buttons["Profile and settings"].firstMatch.tap()
-        for (page, row) in [("Settings", "Settings"), ("Calendar", "Calendar")] {
-            let link = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", row)).firstMatch
-            XCTAssertTrue(link.waitForExistence(timeout: 10), "No \(row) in the list")
-            scrollTo(link)
-            link.tap()
-            XCTAssertTrue(app.navigationBars[page].waitForExistence(timeout: 10), "\(page) didn't open")
-        }
+        openSettings("Calendar")
         let toggle = app.switches["Add gym days to my calendar"].firstMatch
         guard find("calendar switch", in: app, toggle) != nil else { return XCTFail("No calendar switch") }
         flip(toggle)

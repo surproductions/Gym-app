@@ -1,6 +1,34 @@
 #if DEBUG
 import Foundation
 
+/// `-dbgOpenFile YES`: coming back to the app opens a backup in it, the way Share → Gym Log in the Files app does (iOS copies
+/// the file into the app's Inbox and hands that over). Once for every time the app was left.
+enum FakeFiles {
+    static var away = false
+
+    static func toOpen() -> URL? {
+        guard away, UserDefaults.standard.bool(forKey: "dbgOpenFile") else { return nil }
+        away = false
+        let inbox = URL.documentsDirectory.appendingPathComponent("Inbox", isDirectory: true)
+        try? FileManager.default.createDirectory(at: inbox, withIntermediateDirectories: true)
+        let url = inbox.appendingPathComponent("GymLog-Backup-2026-11-03.json")
+        let alex = "8C4B9E2A-1F3D-4C5B-9A7E-2D6F8B1C3E40"
+        let json = """
+        {"app":"GymLog","version":8,"exportedAt":"2026-11-03T18:20:00Z",
+         "people":[{"id":"\(alex)","name":"Alex","createdAt":"2026-10-01T15:00:00Z","goalWeight":160}],
+         "sessions":[{"id":"6E2A1B3C-4D5E-4F60-8172-93A4B5C6D7E8","personID":"\(alex)","dayID":"d1","totalCount":5,
+           "completedIDs":["bench","ohp","incdb"],"startedAt":"2026-11-02T22:05:00Z","endedAt":"2026-11-02T23:10:00Z"}],
+         "weights":[{"personID":"\(alex)","exerciseID":"bench","weight":135,"date":"2026-11-02T22:10:00Z"}],
+         "bodyWeights":[{"personID":"\(alex)","weight":150.5,"date":"2026-11-02T13:00:00Z"}],
+         "settings":{"trainingDays":"2,3,5,6","remindersOn":true,"reminderMinutes":1020,"activePersonID":"\(alex)"},
+         "savedMeals":{"\(alex)":[{"id":"9D5CAF3B-2E4D-4D6C-8B8F-3E7A9C2D4F51","name":"Overnight oats","kcal":350,"protein":14,
+           "carbs":60,"fat":6,"favorite":true,"uses":12}]},
+         "preferences":{"useKilograms":true}}
+        """
+        return (try? Data(json.utf8).write(to: url)) == nil ? nil : url
+    }
+}
+
 /// Stands in for Claude, the food databases and the friends server in tests, so nothing goes out to the internet, nobody
 /// pays for it and no real friend sees it. Unit tests put in their own `answer`; UI tests pick one with `-dbgClaude good`
 /// (or slow, cut, declined, busy, offline) and `-dbgFriends good` (or dropped: the connection is lost after joining).

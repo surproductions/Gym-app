@@ -128,6 +128,9 @@ struct SettingsView: View {
         try? context.delete(model: SetEntry.self, where: #Predicate { $0.personID == id })
         try? context.delete(model: FoodEntry.self, where: #Predicate { $0.personID == id })
         try? context.delete(model: WaterEntry.self, where: #Predicate { $0.personID == id })
+        SavedMealStore.forget(id)
+        ExerciseNotes.shared.forget(id)
+        LoadKinds.shared.forget(id)
         context.delete(p)
         personToDelete = nil
         let others = people.filter { $0.id != id }

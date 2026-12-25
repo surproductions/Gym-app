@@ -1402,10 +1402,7 @@ private struct RestorePage: View {
 
     private func restore(_ file: BackupFile) {
         do {
-            let message = try Backup.restore(file, into: context)
-            try? context.save()
-            // Now that this phone has everything, auto-backup (if set up here) can save again.
-            AutoBackup.run(context: context)
+            let message = try Backup.bringBack(file, into: context)
             withAnimation(Design.spring) {
                 pending = nil
                 restored = message

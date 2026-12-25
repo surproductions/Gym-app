@@ -43,6 +43,24 @@ enum SavedMealStore {
         save(meals, for: e.personID)
     }
 
+    /// From a backup: adds the meals that aren't here yet, by name either. Returns how many.
+    static func merge(_ incoming: [SavedMeal], for p: UUID) -> Int {
+        let here = load(p)
+        let names = Set(here.map { $0.name.lowercased() })
+        var ids = Set(here.map(\.id))
+        let new = incoming.filter { !names.contains($0.name.lowercased()) && ids.insert($0.id).inserted }
+        guard !new.isEmpty else { return 0 }
+        save(here + new, for: p)
+        // The Food tab, if it's open.
+        UserDefaults.standard.set(UserDefaults.standard.integer(forKey: nonceKey) + 1, forKey: nonceKey)
+        return new.count
+    }
+
+    static let nonceKey = "savedMealsNonce"
+
+    /// Someone was deleted.
+    static func forget(_ p: UUID) { UserDefaults.standard.removeObject(forKey: key(p)) }
+
     /// Favorites first, then the ones you log most.
     static func quick(_ meals: [SavedMeal]) -> [SavedMeal] {
         meals.sorted {

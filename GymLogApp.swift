@@ -127,19 +127,13 @@ struct ContentView: View {
                 }
             }
         let opened = themed
-            .onOpenURL { url in
-                guard url.isFileURL else { return }
-                incoming = IncomingBackup(url: url)
+            .onOpenURL { openFile($0) }
+            // The backup may have brought kilograms with it.
+            .sheet(item: $incoming, onDismiss: { drawnInKg = useKg }) { item in
+                BackupImportSheet(url: item.url, onRestored: { restoredFromFile() })
             }
-            .sheet(item: $incoming) { item in
-                BackupImportSheet(url: item.url) {
-                    // Restored during first-time setup: skip the rest of it.
-                    if showOnboarding {
-                        Onboarding.markDone()
-                        withAnimation { showOnboarding = false }
-                    }
-                }
-            }
+            // Opened over something else than Profile: another tab can only be picked once that's closed.
+            .onChange(of: tab) { _, _ in if drawnInKg != useKg { drawnInKg = useKg } }
         let started = opened
             // The 3D figure gets ready in the background, so the first exercise shows it right away.
             .task { FigureArtist.warmUp() }
@@ -222,6 +216,10 @@ struct ContentView: View {
                     AutoBackup.run(context: context)
                     FriendsBackground.schedule()
                 }
+                #if DEBUG
+                if phase == .background { FakeFiles.away = true }
+                if phase == .active, let url = FakeFiles.toOpen() { openFile(url) }
+                #endif
             }
             // Auto-backup a couple of seconds after anything changes (rapid edits are combined).
             .task(id: dataSignature) {
@@ -247,6 +245,19 @@ struct ContentView: View {
             } message: {
                 Text((update?.notes.map { $0 + "\n\n" } ?? "") + "Tap Install, then Install again on the pop-up. Your data stays.")
             }
+    }
+
+    /// A backup shared to Gym Log.
+    private func openFile(_ url: URL) {
+        guard url.isFileURL else { return }
+        if !BackupImportSheet.showOverSheet(url, onRestored: { restoredFromFile() }) { incoming = IncomingBackup(url: url) }
+    }
+
+    /// Restored during first-time setup: skip the rest of it.
+    private func restoredFromFile() {
+        guard showOnboarding else { return }
+        Onboarding.markDone()
+        withAnimation { showOnboarding = false }
     }
 
     /// The five tabs. While a workout is going, the other tabs show a Resume bar that jumps back to it.
