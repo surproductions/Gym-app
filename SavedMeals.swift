@@ -150,6 +150,7 @@ struct SavedMealsView: View {
                         Image(systemName: m.favorite ? "star.fill" : "star").foregroundStyle(m.favorite ? Color.yellow : Color.secondary)
                     }
                     .buttonStyle(.borderless)
+                    .accessibilityLabel(m.favorite ? "Take \(m.name) out of your favorites" : "Make \(m.name) a favorite")
                     VStack(alignment: .leading, spacing: 2) {
                         Text(m.name).font(.subheadline.bold())
                         Text("\(Int(m.kcal)) kcal · P \(Int(m.protein)) · C \(Int(m.carbs)) · F \(Int(m.fat))\(m.uses > 0 ? " · logged \(m.uses)×" : "")")
@@ -159,6 +160,7 @@ struct SavedMealsView: View {
                     Button("Log") { log(m) }
                         .buttonStyle(.borderedProminent)
                         .controlSize(.small)
+                        .accessibilityLabel("Log \(m.name)")
                 }
                 .swipeActions {
                     Button("Delete", role: .destructive) { delete(m) }
@@ -174,6 +176,7 @@ struct SavedMealsView: View {
                 Button {
                     editing = SavedMeal(name: "", kcal: 0, protein: 0, carbs: 0, fat: 0)
                 } label: { Image(systemName: "plus") }
+                    .accessibilityLabel("Add a meal")
             }
         }
         .sheet(item: $editing) { m in

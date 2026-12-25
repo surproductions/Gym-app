@@ -145,7 +145,7 @@ struct ContentView: View {
             .task { FigureArtist.warmUp() }
             .task {
                 #if DEBUG
-                FakeClaude.startFromLaunchArguments()
+                FakeServers.startFromLaunchArguments()
                 // UI tests start from an empty app.
                 if UserDefaults.standard.bool(forKey: "dbgReset") {
                     try? context.delete(model: Session.self)

@@ -342,8 +342,14 @@ enum Backup {
     @discardableResult
     static func restoreFriendKeys(_ keys: [BackupFile.FriendKeyRec]) -> Int {
         var restored = 0
-        for k in keys where !k.secret.isEmpty && FriendsIdentity.secret(for: k.personID) == nil {
-            Keychain.set(k.secret, for: "friends-secret-\(k.personID.uuidString)")
+        for k in keys where !k.secret.isEmpty {
+            let here = FriendsIdentity.secret(for: k.personID)
+            if here == k.secret {
+                // iOS keeps the key when the app is deleted. Only whose it is got lost.
+                guard k.me != nil, FriendsIdentity.cachedMe(k.personID) == nil else { continue }
+            } else {
+                guard here == nil || FriendsIdentity.isUnused(k.personID), FriendsIdentity.keep(k.secret, for: k.personID) else { continue }
+            }
             if let me = k.me { FriendsIdentity.cache(me, for: k.personID) }
             restored += 1
         }

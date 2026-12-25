@@ -6,11 +6,11 @@ import XCTest
 /// errors and nonsense. The real ones can't be asked in a test: that takes someone's key and money.
 final class ClaudeTests: XCTestCase {
 
-    override func tearDown() { FakeClaude.answer = nil }
+    override func tearDown() { FakeServers.answer = nil }
 
     /// What a question gets when Claude replies with this: the answer, or what the app tells the person.
-    private func ask(_ reply: FakeClaude.Reply, noteIfCut: Bool = false) async -> (text: String?, message: String?) {
-        FakeClaude.answer = { _, _ in reply }
+    private func ask(_ reply: FakeServers.Reply, noteIfCut: Bool = false) async -> (text: String?, message: String?) {
+        FakeServers.answer = { _, _ in reply }
         do {
             return (try await NutritionService.askClaude(content: [["type": "text", "text": "Hi"]], maxTokens: 400, noteIfCut: noteIfCut), nil)
         } catch {
@@ -24,9 +24,9 @@ final class ClaudeTests: XCTestCase {
     /// the models on offer accept (no sampling settings, no thinking budget).
     func testEveryRequestLeavesRoomToThink() async throws {
         var seen: [(request: URLRequest, json: [String: Any])] = []
-        FakeClaude.answer = { request, json in
+        FakeServers.answer = { request, json in
             if request.url?.host == "api.anthropic.com" { seen.append((request, json)) }
-            return .text(FakeClaude.sample(for: FakeClaude.question(in: json)))
+            return .text(FakeServers.sample(for: FakeServers.question(in: json)))
         }
         let photo = UIGraphicsImageRenderer(size: CGSize(width: 2400, height: 1800)).image { c in
             UIColor.orange.setFill()
@@ -74,7 +74,7 @@ final class ClaudeTests: XCTestCase {
         let thoughtTooLong = await ask(.text("", stop: "max_tokens"), noteIfCut: true)
         XCTAssertNil(thoughtTooLong.text)
         XCTAssertEqual(thoughtTooLong.message, NutritionError.tooLong.errorDescription)
-        for reply in [FakeClaude.Reply.text(""), .text(" \n "), .json(["content": [Any]()]), .json(["something": "else"]), .json([:])] {
+        for reply in [FakeServers.Reply.text(""), .text(" \n "), .json(["content": [Any]()]), .json(["something": "else"]), .json([:])] {
             let r = await ask(reply)
             XCTAssertNil(r.text)
             XCTAssertEqual(r.message, NutritionError.unreadable.errorDescription)
@@ -96,7 +96,7 @@ final class ClaudeTests: XCTestCase {
 
     func testErrorsSayWhatToDo() async {
         let html = Data("<html><body>Bad gateway</body></html>".utf8)
-        let cases: [(FakeClaude.Reply, String)] = [
+        let cases: [(FakeServers.Reply, String)] = [
             (.error(401, "authentication_error", "invalid x-api-key"), "didn't accept the API key"),
             (.error(429, "rate_limit_error", "This request would exceed your rate limit"), "Wait a minute"),
             (.error(400, "invalid_request_error", "Your credit balance is too low."), "Your credit balance is too low."),
@@ -105,19 +105,19 @@ final class ClaudeTests: XCTestCase {
             (.error(413, "request_too_large", "Request is too large."), "Request is too large."),
             (.error(500, "api_error", "Internal server error"), "busy right now"),
             (.error(529, "overloaded_error", "Overloaded"), "busy right now"),
-            (FakeClaude.Reply(status: 502, body: html), "busy right now"),
-            (FakeClaude.Reply(status: 200, body: html), "Couldn't read"),
-            (FakeClaude.Reply(status: 200), "Couldn't read"),
+            (FakeServers.Reply(status: 502, body: html), "busy right now"),
+            (FakeServers.Reply(status: 200, body: html), "Couldn't read"),
+            (FakeServers.Reply(status: 200), "Couldn't read"),
         ]
         for (reply, words) in cases {
             let r = await ask(reply)
             XCTAssertNil(r.text)
             XCTAssertTrue(r.message?.contains(words) ?? false, "\(reply.status): \(r.message ?? "no message")")
         }
-        let bare = await ask(FakeClaude.Reply(status: 403))
+        let bare = await ask(FakeServers.Reply(status: 403))
         XCTAssertEqual(bare.message, "Claude returned an error (403).")
         for failure in [URLError.Code.notConnectedToInternet, .timedOut, .networkConnectionLost, .secureConnectionFailed] {
-            let r = await ask(FakeClaude.Reply(failure: failure))
+            let r = await ask(FakeServers.Reply(failure: failure))
             XCTAssertNil(r.text)
             XCTAssertFalse(r.message?.isEmpty ?? true)
         }
@@ -133,8 +133,8 @@ final class ClaudeTests: XCTestCase {
         func food(_ kcal: Double) -> [String: Any] {
             ["foods": [["description": "Food", "foodNutrients": [["nutrientNumber": "208", "value": kcal], ["nutrientNumber": "203", "value": 25.0]]]]]
         }
-        FakeClaude.answer = { request, json in
-            guard request.url?.host != "api.anthropic.com" else { return .text(FakeClaude.sample(for: FakeClaude.question(in: json))) }
+        FakeServers.answer = { request, json in
+            guard request.url?.host != "api.anthropic.com" else { return .text(FakeServers.sample(for: FakeServers.question(in: json))) }
             return .json(food(request.url?.query?.contains("chicken") ?? false ? 200 : 890))
         }
         let meal = try await NutritionService.estimate(images: [], description: "chicken and rice")
@@ -147,9 +147,9 @@ final class ClaudeTests: XCTestCase {
         XCTAssertEqual(meal.items[1].calories, 390, accuracy: 0.01)
 
         // A database that's down leaves Claude's numbers.
-        for broken in [FakeClaude.Reply(status: 500), FakeClaude.Reply(failure: .timedOut), .json([:]), .json(["foods": [Any]()])] {
-            FakeClaude.answer = { request, json in
-                request.url?.host == "api.anthropic.com" ? .text(FakeClaude.sample(for: FakeClaude.question(in: json))) : broken
+        for broken in [FakeServers.Reply(status: 500), FakeServers.Reply(failure: .timedOut), .json([:]), .json(["foods": [Any]()])] {
+            FakeServers.answer = { request, json in
+                request.url?.host == "api.anthropic.com" ? .text(FakeServers.sample(for: FakeServers.question(in: json))) : broken
             }
             let meal = try await NutritionService.estimate(images: [], description: "chicken and rice")
             XCTAssertEqual(meal.items.map(\.source), ["Claude", "Claude"])
@@ -159,7 +159,7 @@ final class ClaudeTests: XCTestCase {
 
     /// A reply cut off anywhere, or with letters changed, is either a meal with real numbers or an error. Never a crash.
     func testDamagedMealAnswers() throws {
-        let good = FakeClaude.sample(for: "nutrition estimator")
+        let good = FakeServers.sample(for: "nutrition estimator")
         XCTAssertEqual(try NutritionService.parse(good).items.count, 2)
         var answers = good.indices.map { String(good[..<$0]) }
         var dice = SeededDice(seed: 7)
@@ -206,11 +206,11 @@ final class ClaudeTests: XCTestCase {
     // MARK: Barcodes
 
     func testBarcodes() async throws {
-        func look(_ code: String, _ reply: FakeClaude.Reply) async throws -> FoodItem {
-            FakeClaude.answer = { _, _ in reply }
+        func look(_ code: String, _ reply: FakeServers.Reply) async throws -> FoodItem {
+            FakeServers.answer = { _, _ in reply }
             return try await NutritionService.lookupBarcode(code)
         }
-        func product(_ fields: [String: Any]) -> FakeClaude.Reply { .json(["status": 1, "product": fields]) }
+        func product(_ fields: [String: Any]) -> FakeServers.Reply { .json(["status": 1, "product": fields]) }
 
         let bar = try await look("0123456789", product(["product_name": "Oat bar", "brands": "Acme, Other", "serving_quantity": "40",
             "nutriments": ["energy-kcal_100g": "400", "proteins_100g": 10, "carbohydrates_100g": 60.5, "fat_100g": -3]]))
@@ -223,10 +223,10 @@ final class ClaudeTests: XCTestCase {
         XCTAssertEqual(nameless.grams, 100)
         XCTAssertEqual(nameless.calories, 100, accuracy: 0.01)
 
-        let missing: [(String, FakeClaude.Reply, String)] = [
+        let missing: [(String, FakeServers.Reply, String)] = [
             ("123", .json(["status": 0]), "isn't in the Open Food Facts"),
             ("123", .json(["status": 1]), "isn't in the Open Food Facts"),
-            ("123", FakeClaude.Reply(status: 404), "isn't in the Open Food Facts"),
+            ("123", FakeServers.Reply(status: 404), "isn't in the Open Food Facts"),
             ("", .json([:]), "isn't in the Open Food Facts"),
             ("https://example.com", .json([:]), "isn't in the Open Food Facts"),
             ("123", product(["product_name": "Water", "nutriments": [String: Any]()]), "no nutrition info"),
@@ -240,7 +240,7 @@ final class ClaudeTests: XCTestCase {
             }
         }
         do {
-            _ = try await look("123", FakeClaude.Reply(body: Data("<html>".utf8)))
+            _ = try await look("123", FakeServers.Reply(body: Data("<html>".utf8)))
             XCTFail("Read a web page as a product")
         } catch {}
     }
@@ -251,12 +251,12 @@ final class ClaudeTests: XCTestCase {
         let context = PlanContext(workoutsLast4Weeks: 0, avgMinutes: 0, trainingDaysSet: 0, missedLast4Weeks: 0)
         for (text, plan, why) in [("{\"plan\": \"\(PlanLibrary.all[0].id)\", \"why\": \"It fits.\"}", PlanLibrary.all[0].id, "It fits."),
                                   ("Sure! {\"plan\": \"\(PlanLibrary.all[1].id)\"} Good luck.", PlanLibrary.all[1].id, "")] {
-            FakeClaude.answer = { _, _ in .text(text) }
+            FakeServers.answer = { _, _ in .text(text) }
             let pick = try await PlanAdvisor.suggest(context)
             XCTAssertEqual(pick, PlanSuggestion(planID: plan, why: why))
         }
         for text in ["{\"plan\": \"no such plan\", \"why\": \"\"}", "{\"plan\": 3}", "I'd take the first one.", "{\"plan\": \"ppl"] {
-            FakeClaude.answer = { _, _ in .text(text) }
+            FakeServers.answer = { _, _ in .text(text) }
             do {
                 let pick = try await PlanAdvisor.suggest(context)
                 XCTFail("Picked \(pick.planID) from \(text)")
@@ -278,16 +278,16 @@ final class ClaudeTests: XCTestCase {
             UserDefaults.standard.set(kept, forKey: "aiMovesFailedV1")
         }
         // Not asked at all: nothing was paid, so it can go again right away.
-        for reply in [FakeClaude.Reply(failure: .notConnectedToInternet), .error(401, "authentication_error", "invalid x-api-key"), .error(529, "overloaded_error", "Overloaded")] {
-            FakeClaude.answer = { _, _ in reply }
+        for reply in [FakeServers.Reply(failure: .notConnectedToInternet), .error(401, "authentication_error", "invalid x-api-key"), .error(529, "overloaded_error", "Overloaded")] {
+            FakeServers.answer = { _, _ in reply }
             do { try await AIMoves.shared.create(for: ex); XCTFail("That can't have worked") } catch {}
             XCTAssertFalse(remembered())
         }
-        FakeClaude.answer = { _, _ in .text("I can't draw that.") }
+        FakeServers.answer = { _, _ in .text("I can't draw that.") }
         do { try await AIMoves.shared.create(for: ex); XCTFail("That can't have worked") } catch {}
         XCTAssertTrue(remembered())
         XCTAssertFalse(AIMoves.shared.isWorking(ex.name))
-        FakeClaude.answer = { _, json in .text(FakeClaude.sample(for: FakeClaude.question(in: json))) }
+        FakeServers.answer = { _, json in .text(FakeServers.sample(for: FakeServers.question(in: json))) }
         try await AIMoves.shared.create(for: ex)
         XCTAssertFalse(remembered())
         XCTAssertTrue(AIMoves.shared.has(ex.name))

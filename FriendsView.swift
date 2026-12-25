@@ -118,13 +118,14 @@ struct FriendsSection: View {
                 VStack(alignment: .leading, spacing: 14) {
                     HStack(spacing: 12) {
                         IconBadge(systemName: "person.2.fill", tint: .blue, size: 40)
-                        Text("See your friends' workouts, PRs, weight and food, and let them see yours. You pick what to share.")
+                        Text(store.keyIsElsewhere ? FriendsStore.keyIsElsewhereText
+                             : "See your friends' workouts, PRs, weight and food, and let them see yours. You pick what to share.")
                             .font(.subheadline).foregroundStyle(.secondary)
                     }
                     Button {
                         showJoin = true
                     } label: {
-                        CenteredLabel("Start sharing with friends", systemImage: "person.2.wave.2.fill")
+                        CenteredLabel(store.keyIsElsewhere ? "Start again" : "Start sharing with friends", systemImage: "person.2.wave.2.fill")
                     }
                     .buttonStyle(PrimaryButtonStyle(height: 46))
                 }
@@ -143,7 +144,7 @@ struct FriendsSection: View {
         .task { await store.refresh() }
         .sheet(isPresented: $showJoin) {
             JoinFriendsSheet(defaultName: person.name) { name, w, b, f in
-                Task { await store.join(name: name, workouts: w, body: b, food: f); await store.refresh() }
+                Task { await store.startSharing(name: name, workouts: w, body: b, food: f) }
             }
         }
         .alert("Add a friend", isPresented: $showAdd) {
@@ -352,8 +353,13 @@ struct FriendPrivacyView: View {
                 Toggle("Body weight and goal", isOn: $body_)
                 Toggle("Food and water", isOn: $food)
             } footer: {
-                Text("Turning something off hides it from all your friends right away.")
+                VStack(alignment: .leading, spacing: 6) {
+                    if let e = store.error { Text("That wasn't changed. \(e)").foregroundStyle(.red) }
+                    Text("Turning something off hides it from all your friends right away.")
+                }
             }
+            // One change at a time, so what the server has and what these say can't get mixed up.
+            .disabled(store.loading)
             Section {
                 Button("Stop sharing and delete my friend data", role: .destructive) { confirmLeave = true }
             } footer: {
@@ -362,24 +368,33 @@ struct FriendPrivacyView: View {
         }
         .navigationTitle("What friends can see")
         .onAppear {
-            if let me = store.me {
-                workouts = me.share_workouts
-                body_ = me.share_body
-                food = me.share_food
-            }
+            store.error = nil
+            showShares()
         }
         .onChange(of: [workouts, body_, food]) { _, v in
             guard let me = store.me, v != [me.share_workouts, me.share_body, me.share_food] else { return }
-            Task { await store.updateShares(workouts: v[0], body: v[1], food: v[2]) }
+            Task {
+                await store.updateShares(workouts: v[0], body: v[1], food: v[2])
+                // Without a connection the server still shares what it did, so the switches go back.
+                showShares()
+            }
         }
         .confirmationDialog("Stop sharing?", isPresented: $confirmLeave, titleVisibility: .visible) {
             Button("Stop sharing", role: .destructive) {
                 Task {
                     await store.leave()
-                    dismiss()
+                    if store.me == nil { dismiss() }
                 }
             }
         }
+    }
+
+    /// The switches the way the server has them.
+    private func showShares() {
+        guard let me = store.me else { return }
+        workouts = me.share_workouts
+        body_ = me.share_body
+        food = me.share_food
     }
 }
 
@@ -464,7 +479,11 @@ struct FriendDetailView: View {
                         .buttonStyle(.bordered)
                     }
                 }
-                if let sent { Text(sent).font(.caption).foregroundStyle(.green) }
+                if let e = store.error {
+                    Text(e).font(.caption).foregroundStyle(.red)
+                } else if let sent {
+                    Text(sent).font(.caption).foregroundStyle(.green)
+                }
             } header: {
                 Text("Send a cheer")
             }
@@ -568,7 +587,7 @@ struct FriendDetailView: View {
             }
 
             if let food = s?.food, !food.isEmpty {
-                Section("Food (last 7 days)") {
+                Section("Food (last days logged)") {
                     ForEach(food.suffix(7).reversed(), id: \.date) { d in
                         HStack {
                             Text(Calendar.current.isDateInToday(d.date) ? "Today" : d.date.formatted(.dateTime.weekday(.abbreviated).day()))

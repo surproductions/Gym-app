@@ -158,7 +158,7 @@ enum Reminders {
             content.title = named.map { "\($0.short) day today 💪" } ?? "Gym day 💪"
             content.body = messages.randomElement() ?? messages[0]
             content.sound = .default
-            center.add(UNNotificationRequest(identifier: "reminder-\(offset)", content: content, trigger: .once(at: fire)))
+            center.add(UNNotificationRequest(identifier: "reminder-\(offset)", content: content, trigger: UNCalendarNotificationTrigger.once(at: fire)))
             isFirst = false
             lastFire = fire
         }
@@ -169,7 +169,7 @@ enum Reminders {
             content.title = "Haven't seen you in a while"
             content.body = "Open Gym Log and get back on track. Your weights are right where you left them."
             content.sound = .default
-            center.add(UNNotificationRequest(identifier: comebackID, content: content, trigger: .once(at: fire)))
+            center.add(UNNotificationRequest(identifier: comebackID, content: content, trigger: UNCalendarNotificationTrigger.once(at: fire)))
         }
     }
 }
@@ -285,7 +285,7 @@ enum SmartReminders {
                 ? "You usually start around \(usualText). \(next.short) day is waiting. Even a short workout counts."
                 : "You usually start around \(usualText). Even a 30-minute session keeps the streak alive."
             content.sound = .default
-            center.add(UNNotificationRequest(identifier: "smart-\(offset)", content: content, trigger: .once(at: fire)))
+            center.add(UNNotificationRequest(identifier: "smart-\(offset)", content: content, trigger: UNCalendarNotificationTrigger.once(at: fire)))
         }
     }
 }

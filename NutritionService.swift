@@ -99,7 +99,15 @@ enum NutritionSettings {
 enum Keychain {
     private static let service = "com.surproductions.gymlog"
 
+    #if DEBUG
+    /// Used in place of the Keychain in tests, whose builds aren't signed and can't use the real one.
+    static var inMemory: [String: String]?
+    #endif
+
     static func get(_ account: String) -> String? {
+        #if DEBUG
+        if let inMemory { return inMemory[account] }
+        #endif
         let q: [String: Any] = [kSecClass as String: kSecClassGenericPassword,
                                 kSecAttrService as String: service,
                                 kSecAttrAccount as String: account,
@@ -110,17 +118,25 @@ enum Keychain {
         return String(data: data, encoding: .utf8)
     }
 
+    /// False when the phone didn't let it be saved; what was there before is still there then.
     @discardableResult
     static func set(_ value: String?, for account: String) -> Bool {
-        let base: [String: Any] = [kSecClass as String: kSecClassGenericPassword,
+        #if DEBUG
+        if inMemory != nil {
+            inMemory?[account] = value
+            return true
+        }
+        #endif
+        let item: [String: Any] = [kSecClass as String: kSecClassGenericPassword,
                                    kSecAttrService as String: service,
                                    kSecAttrAccount as String: account]
-        SecItemDelete(base as CFDictionary)
-        guard let value, !value.isEmpty else { return true }
-        var add = base
-        add[kSecValueData as String] = Data(value.utf8)
-        add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
-        return SecItemAdd(add as CFDictionary, nil) == errSecSuccess
+        guard let value, !value.isEmpty else {
+            return [errSecSuccess, errSecItemNotFound].contains(SecItemDelete(item as CFDictionary))
+        }
+        let new: [String: Any] = [kSecValueData as String: Data(value.utf8),
+                                  kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly]
+        if SecItemUpdate(item as CFDictionary, new as CFDictionary) == errSecSuccess { return true }
+        return SecItemAdd(item.merging(new) { $1 } as CFDictionary, nil) == errSecSuccess
     }
 
     static let claudeAccount = "claude-api-key"
@@ -128,7 +144,7 @@ enum Keychain {
     /// The saved Claude key, nil when there's none.
     static var claudeKey: String? {
         #if DEBUG
-        if FakeClaude.isOn { return "a key for tests" }
+        if FakeServers.isOn { return "a key for tests" }
         #endif
         let key = get(claudeAccount) ?? ""
         return key.isEmpty ? nil : key

@@ -699,9 +699,10 @@ struct FriendsHomeCard: View {
             }
             .padding(.horizontal, 4)
             if store.me == nil {
-                invite(title: "Train with friends",
-                       detail: "Compare workouts, PRs, streaks, food and water each week, and cheer each other on.",
-                       button: "Start sharing", systemImage: "person.2.wave.2.fill") { showJoin = true }
+                invite(title: store.keyIsElsewhere ? "New iPhone?" : "Train with friends",
+                       detail: store.keyIsElsewhere ? FriendsStore.keyIsElsewhereText
+                           : "Compare workouts, PRs, streaks, food and water each week, and cheer each other on.",
+                       button: store.keyIsElsewhere ? "Start again" : "Start sharing", systemImage: "person.2.wave.2.fill") { showJoin = true }
             } else {
                 if !incoming.isEmpty { requestsCard }
                 if accepted.isEmpty {
@@ -721,7 +722,7 @@ struct FriendsHomeCard: View {
         .task(id: DayClock.shared.opens) { await store.refresh() }
         .sheet(isPresented: $showJoin) {
             JoinFriendsSheet(defaultName: person.name) { name, w, b, f in
-                Task { await store.join(name: name, workouts: w, body: b, food: f); await store.refresh() }
+                Task { await store.startSharing(name: name, workouts: w, body: b, food: f) }
             }
         }
         .alert("Add a friend", isPresented: $showAdd) {

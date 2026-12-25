@@ -129,6 +129,7 @@ struct FeedView: View {
                 }
             }
             Section {
+                if let e = store.error { Text(e).font(.caption).foregroundStyle(.red) }
                 if events.isEmpty {
                     Text("Nothing yet. When friends finish workouts, hit PRs, go for runs or hit their goals, it shows up here.")
                         .font(.subheadline).foregroundStyle(.secondary)

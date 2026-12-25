@@ -41,7 +41,7 @@ final class AroundTheAppTests: ScreenTestCase {
             let content = UNMutableNotificationContent()
             content.title = "\(i)"
             try await center.add(UNNotificationRequest(identifier: "limit-\(i)", content: content,
-                                                       trigger: .once(at: .now.addingTimeInterval(Double(i + 1) * 3600))))
+                                                       trigger: UNCalendarNotificationTrigger.once(at: .now.addingTimeInterval(Double(i + 1) * 3600))))
         }
         try await Task.sleep(nanoseconds: 1_000_000_000)
         let kept = await center.pendingNotificationRequests().compactMap { Int($0.identifier.dropFirst(6)) }.sorted()

@@ -253,8 +253,10 @@ enum FriendsAPI {
 
     @discardableResult
     static func call(_ fn: String, _ params: [String: Any]) async throws -> Data {
+        #if DEBUG
         // Tests that tap around must never reach the real server.
-        if DebugSwitch.on("dbgOffline") { throw FriendsError.server("Offline for a test.") }
+        if DebugSwitch.on("dbgOffline") && !FakeServers.isOn { throw FriendsError.server("Offline for a test.") }
+        #endif
         var req = URLRequest(url: URL(string: base + fn)!)
         req.httpMethod = "POST"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -279,20 +281,36 @@ enum FriendsError: LocalizedError {
 // MARK: - Per-person identity on this phone
 
 enum FriendsIdentity {
+    /// The key this person's sharing is tied to. It stays on the phone it was made on: a new iPhone gets the app's other data
+    /// from the old one, but not this (a Gym Log backup has it). With `create`, a new one is made and kept when there's
+    /// none; nil means the phone didn't let it be kept.
     static func secret(for person: UUID, create: Bool = false) -> String? {
-        let account = "friends-secret-\(person.uuidString)"
-        if let s = Keychain.get(account) { return s }
+        if let s = Keychain.get(account(person)) { return s }
         guard create else { return nil }
         let s = (0..<2).map { _ in UUID().uuidString.replacingOccurrences(of: "-", with: "") }.joined()
-        Keychain.set(s, for: account)
+        guard keep(s, for: person) else { return nil }
+        UserDefaults.standard.set(true, forKey: unusedKey(person))
         return s
     }
 
+    static func keep(_ secret: String, for person: UUID) -> Bool {
+        UserDefaults.standard.removeObject(forKey: unusedKey(person))
+        return Keychain.set(secret, for: account(person))
+    }
+
+    /// Made here, but the server hasn't answered to it yet (there was no connection when sharing was started).
+    static func isUnused(_ person: UUID) -> Bool { UserDefaults.standard.bool(forKey: unusedKey(person)) }
+    static func markUsed(_ person: UUID) { UserDefaults.standard.removeObject(forKey: unusedKey(person)) }
+
     static func forget(_ person: UUID) {
-        Keychain.set(nil, for: "friends-secret-\(person.uuidString)")
+        Keychain.set(nil, for: account(person))
+        markUsed(person)
         UserDefaults.standard.removeObject(forKey: meKey(person))
         UserDefaults.standard.removeObject(forKey: "friends-pushhash-\(person.uuidString)")
     }
+
+    private static func account(_ person: UUID) -> String { "friends-secret-\(person.uuidString)" }
+    private static func unusedKey(_ person: UUID) -> String { "friends-unused-\(person.uuidString)" }
 
     static func meKey(_ person: UUID) -> String { "friends-me-\(person.uuidString)" }
 
@@ -321,27 +339,47 @@ final class FriendsStore {
     var cheers: [Cheer] = []
     var loading = false
     var error: String?
+    /// Sharing was set up on another iPhone. This one got the app's data from it, but not the key (see `FriendsIdentity`),
+    /// and without that the server doesn't know who's asking.
+    private(set) var keyIsElsewhere = false
+    static let keyIsElsewhereText = "Your friends are tied to a key that stays on the iPhone you set them up on. Restore a Gym Log backup made there to get them back, or start again with a new code."
 
     init(personID: UUID) {
         self.personID = personID
-        me = FriendsIdentity.cachedMe(personID)
         cheers = FriendsSync.recentCheers(personID)
+        loadMe()
     }
 
     private var secret: String? { FriendsIdentity.secret(for: personID) }
 
+    private func loadMe() {
+        let known = FriendsIdentity.cachedMe(personID), hasKey = secret != nil
+        me = hasKey ? known : nil
+        keyIsElsewhere = known != nil && !hasKey
+    }
+
     func join(name: String, workouts: Bool, body: Bool, food: Bool) async {
-        guard let s = FriendsIdentity.secret(for: personID, create: true) else { return }
+        guard let s = FriendsIdentity.secret(for: personID, create: true) else {
+            error = "This iPhone didn't let the app save your sharing key. Restart it and try again."
+            return
+        }
         await run {
             let data = try await FriendsAPI.call("gl_join", ["p_secret": s, "p_name": name, "p_workouts": workouts, "p_body": body, "p_food": food])
             let me = try JSONDecoder().decode(FriendMe.self, from: data)
             self.me = me
+            self.keyIsElsewhere = false
+            FriendsIdentity.markUsed(self.personID)
             FriendsIdentity.cache(me, for: self.personID)
             FriendsSync.requestPush()
-            if await Reminders.requestPermission() {   // so cheers can show as notifications
-                UIApplication.shared.registerForRemoteNotifications()
-            }
         }
+    }
+
+    /// Joins and shows who's there. Asks for notifications last, so cheers can show as one.
+    func startSharing(name: String, workouts: Bool, body: Bool, food: Bool) async {
+        await join(name: name, workouts: workouts, body: body, food: food)
+        guard error == nil else { return }
+        await refresh()
+        if await Reminders.requestPermission() { UIApplication.shared.registerForRemoteNotifications() }
     }
 
     func updateShares(workouts: Bool, body: Bool, food: Bool) async {
@@ -350,6 +388,7 @@ final class FriendsStore {
     }
 
     func refresh() async {
+        if me == nil { loadMe() }   // a restored backup may have brought them back
         guard let s = secret, me != nil else { return }
         await run {
             let data = try await FriendsAPI.call("gl_friends", ["p_secret": s])

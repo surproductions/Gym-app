@@ -179,6 +179,7 @@ struct CoachView: View {
             } label: {
                 Image(systemName: "arrow.up.circle.fill").font(.system(size: 32))
             }
+            .accessibilityLabel("Send")
             .disabled(loading || input.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         }
         .padding(.horizontal)

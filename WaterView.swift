@@ -447,7 +447,7 @@ enum WaterReminders {
                     : ["Grab a glass of water.", "Hydration check: drink a glass now.", "Water helps you recover. Have some."].randomElement()!
                 content.sound = .default
                 center.add(UNNotificationRequest(identifier: "\(prefix)\(Int(slot.date.timeIntervalSince1970))", content: content,
-                                                 trigger: .once(at: slot.date)))
+                                                 trigger: UNCalendarNotificationTrigger.once(at: slot.date)))
             }
         }
     }
