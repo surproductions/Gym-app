@@ -31,7 +31,7 @@ struct FoodView: View {
 
     private var mine: [FoodEntry] {
         guard let p = person else { return [] }
-        return foods.filter { $0.personID == p.id }
+        return foods.of(p)
     }
 
     /// Today's entries, newest first. Foods are sorted newest first, so this stops at the first one from before
@@ -74,8 +74,8 @@ struct FoodView: View {
                 }
 
                 if let p = person {
-                    let myWater = allWater.filter { $0.personID == p.id }
-                    let mySessions = sessions.filter { $0.personID == p.id }
+                    let myWater = allWater.of(p)
+                    let mySessions = sessions.of(p)
                     if on(.foodGoals) {
                         Section {
                             GoalsCard(person: p, water: myWater, foods: mine, sessions: mySessions, bodyWeight: latestBodyWeight,

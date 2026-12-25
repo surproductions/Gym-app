@@ -39,6 +39,24 @@ final class Person {
     func whose(_ thing: String) -> String { givenName.map { "\($0)'s \(thing)" } ?? "My \(thing)" }
 }
 
+/// Something one person logged.
+protocol Logged { var personID: UUID { get } }
+extension Session: Logged {}
+extension WeightEntry: Logged {}
+extension BodyWeight: Logged {}
+extension SetEntry: Logged {}
+extension FoodEntry: Logged {}
+extension WaterEntry: Logged {}
+
+extension Sequence where Element: Logged {
+    /// What this person logged. The person is looked up once: asking for the id again with each of thousands of entries
+    /// takes as long as going through them.
+    func of(_ person: Person) -> [Element] {
+        let id = person.id
+        return filter { $0.personID == id }
+    }
+}
+
 /// One gym visit for one person. `endedAt == nil` means it's in progress.
 @Model
 final class Session {

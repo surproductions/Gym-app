@@ -238,7 +238,7 @@ struct BodyWeightLogSheet: View {
     @State private var editingHeight = false
     @State private var saved = false
 
-    private var mine: [BodyWeight] { all.filter { $0.personID == person.id } }
+    private var mine: [BodyWeight] { all.of(person) }
 
     var body: some View {
         NavigationStack {

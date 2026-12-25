@@ -60,10 +60,10 @@ struct ContentView: View {
     @Environment(\.scenePhase) private var scenePhase
     @Query(sort: \Person.createdAt) private var people: [Person]
     @Query private var sessions: [Session]
-    @Query private var entries: [WeightEntry]
-    @Query private var bodies: [BodyWeight]
-    @Query private var loggedSets: [SetEntry]
-    @Query private var foods: [FoodEntry]
+    @Query(sort: \WeightEntry.date) private var entries: [WeightEntry]
+    @Query(sort: \BodyWeight.date) private var bodies: [BodyWeight]
+    @Query(sort: \SetEntry.date) private var loggedSets: [SetEntry]
+    @Query(sort: \FoodEntry.date) private var foods: [FoodEntry]
     @Query(sort: \WaterEntry.date) private var water: [WaterEntry]
     @AppStorage(WaterSettings.remindersKey) private var waterReminders = false
     @AppStorage(WaterSettings.startKey) private var waterStart = 8 * 60
@@ -308,13 +308,17 @@ struct ContentView: View {
 
     /// Changes whenever any logged data changes.
     private var dataSignature: String {
-        let w = entries.reduce(0.0) { $0 + $1.weight + $1.date.timeIntervalSince1970 }
-        let b = bodies.reduce(0.0) { $0 + $1.weight + $1.date.timeIntervalSince1970 }
-        let setSum: Double = loggedSets.reduce(0) { $0 + $1.weight * Double($1.reps) }
+        // Added up for the latest entries only, and counted for all: this is worked out with every redraw, and over years of
+        // entries that took longer than drawing. Something older that's corrected goes along with the next change, and into
+        // the backup made when the app is left.
+        let latest = 200
+        let w = entries.suffix(latest).reduce(0.0) { $0 + $1.weight + $1.date.timeIntervalSince1970 }
+        let b = bodies.suffix(latest).reduce(0.0) { $0 + $1.weight + $1.date.timeIntervalSince1970 }
+        let setSum: Double = loggedSets.suffix(latest).reduce(0) { $0 + $1.weight * Double($1.reps) }
         let names = people.map(\.name).joined()
-        let waterSum: Double = water.reduce(0) { $0 + $1.ounces }
+        let waterSum: Double = water.suffix(latest).reduce(0) { $0 + $1.ounces }
         // A meal corrected afterwards counts too, not only a new one.
-        let foodSum: Double = foods.reduce(0) { $0 + $1.calories + $1.protein }
+        let foodSum: Double = foods.suffix(latest).reduce(0) { $0 + $1.calories + $1.protein }
         return "\(sessionSignature)#\(entries.count)-\(w)#\(bodies.count)-\(b)#\(names)#\(loggedSets.count)-\(setSum)#\(foods.count)-\(foodSum)#\(water.count)-\(waterSum)"
     }
 
@@ -350,7 +354,7 @@ struct ContentView: View {
         Program.usedExercises.map(\.name).joined(separator: "|")
     }
 
-    private func latestBodyWeight(_ p: Person) -> Double? { bodies.filter { $0.personID == p.id }.max { $0.date < $1.date }?.weight }
+    private func latestBodyWeight(_ p: Person) -> Double? { bodies.of(p).max { $0.date < $1.date }?.weight }
 
     /// Saves water added with the widget's button.
     private func ingestWidgetWater() {
@@ -363,7 +367,7 @@ struct ContentView: View {
     private func syncWater() {
         guard let p = activePerson else { return }
         let bw = latestBodyWeight(p)
-        let mine = water.filter { $0.personID == p.id }
+        let mine = water.of(p)
         let today = Goals.ounces(on: .now, mine)
         WaterReminders.reschedule(todayOz: today, goalOz: Goals.waterGoal(person: p, bodyWeight: bw),
                                   room: WaterReminders.room(gymDays: Set(trainingDaysRaw.split(separator: ",")).count,
@@ -377,8 +381,8 @@ struct ContentView: View {
         let bw = latestBodyWeight(p)
         let workouts = Set(sessions.filter { $0.personID == p.id && $0.isFinished && week.contains($0.startedAt) }
             .map { cal.startOfDay(for: $0.startedAt) }).count
-        let mineWater = water.filter { $0.personID == p.id }
-        let mineFood = foods.filter { $0.personID == p.id }
+        let mineWater = water.of(p)
+        let mineFood = foods.of(p)
         let protein = p.proteinTarget ?? FoodTargets.suggestedProtein(person: p, goal: p.goalWeight, bodyWeight: bw)
         var waterDays = 0, proteinDays = 0
         for i in 0..<7 {
@@ -391,7 +395,7 @@ struct ContentView: View {
         let weights = bodies.filter { $0.personID == p.id && week.contains($0.date) }.sorted { $0.date < $1.date }
         let change = weights.count >= 2 ? weights.last!.weight - weights.first!.weight : nil
         // Grouped first, so years of sets are gone through once and not once per exercise.
-        let mine = Dictionary(grouping: loggedSets.filter { $0.personID == p.id }, by: \.exerciseID)
+        let mine = Dictionary(grouping: loggedSets.of(p), by: \.exerciseID)
         let prs = mine.filter { id, sets in
             let thisWeek = sets.filter { week.contains($0.date) }
             guard !thisWeek.isEmpty, let ex = Program.exercise(id)?.done(by: p.id) else { return false }
@@ -407,7 +411,7 @@ struct ContentView: View {
         if DebugSwitch.on("dbgNoSync") { return }
         let days = Set(trainingDaysRaw.split(separator: ",").compactMap { Int($0) })
         let person = activePerson
-        let waterToday = person.map { p in Goals.ounces(on: .now, water.filter { $0.personID == p.id }) } ?? 0
+        let waterToday = person.map { p in Goals.ounces(on: .now, water.of(p)) } ?? 0
         let waterGoal = person.map { Goals.waterGoal(person: $0, bodyWeight: latestBodyWeight($0)) } ?? 0
         SnapshotWriter.update(people: people, sessions: sessions, activePersonID: activePersonID, trainingDays: days,
                               waterOz: waterToday, waterGoalOz: waterGoal)
@@ -419,7 +423,8 @@ struct ContentView: View {
             CalendarSync.sync(trainingDays: days, next: Planner.nextDay(finished: finished),
                               wentToday: finished.contains { Calendar.current.isDateInToday($0.startedAt) })
         }
-        if let person { scheduleRecap(person, days: days) }
+        // Not after every set of a workout: it goes through all the sets there are, and is worked out again at the end.
+        if let person, liveSession?.isStale ?? true { scheduleRecap(person, days: days) }
         PhoneBridge.shared.pushContext()
     }
 }

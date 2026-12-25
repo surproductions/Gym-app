@@ -217,11 +217,11 @@ struct CoachView: View {
 
         let context = CoachContext.build(
             person: p,
-            sessions: sessions.filter { $0.personID == p.id },
-            sets: sets.filter { $0.personID == p.id },
-            weights: weights.filter { $0.personID == p.id },
-            bodyWeights: bodyWeights.filter { $0.personID == p.id },
-            foods: foods.filter { $0.personID == p.id })
+            sessions: sessions.of(p),
+            sets: sets.of(p),
+            weights: weights.of(p),
+            bodyWeights: bodyWeights.of(p),
+            foods: foods.of(p))
         let system = """
         You are the coach inside Gym Log, a workout app. You're talking with \(p.name).
         Be practical and specific, using their numbers below. Keep answers short (under 150 words) unless they ask for more.

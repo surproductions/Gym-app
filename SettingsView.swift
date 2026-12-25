@@ -120,9 +120,9 @@ struct SettingsView: View {
             RestNotifier.cancel()
             LiveWorkout.end()
         }
-        sessions.filter { $0.personID == p.id }.forEach { context.delete($0) }
-        entries.filter { $0.personID == p.id }.forEach { context.delete($0) }
-        bodyWeights.filter { $0.personID == p.id }.forEach { context.delete($0) }
+        sessions.of(p).forEach { context.delete($0) }
+        entries.of(p).forEach { context.delete($0) }
+        bodyWeights.of(p).forEach { context.delete($0) }
         // Sets, meals and water too: "their history" is all of it.
         let id = p.id
         try? context.delete(model: SetEntry.self, where: #Predicate { $0.personID == id })

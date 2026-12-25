@@ -1378,14 +1378,14 @@ struct WorkoutView: View {
     private func suggestion(for ex: Exercise) -> Double? {
         guard let p = person else { return nil }
         return Progression.suggestion(for: ex, sets: setsFor(ex), weights: history(for: ex),
-                                      sessions: sessions.filter { $0.personID == p.id }, since: earlier)
+                                      sessions: sessions.of(p), since: earlier)
     }
 
     /// Auto-progression: the new weight to use today, if it's time to go up and nothing's logged yet today.
     private func autoTarget(for ex: Exercise) -> (weight: Double, note: String)? {
         guard autoProgress, let p = person,
               let (old, new) = Progression.auto(for: ex, sets: setsFor(ex), weights: history(for: ex),
-                                                sessions: sessions.filter { $0.personID == p.id }, since: earlier) else { return nil }
+                                                sessions: sessions.of(p), since: earlier) else { return nil }
         let times = autoProgressSessions <= 1 ? "last time" : "\(autoProgressSessions) times in a row"
         let note = ex.isAssisted
             ? "Auto: less help, \(formatWeight(old)) → \(formatWeight(new)) \(Units.unit) (you hit every rep \(times))"

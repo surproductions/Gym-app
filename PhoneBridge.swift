@@ -57,18 +57,18 @@ final class PhoneBridge: NSObject, WCSessionDelegate {
     private func buildContext() -> WatchContext? {
         let context = AppDatabase.shared.container.mainContext
         guard let person = activePerson(context) else { return nil }
-        let sessions = ((try? context.fetch(FetchDescriptor<Session>())) ?? []).filter { $0.personID == person.id }
+        let sessions = ((try? context.fetch(FetchDescriptor<Session>())) ?? []).of(person)
         // A workout left open from an earlier day isn't in progress (the iPhone shows it as unfinished): the Watch
         // shows the workout it would start, and logging from the Watch saves the old one first.
         let open = sessions.first { !$0.isFinished }
         let live = open?.isStale == true ? nil : open
         let day = live.map { Program.day(of: $0) } ?? Self.dayForNewWorkout(sessions, person: person, closing: open)
-        let sets = ((try? context.fetch(FetchDescriptor<SetEntry>())) ?? []).filter { $0.personID == person.id }
+        let sets = ((try? context.fetch(FetchDescriptor<SetEntry>())) ?? []).of(person)
         let weights = ((try? context.fetch(FetchDescriptor<WeightEntry>(sortBy: [SortDescriptor(\.date)]))) ?? [])
-            .filter { $0.personID == person.id }
-        let water = ((try? context.fetch(FetchDescriptor<WaterEntry>())) ?? []).filter { $0.personID == person.id }
+            .of(person)
+        let water = ((try? context.fetch(FetchDescriptor<WaterEntry>())) ?? []).of(person)
         let bodies = ((try? context.fetch(FetchDescriptor<BodyWeight>(sortBy: [SortDescriptor(\.date)]))) ?? [])
-            .filter { $0.personID == person.id }
+            .of(person)
 
         // The same exercises, set counts and weights as the Workout tab: swaps, travel mode, short on time and
         // auto-progression included.
@@ -145,7 +145,7 @@ final class PhoneBridge: NSObject, WCSessionDelegate {
         case WatchKeys.heartSummary:
             guard let start = message[WatchKeys.start] as? Double, let end = message[WatchKeys.end] as? Double else { return }
             let startDate = Date(timeIntervalSince1970: start), endDate = Date(timeIntervalSince1970: end)
-            let sessions = ((try? context.fetch(FetchDescriptor<Session>())) ?? []).filter { $0.personID == person.id }
+            let sessions = ((try? context.fetch(FetchDescriptor<Session>())) ?? []).of(person)
             // The workout that overlaps the Watch's tracking the most (or the closest one that day).
             let match = sessions
                 .filter { Calendar.current.isDate($0.startedAt, inSameDayAs: startDate) }
@@ -175,7 +175,7 @@ final class PhoneBridge: NSObject, WCSessionDelegate {
     @MainActor
     static func session(_ context: ModelContext, person: Person, at date: Date = .now, slotID: String? = nil) -> Session {
         let cal = Calendar.current
-        let sessions = ((try? context.fetch(FetchDescriptor<Session>())) ?? []).filter { $0.personID == person.id }
+        let sessions = ((try? context.fetch(FetchDescriptor<Session>())) ?? []).of(person)
         let late = Date.now.timeIntervalSince(date) > 120
         if late, let match = sessions
             .filter({ s in

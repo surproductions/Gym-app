@@ -44,11 +44,11 @@ struct HomeView: View {
 
     private func data(for p: Person) -> HomeData {
         HomeData(person: p,
-                 sessions: sessions.filter { $0.personID == p.id },
-                 sets: sets.filter { $0.personID == p.id },
-                 foods: foods.filter { $0.personID == p.id },
-                 water: water.filter { $0.personID == p.id },
-                 bodyWeights: bodyWeights.filter { $0.personID == p.id },
+                 sessions: sessions.of(p),
+                 sets: sets.of(p),
+                 foods: foods.of(p),
+                 water: water.of(p),
+                 bodyWeights: bodyWeights.of(p),
                  // The same goal as Food & Water: with "add burned calories" on, today's burn is added to it.
                  burnedToday: healthOn && eatBack ? health.activeKcalToday.rounded() : 0)
     }
@@ -114,6 +114,9 @@ struct HomeData {
     /// Worked out once: finished workouts and the days they were on (the cards ask about these a lot).
     let finished: [Session]
     private let trainedDays: Set<Date>
+    /// Grouped once: the records and the latest lifts both need it.
+    private let setsByExercise: [String: [SetEntry]]
+    let waterToday: Double
 
     /// Calories burned today that count toward the calorie goal (0 unless eat-back is on).
     let burnedToday: Double
@@ -131,7 +134,11 @@ struct HomeData {
         finished = done
         trainedDays = Set(done.map { Calendar.current.startOfDay(for: $0.startedAt) })
         let cal = Calendar.current
-        todayFoods = foods.filter { cal.isDateInToday($0.date) }
+        // All of these are sorted by date: from the end, so years of entries aren't read for today's few.
+        let today = cal.startOfDay(for: .now)
+        todayFoods = foods.reversed().prefix { $0.date >= today }.reversed().filter { cal.isDateInToday($0.date) }
+        waterToday = Goals.ounces(on: .now, Array(water.reversed().prefix { $0.date >= today }))
+        setsByExercise = Dictionary(grouping: sets, by: \.exerciseID)
     }
 
     var live: Session? { sessions.first { !$0.isFinished } }
@@ -152,7 +159,6 @@ struct HomeData {
     let todayFoods: [FoodEntry]
     var kcalToday: Double { todayFoods.reduce(0) { $0 + $1.calories } }
     var proteinToday: Double { todayFoods.reduce(0) { $0 + $1.protein } }
-    var waterToday: Double { Goals.ounces(on: .now, water) }
     var waterGoal: Double { Goals.waterGoal(person: person, bodyWeight: bodyWeight) }
 
     /// Today's goals.
@@ -180,7 +186,7 @@ struct HomeData {
 
     var volumeThisWeek: Double {
         guard let w = week else { return 0 }
-        let byExercise = Dictionary(grouping: sets.filter { w.contains($0.date) }, by: \.exerciseID)
+        let byExercise = Dictionary(grouping: sets.reversed().prefix { $0.date >= w.start }.filter { w.contains($0.date) }, by: \.exerciseID)
         return byExercise.reduce(0) { total, group in
             // An exercise that's gone: its sets still count as lifted.
             guard let ex = Program.exercise(group.key)?.done(by: person.id) else {
@@ -192,9 +198,8 @@ struct HomeData {
 
     var prsThisMonth: Int {
         let start = cal.startOfMonth(for: .now)
-        let byExercise = Dictionary(grouping: sets, by: \.exerciseID)
         var count = 0
-        for (id, list) in byExercise where list.contains(where: { $0.date >= start }) {
+        for (id, list) in setsByExercise where (list.last?.date ?? .distantPast) >= start {
             guard let ex = Program.exercise(id)?.done(by: person.id) else { continue }
             var before: Double?, now = 0.0
             for s in list {
@@ -215,10 +220,10 @@ struct HomeData {
         for s in sets.reversed() where s.weight > 0 && !seen.contains(s.exerciseID) {
             seen.insert(s.exerciseID)
             guard let ex = Program.exercise(s.exerciseID) else { continue }
-            let mine = sets.filter { $0.exerciseID == s.exerciseID }
-            let lastDay = mine.filter { cal.isDate($0.date, inSameDayAs: s.date) }.map(\.weight).max() ?? s.weight
+            let mine = setsByExercise[s.exerciseID] ?? []
+            let lastDay = mine.reversed().drop { !cal.isDate($0.date, inSameDayAs: s.date) }.prefix { cal.isDate($0.date, inSameDayAs: s.date) }.map(\.weight).max() ?? s.weight
             let firstDate = mine.first?.date ?? s.date
-            let firstDay = mine.filter { cal.isDate($0.date, inSameDayAs: firstDate) }.map(\.weight).max() ?? lastDay
+            let firstDay = mine.prefix { cal.isDate($0.date, inSameDayAs: firstDate) }.map(\.weight).max() ?? lastDay
             out.append(LiftSummary(name: ex.name, weight: lastDay, change: lastDay - firstDay, exercise: ex))
             if out.count == 3 { break }
         }

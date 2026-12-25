@@ -295,9 +295,9 @@ struct TrainingSettingsView: View {
 
     private func planContext(_ p: Person) -> PlanContext {
         let data = HomeData(person: p,
-                            sessions: sessions.filter { $0.personID == p.id },
+                            sessions: sessions.of(p),
                             sets: [], foods: [], water: [],
-                            bodyWeights: bodyWeights.filter { $0.personID == p.id })
+                            bodyWeights: bodyWeights.of(p))
         return PlanContext.from(person: p, data: data)
     }
 }

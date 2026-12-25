@@ -88,7 +88,7 @@ struct FriendSnapshot: Codable {
         }
 
         // Best set per exercise.
-        let mySets = sets.filter { $0.personID == person.id }
+        let mySets = sets.of(person)
         var prs: [PR] = []
         for (id, list) in Dictionary(grouping: mySets, by: \.exerciseID) {
             guard let ex = Program.exercise(id)?.done(by: person.id),

@@ -288,7 +288,7 @@ enum SmartReminders {
         guard enabled, let person, let usual = usualStart(sessions: sessions, personID: person.id) else { return }
 
         let cal = Calendar.current
-        let mine = sessions.filter { $0.personID == person.id }
+        let mine = sessions.of(person)
         let startedToday = mine.contains { cal.isDateInToday($0.startedAt) }
         let next = Planner.nextDay(finished: Planner.finishedSorted(sessions, personID: person.id))
         let nudge = min(usual + 60, 23 * 60 + 30)
