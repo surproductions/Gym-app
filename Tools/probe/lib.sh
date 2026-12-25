@@ -70,6 +70,13 @@ run_tests() {
     -test-timeouts-enabled YES -default-test-execution-time-allowance 180 -maximum-test-execution-time-allowance 600 \
     "$@" test-without-building > "$log" 2>&1
   local code=$?
+  # Xcode sometimes doesn't know a new simulator yet. No test has run then.
+  if [ $code -eq 70 ] && [ -z "${AGAIN:-}" ] && grep -aq "Unable to find a device" "$log"; then
+    echo "[$label] Xcode couldn't find the simulator: once more"
+    sleep 20
+    AGAIN=1 run_tests "$label" "$sim" "$@"
+    return 0
+  fi
   [ $code -eq 142 ] && echo "[$label] STOPPED: it was still going after $most s"
   # Screenshots first (they're long), then the results.
   grep -a "GALLERY" "$log" | sed "s|GALLERY name \(p[0-9]*\)|GALLERY name \1 $tag:|"

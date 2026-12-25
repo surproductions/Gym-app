@@ -85,8 +85,16 @@ class AppUITestCase: XCTestCase {
 
     /// Profile, then these pages one after another. (Home must be open, at the top.)
     func openProfile(_ pages: [String], in app: XCUIApplication) {
-        app.buttons["Profile and settings"].firstMatch.tap()
-        XCTAssertTrue(app.navigationBars["Profile"].waitForExistence(timeout: 10), "Profile didn't open")
+        let me = app.buttons["Profile and settings"].firstMatch
+        XCTAssertTrue(me.waitForExistence(timeout: 30), "No profile picture")
+        me.tap()
+        // A simulator that was just made can take long over the first tap. Still nothing: say whether another tap helps.
+        if !app.navigationBars["Profile"].waitForExistence(timeout: 30) {
+            print("PROBE Profile didn't open. Its button: \(me.debugDescription.prefix(300)), can be tapped: \(me.isHittable)")
+            me.tap()
+            let opened = app.navigationBars["Profile"].waitForExistence(timeout: 30)
+            XCTFail("Profile didn't open; tapping again \(opened ? "worked" : "didn't help")")
+        }
         for page in pages {
             let row = app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", page)).firstMatch
             scrollTo(row, in: app, page)
