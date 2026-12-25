@@ -98,11 +98,22 @@ final class AroundTheAppUITests: XCTestCase {
                              springboard.staticTexts["Gym Log"]) else { return XCTFail("Gym Log has no widgets") }
         row.tap()
         Thread.sleep(forTimeInterval: 1.5)
-        for _ in 0..<swipes {
-            springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.55))
-                .press(forDuration: 0.05, thenDragTo: springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.1, dy: 0.55)))
-            Thread.sleep(forTimeInterval: 0.8)
+        let dots = springboard.pageIndicators.matching(NSPredicate(format: "value CONTAINS 'of 5'")).firstMatch
+        func at(_ page: Int) -> Bool { (dots.value as? String)?.lowercased().contains("page \(page) of") ?? false }
+        for page in 0..<swipes {
+            let from = springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.58))
+            let to = springboard.coordinate(withNormalizedOffset: CGVector(dx: 0.15, dy: 0.58))
+            for way in 0..<3 where !at(page + 2) {
+                switch way {
+                case 0: from.press(forDuration: 0.01, thenDragTo: to, withVelocity: .fast, thenHoldForDuration: 0)
+                case 1: springboard.scrollViews.allElementsBoundByIndex.last { $0.isHittable }?.swipeLeft(velocity: .fast)
+                default: if dots.exists { dots.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap() }
+                }
+                Thread.sleep(forTimeInterval: 1)
+                print("PROBE widget gallery: way \(way) for page \(page + 2) got to \(dots.exists ? "\(dots.value ?? "?")" : "no dots")")
+            }
         }
+        if swipes > 0 && dots.exists { XCTAssertTrue(at(swipes + 1), "Still on \(dots.value ?? "?") of the gallery") }
         Gallery.shoot("Widget gallery, page \(swipes + 1)")
         guard let add = find("Add Widget button", in: springboard, springboard.buttons[" Add Widget"], springboard.buttons["Add Widget"],
                              springboard.buttons.matching(NSPredicate(format: "label CONTAINS 'Add Widget'")).firstMatch) else { return XCTFail("Can't add it") }
@@ -126,6 +137,14 @@ final class AroundTheAppUITests: XCTestCase {
         goHome()
         Thread.sleep(forTimeInterval: 3)
         Gallery.shoot("Widgets, nothing going")
+
+        // The Home Screen opens on the page with the app, the widgets are on one before it.
+        let gym = springboard.icons.matching(NSPredicate(format: "label == 'Gym Log'"))
+        for _ in 0..<3 where gym.allElementsBoundByIndex.filter(\.isHittable).count < 3 {
+            springboard.swipeRight()
+            Thread.sleep(forTimeInterval: 1.5)
+        }
+        Gallery.shoot("Widgets, the first look")
 
         // A glass of water straight from the widget.
         guard let plus = find("+ on the water widget", in: springboard,

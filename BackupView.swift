@@ -427,11 +427,14 @@ struct BackupImportSheet: View {
             .modelContainer(AppDatabase.shared.container)
             .tint(Theme.named(UserDefaults.standard.string(forKey: ThemeSettings.key) ?? "").accent)
         let host = UIHostingController(rootView: view)
-        host.sheetPresentationController?.detents = [.medium(), .large()]
+        host.sheetPresentationController?.detents = [.custom { $0.maximumDetentValue * Self.height }, .large()]
         sheet = host
         top.present(host, animated: true)
         return true
     }
+
+    /// Of the screen: at half, the button covers the end of what's in the backup.
+    private static let height = 0.68
 
     let url: URL
     var onRestored: () -> Void = {}
@@ -476,7 +479,8 @@ struct BackupImportSheet: View {
                         ProgressView("Reading \(url.lastPathComponent)…")
                     }
                 }
-                .padding(24)
+                .padding(.horizontal, 24)
+                .padding(.vertical, 12)
                 .frame(maxWidth: .infinity)
             }
             .safeAreaInset(edge: .bottom) {
@@ -501,7 +505,7 @@ struct BackupImportSheet: View {
             .task { await load() }
             .sensoryFeedback(.success, trigger: done != nil)
         }
-        .presentationDetents([.medium, .large])
+        .presentationDetents([.fraction(Self.height), .large])
     }
 
     private func leave() {

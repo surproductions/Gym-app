@@ -195,9 +195,9 @@ final class AroundTheAppTests: ScreenTestCase {
             try XCTSkipIf(end > now, "Too soon after midnight")
             let saved = await health.save(kind: .running, start: start, end: end, kcal: 300, miles: 3)
             XCTAssertTrue(saved, health.lastError ?? "")
-            let run = try XCTUnwrap(health.recent.first)
+            // Not simply the newest: the check before this one logged a walk.
+            let run = try XCTUnwrap(health.recent.first { $0.kind == "Run" })
             XCTAssertEqual(health.recent.count, count + 1)
-            XCTAssertEqual(run.kind, "Run")
             XCTAssertEqual(run.minutes, 30)
             XCTAssertEqual(run.miles ?? 0, 3, accuracy: 0.001)
             XCTAssertEqual(run.kcal ?? 0, 300, accuracy: 0.1)

@@ -93,11 +93,13 @@ struct WorkoutLiveActivity: Widget {
             let color = DayPalette.color(info.colorIndex)
             // Opened, its corners are very round: without the extra margin they cut off the first and last letters.
             return DynamicIsland {
-                DynamicIslandExpandedRegion(.leading) {
+                // First pick of the width: the camera leaves little beside it, and the time needs less than its half.
+                DynamicIslandExpandedRegion(.leading, priority: 1) {
                     Label(info.dayTitle, systemImage: "dumbbell.fill")
                         .font(.caption.bold())
                         .foregroundStyle(color)
                         .lineLimit(1)
+                        .minimumScaleFactor(0.7)
                         .padding(.leading, 10)
                 }
                 DynamicIslandExpandedRegion(.trailing) {
