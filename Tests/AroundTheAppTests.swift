@@ -258,7 +258,7 @@ final class AroundTheAppTests: ScreenTestCase {
         }
         // And a backup of it can be read again.
         let file = try Backup.read(try Backup.data(context: ctx))
-        XCTAssertEqual(file.sets.count, 120)
+        XCTAssertEqual(file.sets?.count, 120)
         XCTAssertEqual(file.skipped, 0)
         print("PROBE upgrade: \(sessions.count) workouts, \(sets.count) sets, \(foods.count) meals with photos, all there")
     }

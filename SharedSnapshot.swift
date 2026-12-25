@@ -29,6 +29,7 @@ struct WidgetSnapshot: Codable {
     var currentTitle: String
     var currentColor: Int
     var status: Status
+    /// When this was written: the day the status is about, and the week the days done are of.
     var statusDay: Date
     // next workout in the rotation
     var nextShort: String
@@ -38,7 +39,6 @@ struct WidgetSnapshot: Codable {
     // this week
     var weekDone: Int
     var weekTarget: Int
-    var weekStart: Date
     // water (optional so older saved snapshots still load)
     var waterOz: Double? = nil
     var waterGoalOz: Double? = nil
@@ -46,6 +46,22 @@ struct WidgetSnapshot: Codable {
     var waterInML: Bool? = nil
     // the workout going on right now (nil when none)
     var live: LiveWorkoutInfo? = nil
+    /// With "Stick to weekdays" every day has its own workout, so what's up next changes overnight, with the app closed.
+    var ahead: [Upcoming]? = nil
+
+    struct Upcoming: Codable, Equatable {
+        var day: Date
+        var short: String
+        var title: String
+        var color: Int
+        var count: Int
+    }
+
+    /// The workout that's up next on a day.
+    func next(on date: Date) -> Upcoming {
+        ahead?.first { Calendar.current.isDate($0.day, inSameDayAs: date) }
+            ?? Upcoming(day: date, short: nextShort, title: nextTitle, color: nextColor, count: nextCount)
+    }
 
     static let key = "widgetSnapshot"
 
@@ -71,7 +87,7 @@ struct WidgetSnapshot: Codable {
         currentShort: "Push", currentTitle: "Push + Core", currentColor: 0,
         status: .none, statusDay: .now,
         nextShort: "Push", nextTitle: "Push + Core", nextColor: 0, nextCount: 5,
-        weekDone: 2, weekTarget: 4, weekStart: Calendar.current.dateInterval(of: .weekOfYear, for: .now)?.start ?? .now
+        weekDone: 2, weekTarget: 4
     )
 }
 
@@ -134,6 +150,14 @@ struct LiveWorkoutInfo: Codable, Hashable {
     var total: Int
     /// The rest leads into a new exercise (the previous one was just finished). Optional so older data still loads.
     var nextUp: Bool? = nil
+
+    /// From here on it was left open rather than going on, like the app's `Session.isStale`: the next day, and more than
+    /// three hours after it started. The app may not have been opened since.
+    var leftOpen: Date {
+        let cal = Calendar.current
+        let nextDay = cal.date(byAdding: .day, value: 1, to: cal.startOfDay(for: startedAt)) ?? startedAt.addingTimeInterval(86_400)
+        return max(nextDay, startedAt.addingTimeInterval(3 * 3600))
+    }
 }
 
 struct WorkoutActivityAttributes: ActivityAttributes {

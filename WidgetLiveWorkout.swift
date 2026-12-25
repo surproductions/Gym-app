@@ -136,13 +136,13 @@ struct WorkoutWidgetProvider: TimelineProvider {
     }
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<GymEntry>) -> Void) {
-        let snap = WidgetSnapshot.load()
-        var entries = [GymEntry(date: .now, snap: snap)]
-        // Flip to "Rest's up" when the rest ends.
-        if let end = snap?.live?.restEnd, end > .now {
-            entries.append(GymEntry(date: end, snap: snap))
-        }
-        completion(Timeline(entries: entries, policy: .atEnd))
+        let snap = WidgetSnapshot.load(), cal = Calendar.current, now = Date.now
+        let tomorrow = cal.startOfDay(for: cal.date(byAdding: .day, value: 1, to: now) ?? now)
+        // Flips to "Rest's up" when the rest ends, and back to what's up next when a workout was left open overnight.
+        let flips = [snap?.live?.restEnd, snap?.live?.leftOpen, tomorrow].compactMap { $0 }.filter { $0 > now }.sorted()
+        // The app says when something changed. (Asking for the next entries right away, all day long, uses up the number
+        // of times iOS lets a widget draw itself again.)
+        completion(Timeline(entries: ([now] + flips).map { GymEntry(date: $0, snap: snap) }, policy: .after(flips.last ?? tomorrow)))
     }
 }
 
@@ -152,7 +152,7 @@ struct WorkoutWidgetView: View {
 
     var body: some View {
         Group {
-            if let info = entry.snap?.live {
+            if let info = entry.snap?.live, entry.date < info.leftOpen {
                 live(info)
             } else {
                 idle
@@ -224,7 +224,7 @@ struct WorkoutWidgetView: View {
         if family == .accessoryRectangular {
             VStack(alignment: .leading) {
                 Text("Gym Log").font(.headline)
-                Text("Next: \(entry.snap?.nextShort ?? "workout")").font(.caption)
+                Text("Next: \(entry.snap?.next(on: entry.date).short ?? "workout")").font(.caption)
             }
         } else {
             VStack(alignment: .leading, spacing: 4) {
@@ -232,7 +232,7 @@ struct WorkoutWidgetView: View {
                 Text("No workout going")
                     .font(.subheadline.bold())
                     .foregroundStyle(.white)
-                Text("Next up: \(entry.snap?.nextShort ?? "your workout")")
+                Text("Next up: \(entry.snap?.next(on: entry.date).short ?? "your workout")")
                     .font(.caption)
                     .foregroundStyle(.white.opacity(0.7))
                 Spacer(minLength: 0)

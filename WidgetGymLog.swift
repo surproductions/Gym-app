@@ -33,7 +33,6 @@ struct WidgetDisplay {
     let color: Color
     let statusText: String
     let statusIcon: String
-    let nextShort: String?
     let weekDone: Int
     let weekTarget: Int
 
@@ -50,16 +49,15 @@ struct WidgetDisplay {
             case .inProgress: statusText = "In progress"; statusIcon = "timer"
             case .none: statusText = "Up next"; statusIcon = "arrow.right.circle"
             }
-            nextShort = s.status == .inProgress ? nil : s.nextShort
         } else {
-            short = s.nextShort
-            title = s.nextTitle
-            color = DayPalette.color(s.nextColor)
-            statusText = "Up next · \(s.nextCount) exercise\(s.nextCount == 1 ? "" : "s")"
+            let next = s.next(on: date)
+            short = next.short
+            title = next.title
+            color = DayPalette.color(next.color)
+            statusText = "Up next · \(next.count) exercise\(next.count == 1 ? "" : "s")"
             statusIcon = "arrow.right.circle"
-            nextShort = nil
         }
-        let sameWeek = cal.isDate(s.weekStart, equalTo: date, toGranularity: .weekOfYear)
+        let sameWeek = cal.isDate(s.statusDay, equalTo: date, toGranularity: .weekOfYear)
         weekDone = sameWeek ? s.weekDone : 0
         weekTarget = s.weekTarget
     }
@@ -161,15 +159,5 @@ struct GymLogWidget: Widget {
         .configurationDisplayName("Gym Log")
         .description("Today's workout and how many days you've been this week.")
         .supportedFamilies([.systemSmall, .systemMedium])
-    }
-}
-
-@main
-struct GymLogWidgetBundle: WidgetBundle {
-    var body: some Widget {
-        GymLogWidget()
-        WaterWidget()
-        WorkoutWidget()
-        WorkoutLiveActivity()
     }
 }

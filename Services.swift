@@ -72,10 +72,17 @@ enum SnapshotWriter {
             nextColor: Program.index(of: next.id), nextCount: next.exercises.count,
             weekDone: weekDays.count,
             weekTarget: max(1, trainingDays.count),
-            weekStart: week?.start ?? cal.startOfDay(for: .now),
             waterOz: waterOz, waterGoalOz: waterGoalOz, waterDay: .now, waterInML: WaterSettings.inML
         )
         snap.live = live == nil ? nil : WidgetSnapshot.load()?.live
+        if TrainingSettings.splitMode == .weekdays {
+            // Two weeks, for a phone the app isn't opened on. At noon, so it's still that day after a flight.
+            let noon = cal.startOfDay(for: .now).addingTimeInterval(12 * 3600)
+            snap.ahead = (1...14).compactMap { cal.date(byAdding: .day, value: $0, to: noon) }.map {
+                let day = MissedDays.weekdayDay(for: $0, trainingDays: trainingDays)
+                return .init(day: $0, short: day.short, title: day.title, color: Program.index(of: day.id), count: day.exercises.count)
+            }
+        }
         snap.save()
         WidgetCenter.shared.reloadAllTimelines()
     }
