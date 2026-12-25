@@ -258,7 +258,7 @@ final class DamagedDataTests: ScreenTestCase {
         whole["past"] = ["days": whole["program"] ?? [], "exercises": [Any]()]
         var read = 0
         for seed in 1...300 {
-            var dice = Dice(seed: UInt64(seed))
+            var dice = SeededDice(seed: UInt64(seed))
             let chance = [0.002, 0.01, 0.05, 0.2][seed % 4]
             guard let damaged = damage(whole, &dice, chance) as? [String: Any],
                   let data = try? JSONSerialization.data(withJSONObject: damaged), let file = try? Backup.read(data) else { continue }
@@ -292,39 +292,6 @@ final class DamagedDataTests: ScreenTestCase {
         }
         print("PROBE damaged backups: \(read) of 300 could still be read")
         XCTAssertGreaterThan(read, 200)
-    }
-
-    private struct Dice: RandomNumberGenerator {
-        var state: UInt64
-        init(seed: UInt64) { state = seed &* 0x9E37_79B9_7F4A_7C15 }
-        mutating func next() -> UInt64 {
-            state &+= 0x9E37_79B9_7F4A_7C15
-            var z = state
-            z = (z ^ (z >> 30)) &* 0xBF58_476D_1CE4_E5B9
-            z = (z ^ (z >> 27)) &* 0x94D0_49BB_1331_11EB
-            return z ^ (z >> 31)
-        }
-    }
-
-    private func damage(_ v: Any, _ dice: inout Dice, _ chance: Double) -> Any {
-        if Double.random(in: 0..<1, using: &dice) < chance {
-            let junk: [Any] = [NSNull(), "", "abc", -1, 0, 7, 1e300, -1e300, Int.max, Int.min, true, [Any](), [String: Any](),
-                               "2026-13-45T99:00:00Z", "0001-01-01T00:00:00Z", "9999-12-31T23:59:59Z", "2026-11-02T22:05:00Z",
-                               UUID().uuidString, "💪🏽\u{0}\u{202E}", String(repeating: "x", count: 5000)]
-            return junk.randomElement(using: &dice) ?? 0
-        }
-        if let d = v as? [String: Any] {
-            var out: [String: Any] = [:]
-            // In order, so a seed always does the same.
-            for k in d.keys.sorted() where Double.random(in: 0..<1, using: &dice) >= chance / 4 { out[k] = damage(d[k] ?? 0, &dice, chance) }
-            return out
-        }
-        if let a = v as? [Any] {
-            var out = a.map { damage($0, &dice, chance) }
-            if Double.random(in: 0..<1, using: &dice) < chance * 4, let twice = out.randomElement(using: &dice) { out.append(twice) }
-            return out
-        }
-        return v
     }
 
     // MARK: Claude's replies

@@ -2,43 +2,9 @@ import XCTest
 
 /// Everything that asks Claude, tapped through the way a person does, with a stand-in for Claude (DebugServers.swift) that
 /// gives a good answer, a slow one, or one of the ways it can go wrong.
-final class ClaudeUITests: XCTestCase {
+final class ClaudeUITests: AppUITestCase {
 
-    override func setUp() {
-        continueAfterFailure = false
-    }
-
-    private func launch(_ claude: String, tab: String) -> XCUIApplication {
-        let app = XCUIApplication()
-        app.launchArguments = ["-autoRest", "NO", "-restFullScreen", "NO", "-dbgOffline", "YES", "-dbgReset", "YES", "-dbgClaude", claude]
-        app.launch()
-        let button = app.tabBars.buttons[tab]
-        XCTAssertTrue(button.waitForExistence(timeout: 30), "No \(tab) tab")
-        button.tap()
-        return app
-    }
-
-    private func text(_ part: String, in app: XCUIApplication) -> XCUIElement {
-        app.staticTexts.matching(NSPredicate(format: "label CONTAINS %@", part)).firstMatch
-    }
-
-    private func button(_ part: String, in app: XCUIApplication) -> XCUIElement {
-        app.buttons.matching(NSPredicate(format: "label CONTAINS %@", part)).firstMatch
-    }
-
-    /// The only field on the screen. One with several lines is a text view to XCTest.
-    private func field(in app: XCUIApplication) -> XCUIElement {
-        app.textViews.firstMatch.waitForExistence(timeout: 5) ? app.textViews.firstMatch : app.textFields.firstMatch
-    }
-
-    private func scrollTo(_ element: XCUIElement, in app: XCUIApplication, _ what: String) {
-        var tries = 0
-        while !(element.exists && element.isHittable) && tries < 15 {
-            app.swipeUp(velocity: .slow)
-            tries += 1
-        }
-        XCTAssertTrue(element.exists && element.isHittable, "Couldn't find \(what)")
-    }
+    private func launch(_ claude: String, tab: String) -> XCUIApplication { launch(["-dbgClaude", claude], tab: tab) }
 
     // MARK: Meals
 
@@ -71,8 +37,7 @@ final class ClaudeUITests: XCTestCase {
         for (kind, message) in [("busy", "Claude is busy"), ("cut", "ran out of room"), ("declined", "can't answer this one"), ("offline", "offline")] {
             let app = launch(kind, tab: "Food")
             describeAMeal(app)
-            let error = app.staticTexts.matching(NSPredicate(format: "label CONTAINS[c] %@", message)).firstMatch
-            XCTAssertTrue(error.waitForExistence(timeout: 20), "\(kind): nothing says what's wrong")
+            XCTAssertTrue(text(message, in: app).waitForExistence(timeout: 20), "\(kind): nothing says what's wrong")
             XCTAssertTrue(button("Estimate with Claude", in: app).isEnabled, "\(kind): can't try again")
             XCTAssertFalse(app.navigationBars["Log a meal"].buttons["Save"].isEnabled, "\(kind): an empty meal could be saved")
             app.navigationBars["Log a meal"].buttons["Cancel"].tap()

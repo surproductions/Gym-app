@@ -207,6 +207,7 @@ struct ContentView: View {
                     syncWater()
                     Task {
                         await HealthStore.shared.refresh()
+                        await FriendsSync.finishLeaving(people: people)
                         await pushFriends()
                         await FriendsSync.checkInbox(people: people)
                         await PushRegistration.upload()

@@ -47,6 +47,7 @@ struct FriendsSection: View {
                         Button("No") { Task { await store.respond(f, accept: false) } }
                             .buttonStyle(.bordered)
                     }
+                    .disabled(store.loading)
                 }
 
                 ForEach(accepted) { f in
@@ -369,6 +370,7 @@ struct FriendPrivacyView: View {
         .navigationTitle("What friends can see")
         .onAppear {
             store.error = nil
+            store.reload()
             showShares()
         }
         .onChange(of: [workouts, body_, food]) { _, v in
@@ -422,9 +424,11 @@ struct FriendDetailView: View {
             if let t = FriendToday(s), t.hasAnything {
                 Section {
                     if let oz = t.waterOz, let goal = t.waterGoal {
-                        GoalRow(icon: "drop.fill", label: "Water", value: oz, goal: goal, unit: "oz", color: .cyan,
+                        let size = WaterSettings.inML ? WaterShared.mlPerOz : 1
+                        GoalRow(icon: "drop.fill", label: "Water", value: oz * size, goal: goal * size, unit: WaterSettings.inML ? "ml" : "oz", color: .cyan,
                                 sent: nudged.contains("water")) {
-                            nudge("water", "💧", "Drink some water! You're at \(Int(oz)) of \(Int(goal)) oz today.")
+                            // In percent: they may count in the other unit.
+                            nudge("water", "💧", "Drink some water! You're at \(Int(oz / max(goal, 1) * 100))% of your goal today.")
                         }
                     }
                     if let kcal = t.kcal, let target = t.kcalTarget {
@@ -456,7 +460,9 @@ struct FriendDetailView: View {
                     Text("Today")
                 } footer: {
                     if let at = f.snapshot_at {
-                        Text("As of \(at.formatted(date: .omitted, time: .shortened)). Nudges show up as a notification on their phone.")
+                        let time = Calendar.current.isDateInToday(at) ? at.formatted(date: .omitted, time: .shortened)
+                            : at.formatted(.relative(presentation: .named))
+                        Text("As of \(time). Nudges show up as a notification on their phone.")
                     }
                 }
             }
@@ -497,7 +503,7 @@ struct FriendDetailView: View {
                     HStack {
                         stat("\(st.weekDone)/\(st.weekPlanned)", "workouts")
                         Divider()
-                        stat("\(st.weeks)", st.weeks == 1 ? "week streak" : "week streak")
+                        stat("\(st.weeks)", "week streak")
                         if let w = s?.workouts?.last {
                             Divider()
                             stat(w.date.formatted(.dateTime.weekday(.abbreviated)), "last workout")
@@ -547,8 +553,8 @@ struct FriendDetailView: View {
                     }
                     let l = lifts[min(liftIndex, lifts.count - 1)]
                     Chart(l.points, id: \.date) {
-                        LineMark(x: .value("Date", $0.date), y: .value("lb", Units.show($0.value)))
-                        PointMark(x: .value("Date", $0.date), y: .value("lb", Units.show($0.value))).symbolSize(20)
+                        LineMark(x: .value("Date", $0.date), y: .value(Units.unit, Units.show($0.value)))
+                        PointMark(x: .value("Date", $0.date), y: .value(Units.unit, Units.show($0.value))).symbolSize(20)
                     }
                     .chartYScale(domain: .automatic(includesZero: false))
                     .frame(height: 160)
@@ -572,7 +578,7 @@ struct FriendDetailView: View {
                     if bw.count > 1 {
                         Chart {
                             ForEach(bw, id: \.date) {
-                                LineMark(x: .value("Date", $0.date), y: .value("lb", Units.show($0.value)))
+                                LineMark(x: .value("Date", $0.date), y: .value(Units.unit, Units.show($0.value)))
                             }
                             if let g = s?.goalWeight {
                                 RuleMark(y: .value("Goal", Units.show(g))).lineStyle(StrokeStyle(dash: [4, 4])).foregroundStyle(.green)
@@ -608,7 +614,8 @@ struct FriendDetailView: View {
                         HStack {
                             Text(Calendar.current.isDateInToday(d.date) ? "Today" : d.date.formatted(.dateTime.weekday(.abbreviated).day()))
                             Spacer()
-                            Text("\(Int(d.oz)) oz" + (s?.waterGoal.map { " / \(Int($0))" } ?? "")).monospacedDigit()
+                            Text(WaterShared.format(d.oz, ml: WaterSettings.inML)
+                                 + (s?.waterGoal.map { " / " + WaterShared.format($0, ml: WaterSettings.inML) } ?? "")).monospacedDigit()
                         }
                         .font(.subheadline)
                     }

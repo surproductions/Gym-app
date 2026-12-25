@@ -49,7 +49,10 @@ final class FakeServers: URLProtocol {
         DispatchQueue.global().asyncAfter(deadline: .now() + reply.wait) { [self] in
             guard !stopped else { return }
             if let failure = reply.failure {
-                client?.urlProtocol(self, didFailWithError: URLError(failure))
+                // With the words iOS has for it: a made-up error has none.
+                let words: [URLError.Code: String] = [.notConnectedToInternet: "The Internet connection appears to be offline.",
+                                                      .timedOut: "The request timed out."]
+                client?.urlProtocol(self, didFailWithError: URLError(failure, userInfo: [NSLocalizedDescriptionKey: words[failure] ?? "\(failure)"]))
                 return
             }
             let response = HTTPURLResponse(url: request.url!, statusCode: reply.status, httpVersion: "HTTP/1.1",
@@ -145,6 +148,9 @@ final class FakeFriends: @unchecked Sendable {
     var friends: [[String: Any]] = FakeFriends.samples
     /// The connection is lost once someone has joined: friends still load, nothing else goes through.
     var dropsAfterJoining = false
+    private var inbox: [[String: Any]] = [
+        ["id": 7, "from": "Sam", "emoji": "\u{1F525}", "message": "Keep it up!", "at": "2026-12-24T18:03:11.123456+00:00", "pushed": true],
+    ]
     private let lock = NSLock()
 
     /// What the app sends to each function, all of it.
@@ -180,7 +186,8 @@ final class FakeFriends: @unchecked Sendable {
         switch name {
         case "gl_friends": return Self.value(friends, wait: 0.2)
         case "gl_inbox":
-            return Self.value([["id": 7, "from": "Sam", "emoji": "\u{1F525}", "message": "Keep it up!", "at": "2026-12-24T18:03:11.123456+00:00", "pushed": true]])
+            defer { inbox = [] }   // each is handed out once
+            return Self.value(inbox)
         case "gl_add_friend":
             switch (json["p_code"] as? String)?.uppercased() {
             case "K7QX2M": return Self.value("self")

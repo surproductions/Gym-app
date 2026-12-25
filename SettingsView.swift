@@ -96,6 +96,10 @@ struct SettingsView: View {
                 Button("Delete person and their history", role: .destructive) {
                     if let p = personToDelete { delete(p) }
                 }
+            } message: {
+                if let p = personToDelete, FriendsIdentity.cachedMe(p.id) != nil {
+                    Text("What they share with friends is deleted too.")
+                }
             }
         }
     }
@@ -118,6 +122,8 @@ struct SettingsView: View {
         try? context.delete(model: WaterEntry.self, where: #Predicate { $0.personID == id })
         context.delete(p)
         personToDelete = nil
+        let others = people.filter { $0.id != id }
+        Task { await FriendsSync.leave(id, stillHere: others) }
     }
 }
 

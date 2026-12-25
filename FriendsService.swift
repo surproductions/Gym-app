@@ -97,7 +97,8 @@ struct FriendSnapshot: Codable {
             prs.append(PR(exercise: ex.name, weight: best.weight, reps: best.reps, date: best.date,
                           assisted: best.load(in: ex) == .assisted && best.weight > 0, timed: ex.isTimed))
         }
-        prs.sort { $0.date > $1.date }
+        // Always in the same order: one that differs counts as something new to send.
+        prs.sort { ($0.date, $1.exercise) > ($1.date, $0.exercise) }
 
         // Working weight over time for each lift.
         let myWeights = weights.filter { $0.personID == person.id && $0.date >= since(180) }
@@ -109,7 +110,7 @@ struct FriendSnapshot: Codable {
             guard same.count >= 2 else { continue }
             lifts.append(Lift(exercise: ex.name, points: same.sorted { $0.date < $1.date }.map { Point(date: $0.date, value: $0.weight) }))
         }
-        lifts.sort { $0.points.count > $1.points.count }
+        lifts.sort { ($0.points.count, $1.exercise) > ($1.points.count, $0.exercise) }
 
         let body = bodies.filter { $0.personID == person.id && $0.date >= since(180) }
             .sorted { $0.date < $1.date }.map { Point(date: $0.date, value: $0.weight) }
@@ -234,11 +235,7 @@ enum FriendsAPI {
         let d = JSONDecoder()
         d.dateDecodingStrategy = .custom { dec in
             let s = try dec.singleValueContainer().decode(String.self)
-            let f1 = ISO8601DateFormatter()
-            f1.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-            let f2 = ISO8601DateFormatter()
-            let noFraction = s.replacingOccurrences(of: #"\.\d+"#, with: "", options: .regularExpression)
-            if let d = f1.date(from: s) ?? f2.date(from: s) ?? f2.date(from: noFraction) { return d }
+            if let d = Date(iso8601: s) ?? ISO8601DateFormatter().date(from: s) { return d }
             throw DecodingError.dataCorrupted(.init(codingPath: dec.codingPath, debugDescription: "bad date \(s)"))
         }
         return d
@@ -307,6 +304,7 @@ enum FriendsIdentity {
         markUsed(person)
         UserDefaults.standard.removeObject(forKey: meKey(person))
         UserDefaults.standard.removeObject(forKey: "friends-pushhash-\(person.uuidString)")
+        FriendsSync.forgetCheers(person)
     }
 
     private static func account(_ person: UUID) -> String { "friends-secret-\(person.uuidString)" }
@@ -347,15 +345,19 @@ final class FriendsStore {
     init(personID: UUID) {
         self.personID = personID
         cheers = FriendsSync.recentCheers(personID)
-        loadMe()
+        reload()
     }
 
     private var secret: String? { FriendsIdentity.secret(for: personID) }
 
-    private func loadMe() {
+    /// What this phone has about their sharing. Home and Profile have a store each, so what's changed in one (or brought back
+    /// by a backup) shows in the other once it looks here.
+    func reload() {
         let known = FriendsIdentity.cachedMe(personID), hasKey = secret != nil
-        me = hasKey ? known : nil
-        keyIsElsewhere = known != nil && !hasKey
+        let now = hasKey ? known : nil
+        if me != now { me = now }
+        if now == nil && !friends.isEmpty { friends = [] }
+        if keyIsElsewhere != (known != nil && !hasKey) { keyIsElsewhere.toggle() }
     }
 
     func join(name: String, workouts: Bool, body: Bool, food: Bool) async {
@@ -383,22 +385,37 @@ final class FriendsStore {
     }
 
     func updateShares(workouts: Bool, body: Bool, food: Bool) async {
+        reload()
         guard let me else { return }
         await join(name: me.name, workouts: workouts, body: body, food: food)
     }
 
     func refresh() async {
-        if me == nil { loadMe() }   // a restored backup may have brought them back
+        reload()
+        cheers = FriendsSync.recentCheers(personID)
         guard let s = secret, me != nil else { return }
         await run {
             let data = try await FriendsAPI.call("gl_friends", ["p_secret": s])
-            self.friends = try FriendsAPI.decoder.decode(LossyArray<FriendRow>.self, from: data).elements
+            // Away from the main thread: friends with years of workouts are a lot to read.
+            let rows = try await Task.detached(priority: .userInitiated) {
+                try FriendsAPI.decoder.decode(LossyArray<FriendRow>.self, from: data).elements
+            }.value
+            // Unless sharing was stopped while they were on their way.
+            if self.me != nil { self.friends = rows }
         }
         cheers = FriendsSync.recentCheers(personID)
     }
 
-    func add(code: String) async -> String? {
-        guard let s = secret else { return nil }
+    /// The code in what was typed or pasted: small letters, a space in the middle, or the whole message it was sent in.
+    nonisolated static func code(in text: String) -> String {
+        let words = text.split { !$0.isLetter && !$0.isNumber }.map(String.init)
+        let sent = words.count > 2 ? words.last { $0.count == 6 && $0 == $0.uppercased() } : nil
+        return (sent ?? words.joined()).uppercased()
+    }
+
+    func add(code typed: String) async -> String? {
+        let code = Self.code(in: typed)
+        guard let s = secret, !code.isEmpty else { return nil }
         var result: String?
         await run {
             let data = try await FriendsAPI.call("gl_add_friend", ["p_secret": s, "p_code": code])
@@ -444,8 +461,8 @@ final class FriendsStore {
         await run { try await FriendsAPI.call("gl_leave", ["p_secret": s]) }
         if error == nil {
             FriendsIdentity.forget(personID)
-            me = nil
-            friends = []
+            reload()
+            cheers = []
         }
     }
 
@@ -535,6 +552,33 @@ enum FriendsSync {
         _ = try? await FriendsAPI.call("gl_broadcast", ["p_secret": secret, "p_emoji": "🏋️",
                                                         "p_message": "\(name) is at the gym: \(live.day). Join in? 💪"])
     }
+
+    private static let leavingKey = "friendsLeaving"
+
+    /// Someone deleted from the app: their friends don't see them anymore either. Tried again whenever the app is opened
+    /// until the server has heard it.
+    @MainActor
+    static func leave(_ person: UUID, stillHere people: [Person]) async {
+        guard FriendsIdentity.secret(for: person) != nil else { return FriendsIdentity.forget(person) }
+        let d = UserDefaults.standard
+        d.set((d.stringArray(forKey: leavingKey) ?? []).filter { $0 != person.uuidString } + [person.uuidString], forKey: leavingKey)
+        await finishLeaving(people: people)
+    }
+
+    @MainActor
+    static func finishLeaving(people: [Person]) async {
+        let d = UserDefaults.standard
+        for id in d.stringArray(forKey: leavingKey) ?? [] {
+            if let person = UUID(uuidString: id), !people.contains(where: { $0.id == person }) {
+                let store = FriendsStore(personID: person)
+                await store.leave()
+                if store.error != nil { continue }
+            }   // or a backup has brought them back since
+            d.set((d.stringArray(forKey: leavingKey) ?? []).filter { $0 != id }, forKey: leavingKey)
+        }
+    }
+
+    static func forgetCheers(_ p: UUID) { UserDefaults.standard.removeObject(forKey: cheersKey(p)) }
 
     private static func cheersKey(_ p: UUID) -> String { "friends-cheers-\(p.uuidString)" }
 

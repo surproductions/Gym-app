@@ -61,6 +61,13 @@ extension CardioItem {
 }
 
 enum Feed {
+    /// "Push + Core workout", "Leg day", "workout": the name of a day, in the middle of a sentence.
+    static func workout(_ day: String) -> String {
+        let words = day.split(separator: " "), last = words.last?.lowercased() ?? "workout"
+        if ["workout", "day", "session"].contains(last) { return words.count > 1 ? day : last }
+        return "\(day) workout"
+    }
+
     static func events(_ friends: [FriendRow], days: Int = 14) -> [FeedEvent] {
         let cal = Calendar.current
         let since = cal.date(byAdding: .day, value: -days, to: .now) ?? .now
@@ -71,7 +78,7 @@ enum Feed {
                 out.append(FeedEvent(id: "\(f.id)-w-\(w.date.timeIntervalSince1970)", friend: f, date: w.date, icon: "dumbbell.fill", color: .blue,
                                      title: "\(f.name) finished \(w.day)",
                                      detail: "\(w.done)/\(w.total) exercises · \(w.minutes) min" + (w.avgHR.map { " · ♥︎ \(Int($0))" } ?? ""),
-                                     reaction: "your \(w.day.components(separatedBy: " ").first ?? "workout") day"))
+                                     reaction: "your \(workout(w.day))"))
             }
             for p in s.prs ?? [] where p.date >= since {
                 out.append(FeedEvent(id: "\(f.id)-pr-\(p.exercise)-\(p.date.timeIntervalSince1970)", friend: f, date: p.date, icon: "trophy.fill", color: .yellow,
@@ -95,7 +102,7 @@ enum Feed {
                 for d in s.water ?? [] where d.date >= since && !cal.isDateInToday(d.date) && d.oz >= goal {
                     out.append(FeedEvent(id: "\(f.id)-h-\(d.date.timeIntervalSince1970)", friend: f, date: d.date.addingTimeInterval(21 * 3600),
                                          icon: "drop.fill", color: .cyan,
-                                         title: "\(f.name) hit their water goal", detail: "\(Int(d.oz)) oz", reaction: "staying hydrated"))
+                                         title: "\(f.name) hit their water goal", detail: WaterShared.format(d.oz, ml: WaterSettings.inML), reaction: "staying hydrated"))
                 }
             }
         }
@@ -203,7 +210,7 @@ enum Recap {
         r.workouts = Set((s.workouts ?? []).filter { $0.date >= start }.map { cal.startOfDay(for: $0.date) }).count
         r.planned = s.streak?.weekPlanned ?? 0
         r.prs = (s.prs ?? []).filter { $0.date >= start }.count
-        r.cardioMinutes = (s.cardio ?? []).filter { $0.start >= start }.reduce(0) { $0 + $1.minutes }
+        r.cardioMinutes = Int((s.cardio ?? []).filter { $0.start >= start }.reduce(0.0) { $0 + Double($1.minutes) })
         if let t = s.targets {
             r.foodDays = (s.food ?? []).filter { $0.date >= start && t.met(by: $0) }.count
         }

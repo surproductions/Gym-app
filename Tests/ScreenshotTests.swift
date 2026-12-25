@@ -216,6 +216,53 @@ final class ScreenshotTests: XCTestCase {
                           onSetLoad: { _, _ in })
     }
 
+    /// Everything about friends, with the sample ones of the stand-in for the server.
+    func testFriendsScreens() throws {
+        page = firstPage + 300
+        Keychain.inMemory = [:]
+        let server = FakeFriends()
+        FakeServers.answer = { server.reply(to: $0, $1) }
+        defer {
+            FriendsIdentity.forget(person.id)
+            FakeServers.answer = nil
+            Keychain.inMemory = nil
+            UserDefaults.standard.set(false, forKey: WaterSettings.unitKey)
+        }
+        let me: Person = person
+        shoot("Friends in Profile, not sharing", NavigationStack { FriendsPage(person: me) }, dark: false)
+        let store = FriendsStore(personID: me.id)
+        let joined = expectation(description: "joined")
+        Task {
+            await store.join(name: "Alex", workouts: true, body: true, food: true)
+            await FriendsSync.checkInbox(people: [me])
+            await store.refresh()
+            joined.fulfill()
+        }
+        wait(for: [joined], timeout: 30)
+        XCTAssertNil(store.error)
+        for dark in [false, true] {
+            shoot("Home, friends", Tabs(selected: .home), dark: dark, scroll: 1000)
+            shoot("Friends in Profile", NavigationStack { FriendsPage(person: me) }, dark: dark)
+        }
+        shoot("Friends in Profile, scrolled", NavigationStack { FriendsPage(person: me) }, dark: false, scroll: 500)
+        let friends = store.friends.filter(\.accepted)
+        XCTAssertEqual(friends.count, 3)
+        shoot("A friend", NavigationStack { FriendDetailView(friend: friends[0], store: store) }, dark: true)
+        shoot("A friend, scrolled", NavigationStack { FriendDetailView(friend: friends[0], store: store) }, dark: true, scroll: 700)
+        UserDefaults.standard.set(true, forKey: WaterSettings.unitKey)
+        shoot("A friend, further down, water in ml", NavigationStack { FriendDetailView(friend: friends[0], store: store) }, dark: false, scroll: 1500)
+        UserDefaults.standard.set(false, forKey: WaterSettings.unitKey)
+        shoot("A friend with a long name who shares only workouts", NavigationStack { FriendDetailView(friend: friends[1], store: store) }, dark: false)
+        shoot("A friend who hasn't synced", NavigationStack { FriendDetailView(friend: friends[2], store: store) }, dark: false)
+        shoot("Friends' activity", NavigationStack { FeedView(store: store) }, dark: true)
+        shoot("Weekly recap", NavigationStack { RecapView(person: me, store: store) }, dark: false)
+        shoot("What friends can see", NavigationStack { FriendPrivacyView(store: store) }, dark: false)
+        shoot("Joining", SheetHost(content: JoinFriendsSheet(defaultName: "Alex") { _, _, _, _ in }), dark: false)
+        Keychain.inMemory = [:]   // a new iPhone: everything but the key
+        shoot("Friends in Profile, new iPhone", NavigationStack { FriendsPage(person: me) }, dark: true)
+        shoot("Home, friends, new iPhone", Tabs(selected: .home), dark: false, scroll: 1000)
+    }
+
     /// The smaller screens: profile menu, settings, rest timer, timed exercise, finishing, body weight.
     func testMoreScreens() {
         page = firstPage + 100

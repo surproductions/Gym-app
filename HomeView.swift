@@ -611,10 +611,10 @@ private struct ProgressPreview: View {
                 // The fill starts at the bottom of the chart, not at zero, so it stays inside the chart.
                 let floorY = weightDomain(Array(pts)).lowerBound
                 Chart(Array(pts)) { b in
-                    LineMark(x: .value("Date", b.date), y: .value("lb", Units.show(b.weight)))
+                    LineMark(x: .value("Date", b.date), y: .value(Units.unit, Units.show(b.weight)))
                         .interpolationMethod(.monotone)
                         .foregroundStyle(Color.pink)
-                    AreaMark(x: .value("Date", b.date), yStart: .value("lb", floorY), yEnd: .value("lb", Units.show(b.weight)))
+                    AreaMark(x: .value("Date", b.date), yStart: .value(Units.unit, floorY), yEnd: .value(Units.unit, Units.show(b.weight)))
                         .interpolationMethod(.monotone)
                         .foregroundStyle(LinearGradient(colors: [Color.pink.opacity(0.3), .clear], startPoint: .top, endPoint: .bottom))
                 }
@@ -718,8 +718,9 @@ struct FriendsHomeCard: View {
             }
             if let e = store.error { Text(e).font(.caption).foregroundStyle(.red).padding(.horizontal, 4) }
         }
-        // Again whenever the app is opened, not only when Home comes up.
+        // Again whenever the app is opened, not only when Home comes up, and after Profile, which has these settings too.
         .task(id: DayClock.shared.opens) { await store.refresh() }
+        .onReceive(NotificationCenter.default.publisher(for: .profileClosed)) { _ in Task { await store.refresh() } }
         .sheet(isPresented: $showJoin) {
             JoinFriendsSheet(defaultName: person.name) { name, w, b, f in
                 Task { await store.startSharing(name: name, workouts: w, body: b, food: f) }
@@ -732,7 +733,7 @@ struct FriendsHomeCard: View {
             Button("Add") { Task { addResult = await store.add(code: code) } }
             Button("Cancel", role: .cancel) {}
         } message: {
-            Text("Ask your friend for the 6-letter code on their Home screen.")
+            Text("Ask your friend for the 6-letter code under Profile → Friends in Gym Log.")
         }
         .alert(addResult ?? "", isPresented: Binding(get: { addResult != nil }, set: { if !$0 { addResult = nil } })) {
             Button("OK", role: .cancel) {}
@@ -760,6 +761,7 @@ struct FriendsHomeCard: View {
                         .buttonStyle(PrimaryButtonStyle(height: 34))
                         .frame(width: 92)
                 }
+                .disabled(store.loading)
             }
         }
         .card()

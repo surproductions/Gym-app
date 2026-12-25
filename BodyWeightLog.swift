@@ -141,17 +141,17 @@ struct WeightProgressCard: View {
                 let floorY = domain(pts).lowerBound
                 Chart {
                     ForEach(pts) { b in
-                        AreaMark(x: .value("Date", b.date), yStart: .value("lb", floorY), yEnd: .value("lb", Units.show(b.weight)))
+                        AreaMark(x: .value("Date", b.date), yStart: .value(Units.unit, floorY), yEnd: .value(Units.unit, Units.show(b.weight)))
                             .interpolationMethod(.monotone)
                             .foregroundStyle(LinearGradient(colors: [tint.opacity(0.35), tint.opacity(0)],
                                                             startPoint: .top, endPoint: .bottom))
-                        LineMark(x: .value("Date", b.date), y: .value("lb", Units.show(b.weight)))
+                        LineMark(x: .value("Date", b.date), y: .value(Units.unit, Units.show(b.weight)))
                             .interpolationMethod(.monotone)
                             .foregroundStyle(tint)
                             .lineStyle(StrokeStyle(lineWidth: 3, lineCap: .round))
                     }
                     if let l = last {
-                        PointMark(x: .value("Date", l.date), y: .value("lb", Units.show(l.weight)))
+                        PointMark(x: .value("Date", l.date), y: .value(Units.unit, Units.show(l.weight)))
                             .foregroundStyle(tint)
                             .symbolSize(90)
                     }
