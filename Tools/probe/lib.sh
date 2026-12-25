@@ -44,7 +44,7 @@ complaints() {
      (subsystem == "com.apple.SwiftUI" OR subsystem == "com.apple.coredata" OR subsystem == "com.apple.SwiftData" OR
       subsystem == "com.apple.UIKit" OR subsystem == "com.apple.Metal" OR subsystem == "com.apple.usernotifications")))' 2>/dev/null \
     | sed -E 's/^[0-9-]+ [0-9:.]+ +//; s/GymLog\[[0-9a-f:]+\] *//; s/0x[0-9a-f]+/0x…/g; s/[0-9A-F]{8}-[0-9A-F-]{27}/…/g' \
-    | grep -vE '^Timestamp|^$' | cut -c1-400 | sort | uniq -c | sort -rn | head -25 | sed "s/^/[$1] COMPLAINT /"
+    | grep -vE '^Timestamp|^$' | cut -c1-400 | sort | uniq -c | sort -rn | head -25 | sed "s|^|[$1] COMPLAINT |"
 }
 
 # shoot_sim ID PAGE NAME: prints a simulator's screen the way the tests print theirs (see UITests/Gallery.swift).
@@ -64,6 +64,7 @@ run_tests() {
   [ "$most" -gt "$left" ] && most=$left
   local log="$LOGS/$(echo "$label" | tr -c 'A-Za-z0-9\n' '-').log"
   local start=$SECONDS
+  local tag; tag=$(printf '%s' "$label" | sed 's/[&|\\]/\\&/g')   # safe to put into sed: names of places have slashes
   limit "$most" xcodebuild -project GymLog.xcodeproj -scheme "${SCHEME:-GymLog}" -destination "platform=${PLATFORM:-iOS Simulator},id=$sim" ARCHS=arm64 \
     -derivedDataPath build CODE_SIGNING_ALLOWED=NO \
     -test-timeouts-enabled YES -default-test-execution-time-allowance 180 -maximum-test-execution-time-allowance 600 \
@@ -71,11 +72,11 @@ run_tests() {
   local code=$?
   [ $code -eq 142 ] && echo "[$label] STOPPED: it was still going after $most s"
   # Screenshots first (they're long), then the results.
-  grep -a "GALLERY" "$log" | sed "s/GALLERY name \(p[0-9]*\)/GALLERY name \1 $label:/"
-  grep -aE "Test Case .*(failed|skipped)|error:|Executed [0-9]+ test|PROBE|SCREEN |STEP |STALL" "$log" | sed "s/^/[$label] /"
+  grep -a "GALLERY" "$log" | sed "s|GALLERY name \(p[0-9]*\)|GALLERY name \1 $tag:|"
+  grep -aE "Test Case .*(failed|skipped)|error:|Executed [0-9]+ test|PROBE|SCREEN |STEP |STALL" "$log" | sed "s|^|[$tag] |"
   # A test that crashes never says "failed"; show why.
   grep -a -B4 -A40 -E "Fatal error|unexpected exit|Restarting after|EXC_|AddressSanitizer|ThreadSanitizer|runtime error" "$log" \
-    | head -150 | sed "s/^/[$label] /"
+    | head -150 | sed "s|^|[$tag] |"
   # (The Watch's log is in the Watch. With the Mac's clock moved, "the last minutes" isn't when the tests ran.)
   [ -n "${PLATFORM:-}${NO_COMPLAINTS:-}" ] || complaints "$label" "$sim" $((SECONDS - start))
   echo "[$label] took $((SECONDS - start)) s, exit $code"
