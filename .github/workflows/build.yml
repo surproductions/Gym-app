@@ -23,11 +23,15 @@ on:
         description: "Only run these extra checks from Tools/probe (comma-separated, like regions,clocks; no IPA)"
         type: string
         default: ""
+      mac:
+        description: "The kind of Mac to use, for when GitHub has none free of the usual kind (like macos-26)"
+        type: string
+        default: "macos-15"
 
 jobs:
   build:
     if: ${{ !inputs.gallery && !inputs.screens && !inputs.repeat_tests && !inputs.probe }}
-    runs-on: macos-15
+    runs-on: ${{ inputs.mac || 'macos-15' }}
     permissions:
       contents: write   # to publish the IPA as a release download
     steps:
@@ -125,7 +129,7 @@ jobs:
     # tests would hold the only Mac and leave the next build waiting until GitHub cancels it too.
     needs: build
     if: ${{ !cancelled() && !inputs.probe }}
-    runs-on: macos-15
+    runs-on: ${{ inputs.mac || 'macos-15' }}
     steps:
       - uses: actions/checkout@v4
 
@@ -266,7 +270,7 @@ jobs:
   # The extra checks in Tools/probe, one after another. Each says at the end how many of its parts failed.
   probe:
     if: ${{ inputs.probe }}
-    runs-on: macos-15
+    runs-on: ${{ inputs.mac || 'macos-15' }}
     timeout-minutes: 120
     steps:
       - uses: actions/checkout@v4

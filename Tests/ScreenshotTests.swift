@@ -11,7 +11,9 @@ import XCTest
 final class ScreenshotTests: XCTestCase {
     private var container: ModelContainer!
     private var person: Person!
-    private var page = 0
+    /// The checks in Tools/probe take the same screens on several phones in one go, each with numbers of its own.
+    private let firstPage = Int(ProcessInfo.processInfo.environment["GALLERY_FROM"] ?? "") ?? 0
+    private lazy var page = firstPage
 
     override func setUp() async throws {
         container = try ModelContainer(for: Person.self, Session.self, WeightEntry.self, BodyWeight.self, SetEntry.self,
@@ -119,7 +121,7 @@ final class ScreenshotTests: XCTestCase {
 
     /// Screens with the 3D figure on them. It takes a moment to get ready.
     func testFigureScreens() throws {
-        page = 200
+        page = firstPage + 200
         FigureArtist.warmUp()
         for (name, dark) in [("Bench press", true), ("Lat pulldown", false), ("Barbell squat", true)] {
             shoot("Form tips: \(name)", SheetHost(content: FormTipsSheet(exercise: .custom(name: name))), dark: dark, after: 5)
@@ -216,7 +218,7 @@ final class ScreenshotTests: XCTestCase {
 
     /// The smaller screens: profile menu, settings, rest timer, timed exercise, finishing, body weight.
     func testMoreScreens() {
-        page = 100
+        page = firstPage + 100
         let ex = Program.days[0].exercises[0]
         let pull = Program.allExercises.first { $0.id == "pullup" } ?? ex
         shoot("Pull-ups: assisted and added", LoadRows(pull: pull), dark: true)
