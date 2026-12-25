@@ -186,10 +186,14 @@ jobs:
           # Only then: each sample pass keeps a core busy for 20 s to 2 minutes, and run every 20 s it slowed the
           # app's drawing enough (the main thread waits on the GPU) to fail the stall checks. sampler.log and
           # memory.log (shown under Test details) put a time on each sample and on the Mac's free memory.
+          # The quiet time counts from the app's launch: starting the simulator takes a minute or two without any
+          # output, and that alone used to set it off during the first tests of nearly every run.
           mkdir -p samples
-          ( set +e; while true; do sleep 15; pid=$(pgrep -x GymLog | head -1); \
-              [ -n "$pid" ] && [ -f test.log ] || continue; \
-              quiet=$(( $(date +%s) - $(stat -f %m test.log) )); [ "$quiet" -ge 90 ] || continue; \
+          ( set +e; last=""; since=0; while true; do sleep 15; pid=$(pgrep -x GymLog | head -1); \
+              [ -n "$pid" ] && [ -f test.log ] || continue; now=$(date +%s); \
+              [ "$pid" = "$last" ] || { last=$pid; since=$now; }; \
+              quiet=$(( now - $(stat -f %m test.log) )); up=$(( now - since )); \
+              [ "$up" -ge "$quiet" ] || quiet=$up; [ "$quiet" -ge 90 ] || continue; \
               echo "$(date -u +%T) no test output for ${quiet} s: sampling $pid" >> sampler.log; \
               sample "$pid" 2 -file "samples/s-$(date +%s).txt" >/dev/null 2>&1; \
               echo "$(date -u +%T) sample done ($?)" >> sampler.log; done ) &

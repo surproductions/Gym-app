@@ -21,6 +21,9 @@ final class AllScreensTests: XCTestCase {
         person = Seed.fill(container.mainContext)
         UserDefaults.standard.set(person.id.uuidString, forKey: "activePersonID")
         MainThreadWatchdog.start()
+        // Like the app at launch: the graphics driver loads in the background, before a screen needs it. The first
+        // test to draw something would otherwise load it on the main thread.
+        FigureArtist.warmUp()
     }
 
     override func tearDown() async throws {

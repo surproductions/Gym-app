@@ -102,7 +102,7 @@ final class PhaseOneTests: XCTestCase {
         defer { ExerciseNotes.shared.set(nil, person: p.id, exercise: "bench") }
 
         let file = try Backup.read(try Backup.data(context: ctx))
-        XCTAssertEqual(file.version, 6)
+        XCTAssertEqual(file.version, 7)
         XCTAssertEqual(file.sets?.first?.effort, Effort.hard.rawValue)
         XCTAssertEqual(file.exerciseNotes?["\(p.id.uuidString)|bench"], "Use the left rack")
 
