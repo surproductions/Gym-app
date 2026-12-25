@@ -43,7 +43,7 @@ link() {
       | grep -iE "gymlog|error|install|pair" | cut -c1-260 | tail -40
   done
 }
-sent() { xcrun simctl spawn "$PHONE" log show --last 3m --style compact --predicate 'subsystem == "gymlog.link"' 2>/dev/null | grep -q " sent "; }
+sent() { xcrun simctl spawn "$PHONE" log show --last 3m --style compact --predicate 'subsystem == "gymlog.link"' 2>/dev/null | grep " sent " >/dev/null; }   # (not -q: hanging up early counts as a failure)
 LINK=
 open_phone -dbgReset YES
 if ! sent; then

@@ -79,7 +79,9 @@ YML
     limit 240 xcrun simctl launch "$SIM" com.surproductions.gymlog -dbgOffline YES -dbgTab $tab >/dev/null || { echo "[from $old] didn't open on $tab"; FAILED=$((FAILED + 1)); }
     sleep 12
     shoot_sim "$SIM" $page "From $old: $tab"
-    xcrun simctl spawn "$SIM" launchctl list | grep -q "UIKitApplication:com.surproductions.gymlog\[" || { echo "[from $old] the app stopped on $tab"; FAILED=$((FAILED + 1)); }
+    # (The whole list first: grep -q hangs up as soon as it finds the app, and that counted as an app that stopped.)
+    running=$(xcrun simctl spawn "$SIM" launchctl list)
+    [[ "$running" == *"UIKitApplication:com.surproductions.gymlog["* ]] || { echo "[from $old] the app stopped on $tab"; FAILED=$((FAILED + 1)); }
     xcrun simctl terminate "$SIM" com.surproductions.gymlog
     sleep 2
   done
