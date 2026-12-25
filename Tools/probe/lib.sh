@@ -7,6 +7,13 @@ LOGS=probe-logs
 mkdir -p "$LOGS"
 FAILED=0
 
+# limit SECONDS COMMAND: stops it when it takes longer. Something that hangs would use up the job's two hours, and with it the
+# log of everything that went well.
+up() { python3 -c 'import time; print(int(time.monotonic()))'; }   # counts up whatever is done to the clock (see clocks.sh)
+[ -f "$LOGS/.began" ] || up > "$LOGS/.began"
+left() { echo $((6300 - $(up) + $(cat "$LOGS/.began"))); }   # seconds, with a quarter of an hour kept for the log
+limit() { perl -e 'alarm shift; exec @ARGV or die' "$@"; }
+
 # The newest iOS the simulator has for this Xcode.
 RUNTIME=$(xcrun simctl list runtimes available -j | python3 -c '
 import json, sys
@@ -18,7 +25,7 @@ print(max(found, key=lambda r: [int(x) for x in r["version"].split(".")])["ident
 make_sim() { xcrun simctl create "$1" "${2:-iPhone 17}" "$RUNTIME"; }
 
 # start_sim ID: switches it on and waits until it's ready.
-start_sim() { xcrun simctl boot "$1" >/dev/null 2>&1; xcrun simctl bootstatus "$1" >/dev/null 2>&1; }
+start_sim() { limit 120 xcrun simctl boot "$1" >/dev/null 2>&1; limit 300 xcrun simctl bootstatus "$1" >/dev/null 2>&1 || echo "PROBE the simulator took too long to start"; }
 
 # build_tests [xcodebuild options]: the app and its tests, unless they're there already, built the same way.
 build_tests() {
@@ -32,7 +39,7 @@ build_tests() {
 # complaints LABEL SIMULATOR SECONDS: what iOS had to say about the app in its own log: state changed in the middle of drawing,
 # two rows with the same ID, a database it couldn't read. In UI tests nobody else sees it: the app runs on its own there.
 complaints() {
-  xcrun simctl spawn "$2" log show --last "$(($3 / 60 + 1))m" --style compact --predicate 'process == "GymLog" AND
+  limit 180 xcrun simctl spawn "$2" log show --last "$(($3 / 60 + 1))m" --style compact --predicate 'process == "GymLog" AND
     (subsystem == "com.apple.runtime-issues" OR ((messageType == error OR messageType == fault) AND
      (subsystem == "com.apple.SwiftUI" OR subsystem == "com.apple.coredata" OR subsystem == "com.apple.SwiftData" OR
       subsystem == "com.apple.UIKit" OR subsystem == "com.apple.Metal" OR subsystem == "com.apple.usernotifications")))' 2>/dev/null \
@@ -52,13 +59,17 @@ shoot_sim() {
 # app's, set SCHEME and PLATFORM.
 run_tests() {
   local label=$1 sim=$2; shift 2
+  local most=${LIMIT:-2400} left=$(left)
+  if [ "$left" -lt 120 ]; then echo "[$label] SKIPPED: no time left"; FAILED=$((FAILED + 1)); return 0; fi
+  [ "$most" -gt "$left" ] && most=$left
   local log="$LOGS/$(echo "$label" | tr -c 'A-Za-z0-9\n' '-').log"
   local start=$SECONDS
-  xcodebuild -project GymLog.xcodeproj -scheme "${SCHEME:-GymLog}" -destination "platform=${PLATFORM:-iOS Simulator},id=$sim" ARCHS=arm64 \
+  limit "$most" xcodebuild -project GymLog.xcodeproj -scheme "${SCHEME:-GymLog}" -destination "platform=${PLATFORM:-iOS Simulator},id=$sim" ARCHS=arm64 \
     -derivedDataPath build CODE_SIGNING_ALLOWED=NO \
     -test-timeouts-enabled YES -default-test-execution-time-allowance 180 -maximum-test-execution-time-allowance 600 \
     "$@" test-without-building > "$log" 2>&1
   local code=$?
+  [ $code -eq 142 ] && echo "[$label] STOPPED: it was still going after $most s"
   # Screenshots first (they're long), then the results.
   grep -a "GALLERY" "$log" | sed "s/GALLERY name \(p[0-9]*\)/GALLERY name \1 $label:/"
   grep -aE "Test Case .*(failed|skipped)|error:|Executed [0-9]+ test|PROBE|SCREEN |STEP |STALL" "$log" | sed "s/^/[$label] /"

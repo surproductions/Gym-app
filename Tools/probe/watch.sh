@@ -2,6 +2,7 @@
 # The Watch app on a simulated Watch paired with a simulated iPhone: what's logged on the Watch must be on the iPhone, and the
 # other way round. (Only while both are on: simulators don't have the queue for later.)
 . Tools/probe/lib.sh
+LIMIT=900
 build_tests
 xcodebuild -project GymLog.xcodeproj -scheme GymLogWatch -destination "generic/platform=watchOS Simulator" ARCHS=arm64 \
   -derivedDataPath build CODE_SIGNING_ALLOWED=NO build-for-testing > "$LOGS/watch-build.log" 2>&1 \
@@ -20,16 +21,16 @@ echo "PROBE Watch: $WATCH_TYPE, $WATCH_RUNTIME"
 PHONE=$(make_sim "Phone")
 WATCH=$(xcrun simctl create "Watch" "$WATCH_TYPE" "$WATCH_RUNTIME")
 PAIR=$(xcrun simctl pair "$WATCH" "$PHONE")
-xcrun simctl pair_activate "$PAIR"
+limit 120 xcrun simctl pair_activate "$PAIR"
 start_sim "$PHONE"
 start_sim "$WATCH"
 xcrun simctl list pairs
 
 ID=com.surproductions.gymlog
 APP=build/Build/Products/Debug-iphonesimulator/GymLog.app
-xcrun simctl install "$PHONE" "$APP"
-xcrun simctl install "$WATCH" "$APP/Watch/GymLogWatch.app"
-open_phone() { xcrun simctl launch "$PHONE" $ID -dbgOffline YES -autoRest NO -restFullScreen NO -onboardingDone YES "$@" >/dev/null; sleep 8; }
+limit 300 xcrun simctl install "$PHONE" "$APP"
+limit 300 xcrun simctl install "$WATCH" "$APP/Watch/GymLogWatch.app"
+open_phone() { limit 120 xcrun simctl launch "$PHONE" $ID -dbgOffline YES -autoRest NO -restFullScreen NO -onboardingDone YES "$@" >/dev/null; sleep 8; }
 phone_data() { sqlite3 "$(xcrun simctl get_app_container "$PHONE" $ID data)/Library/Application Support/default.store" "$1"; }
 
 open_phone -dbgReset YES
