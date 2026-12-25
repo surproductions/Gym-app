@@ -1,6 +1,19 @@
 #if DEBUG
 import Foundation
 
+/// `-dbgDamagedData YES`: the app finds data it can't open. A file of its own, made again at every start: the app's real one
+/// isn't touched.
+enum FakeDatabase {
+    static func damaged() -> URL? {
+        guard UserDefaults.standard.bool(forKey: "dbgDamagedData") else { return nil }
+        let fm = FileManager.default
+        let folder = fm.temporaryDirectory.appendingPathComponent("damaged-\(UUID())", isDirectory: true)
+        try? fm.createDirectory(at: folder, withIntermediateDirectories: true)
+        let file = folder.appendingPathComponent("default.store")
+        return (try? Data(repeating: 7, count: 20_000).write(to: file)) == nil ? nil : file
+    }
+}
+
 /// `-dbgOpenFile YES`: coming back to the app opens a backup in it, the way Share → Gym Log in the Files app does (iOS copies
 /// the file into the app's Inbox and hands that over). Once for every time the app was left.
 enum FakeFiles {

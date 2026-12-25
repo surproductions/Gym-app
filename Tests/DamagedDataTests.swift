@@ -323,7 +323,9 @@ final class DamagedDataTests: ChangedAppTestCase {
         XCTAssertNil(db.problem)
         db.container.mainContext.insert(Person(name: "Me"))
         try db.container.mainContext.save()
-        XCTAssertEqual(try count(Person.self, AppDatabase(file: file).container.mainContext), 1, "Saved in the new one")
+        let opened = AppDatabase(file: file)   // held on to: a context doesn't keep its database open
+        XCTAssertEqual(try count(Person.self, opened.container.mainContext), 1, "Saved in the new one")
+        withExtendedLifetime(opened) {}
         let aside = try XCTUnwrap(fm.contentsOfDirectory(atPath: folder.path).first { $0.hasPrefix("Unopened data") })
         XCTAssertEqual(try Data(contentsOf: folder.appendingPathComponent(aside).appendingPathComponent("default.store")), garbage,
                        "The old one is kept")

@@ -107,7 +107,8 @@ final class CalorieBalanceTests: XCTestCase {
         XCTAssertEqual(b.sixMonths.eaten, 4000)
         XCTAssertEqual(b.sixMonths.days, 3)    // today plus the two logged days
         XCTAssertEqual(CalorieBalanceCard.signed(-450.4), "−450")
-        XCTAssertEqual(CalorieBalanceCard.signed(1234), "+1,234")
+        // The way the phone's region writes it: 1,234 or 1.234.
+        XCTAssertEqual(CalorieBalanceCard.signed(1234), "+" + 1234.formatted())
     }
 
     func testSectionSwitches() {

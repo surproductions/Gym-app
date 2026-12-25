@@ -9,7 +9,12 @@ import SwiftUI
 /// database in memory, with nobody in it, which the Watch bridge and the background refresh leave alone.
 @Observable
 final class AppDatabase {
-    static let shared = AppDatabase()
+    static let shared: AppDatabase = {
+        #if DEBUG
+        if let file = FakeDatabase.damaged() { return AppDatabase(file: file) }
+        #endif
+        return AppDatabase()
+    }()
 
     private(set) var container: ModelContainer
     /// Why the saved data couldn't be opened; nil when it's fine.
