@@ -36,6 +36,12 @@ final class WatchModel: NSObject, ObservableObject, WCSessionDelegate {
         if let data = UserDefaults.standard.data(forKey: cacheKey) {
             ctx = try? JSONDecoder().decode(WatchContext.self, from: data)
         }
+        #if DEBUG
+        if FileLink.folder != nil {
+            FileLink.listen(as: "watch") { if let data = $0[WatchKeys.context] as? Data { self.apply(data) } }
+            return
+        }
+        #endif
         if WCSession.isSupported() {
             WCSession.default.delegate = self
             WCSession.default.activate()
@@ -63,6 +69,9 @@ final class WatchModel: NSObject, ObservableObject, WCSessionDelegate {
             ctx = today
             if !today.inProgress && HeartTracker.shared.running { HeartTracker.shared.stop() }
         }
+        #if DEBUG
+        if FileLink.folder != nil { return FileLink.send([WatchKeys.action: WatchKeys.refresh], to: "phone") }
+        #endif
         let s = WCSession.default
         watchLog("asking: activated \(s.activationState == .activated), reachable \(s.isReachable), companion \(s.isCompanionAppInstalled)")
         guard s.activationState == .activated, s.isReachable, Date.now.timeIntervalSince(lastAsked) > 5 else { return }
@@ -86,6 +95,9 @@ final class WatchModel: NSObject, ObservableObject, WCSessionDelegate {
         // When it was done and a name of its own: the iPhone may get it much later, or twice.
         let message = message.merging([WatchKeys.date: Date.now.timeIntervalSince1970,
                                        WatchKeys.id: UUID().uuidString]) { mine, _ in mine }
+        #if DEBUG
+        if FileLink.folder != nil { return FileLink.send(message, to: "phone") }
+        #endif
         guard s.activationState == .activated else {
             waiting.append(message)
             return

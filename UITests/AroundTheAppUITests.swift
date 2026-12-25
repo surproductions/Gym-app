@@ -280,7 +280,8 @@ final class AroundTheAppUITests: XCTestCase {
     /// show.
     func testAfterLoggingOnTheWatch() throws {
         try only(in: "watch")
-        launch(empty: false, ["-autoRest", "NO", "-restFullScreen", "NO", "-onboardingDone", "YES"])
+        let folder = ProcessInfo.processInfo.environment["LINK"] ?? ""
+        launch(empty: false, ["-autoRest", "NO", "-restFullScreen", "NO", "-onboardingDone", "YES"] + (folder.isEmpty ? [] : ["-dbgLink", folder]))
         _ = answer(["Allow"], timeout: 4)
         app.tabBars.buttons["Workout"].tap()
         XCTAssertTrue(app.buttons["Finish workout"].firstMatch.waitForExistence(timeout: 10), "The Watch's workout isn't going here")

@@ -30,7 +30,7 @@ ID=com.surproductions.gymlog
 APP=build/Build/Products/Debug-iphonesimulator/GymLog.app
 limit 300 xcrun simctl install "$PHONE" "$APP"
 limit 300 xcrun simctl install "$WATCH" "$APP/Watch/GymLogWatch.app"
-open_phone() { limit 120 xcrun simctl launch "$PHONE" $ID -dbgOffline YES -autoRest NO -restFullScreen NO -onboardingDone YES "$@" >/dev/null; sleep 8; }
+open_phone() { limit 120 xcrun simctl launch "$PHONE" $ID -dbgOffline YES -autoRest NO -restFullScreen NO -onboardingDone YES ${LINK:+-dbgLink "$LINK"} "$@" >/dev/null; sleep 8; }
 phone_data() { sqlite3 "$(xcrun simctl get_app_container "$PHONE" $ID data)/Library/Application Support/default.store" "$1"; }
 
 # link: what each app said about the link, and what iOS did.
@@ -43,13 +43,26 @@ link() {
       | grep -iE "gymlog|error|install|pair" | cut -c1-260 | tail -40
   done
 }
+sent() { xcrun simctl spawn "$PHONE" log show --last 3m --style compact --predicate 'subsystem == "gymlog.link"' 2>/dev/null | grep -q " sent "; }
+LINK=
 open_phone -dbgReset YES
-# It takes the iPhone a while to notice what's on a Watch it was just paired with.
-for i in $(seq 1 30); do
-  xcrun simctl spawn "$PHONE" log show --last 5m --style compact --predicate 'subsystem == "gymlog.link"' 2>/dev/null | grep -q " sent " && break
-  sleep 5
-done
-echo "PROBE waited $((i * 5)) s for the iPhone to find the Watch app"
+if ! sent; then
+  # An iPhone often doesn't notice a Watch app that was put there by itself. After starting both again it may.
+  for sim in "$WATCH" "$PHONE"; do limit 120 xcrun simctl shutdown "$sim"; done
+  start_sim "$PHONE"; start_sim "$WATCH"
+  open_phone
+  for i in $(seq 1 9); do sent && break; sleep 5; done
+fi
+if sent; then
+  echo "PROBE over Apple's link"
+else
+  echo "PROBE the iPhone says there's no Watch app, so not over Apple's link: the same messages go through files"
+  link | head -30
+  LINK=$(mktemp -d /tmp/gymlog-link.XXXXXX)
+  xcrun simctl terminate "$PHONE" $ID
+  open_phone -dbgReset YES
+fi
+export TEST_RUNNER_LINK=$LINK
 shoot_sim "$PHONE" 900 "iPhone, before"
 SCHEME=GymLogWatch PLATFORM="watchOS Simulator" TEST_RUNNER_GALLERY_FROM=920 \
   run_tests "on the Watch" "$WATCH" -only-testing:GymLogWatchUITests/WatchAppUITests/test1LoggingOnTheWatch

@@ -13,6 +13,7 @@ final class WatchAppUITests: XCTestCase {
     private var rows: XCUIElementQuery { app.buttons.matching(NSPredicate(format: "label CONTAINS ' sets'")) }
 
     private func open() {
+        if let folder = ProcessInfo.processInfo.environment["LINK"], !folder.isEmpty { app.launchArguments = ["-dbgLink", folder] }
         app.launch()
         if !rows.firstMatch.waitForExistence(timeout: 90) {
             print("PROBE nothing on the Watch. On screen:")

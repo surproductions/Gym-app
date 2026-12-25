@@ -89,3 +89,44 @@ func watchLog(_ what: @autoclosure () -> String) {
     Logger(subsystem: "gymlog.link", category: "watch").notice("\(text, privacy: .public)")
     #endif
 }
+
+#if DEBUG
+/// Stands in for Apple's link on simulators, which often don't see each other's apps: `-dbgLink FOLDER` passes the same
+/// messages through files in a folder on the Mac. (Tools/probe/watch.sh)
+enum FileLink {
+    static let folder = UserDefaults.standard.string(forKey: "dbgLink").map { URL(fileURLWithPath: $0, isDirectory: true) }
+    private static var timer: Timer?
+    private static var count = 0
+
+    /// `latest`: only the newest one counts, like an application context.
+    static func send(_ message: [String: Any], to other: String, latest: Bool = false) {
+        guard let folder else { return }
+        do {
+            let data = try PropertyListSerialization.data(fromPropertyList: message, format: .binary, options: 0)
+            count += 1
+            let name = latest ? "latest" : String(format: "%014.0f-%04d", Date.now.timeIntervalSince1970 * 1000, count)
+            try data.write(to: folder.appendingPathComponent("\(other)-\(name).plist"), options: .atomic)
+            watchLog("file for \(other): \(message[WatchKeys.action] as? String ?? "what's current"), \(data.count) bytes")
+        } catch {
+            watchLog("file for \(other) failed: \(error)")
+        }
+    }
+
+    static func listen(as me: String, _ handle: @escaping ([String: Any]) -> Void) {
+        guard let folder, timer == nil else { return }
+        let look = Timer(timeInterval: 0.3, repeats: true) { _ in
+            let files = ((try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? [])
+                .filter { $0.lastPathComponent.hasPrefix("\(me)-") && $0.pathExtension == "plist" }
+                .sorted { $0.lastPathComponent < $1.lastPathComponent }
+            for file in files {
+                guard let data = try? Data(contentsOf: file) else { continue }
+                try? FileManager.default.removeItem(at: file)
+                guard let message = try? PropertyListSerialization.propertyList(from: data, format: nil) as? [String: Any] else { continue }
+                handle(message)
+            }
+        }
+        RunLoop.main.add(look, forMode: .common)
+        timer = look
+    }
+}
+#endif

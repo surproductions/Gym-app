@@ -22,6 +22,16 @@ final class PhoneBridge: NSObject, WCSessionDelegate {
     static let shared = PhoneBridge()
 
     func activate() {
+        #if DEBUG
+        if FileLink.folder != nil {
+            FileLink.listen(as: "phone") { message in
+                Task { @MainActor in
+                    if message[WatchKeys.action] as? String == WatchKeys.refresh { self.pushContext() } else { self.handle(message) }
+                }
+            }
+            return
+        }
+        #endif
         guard WCSession.isSupported() else { return }
         WCSession.default.delegate = self
         WCSession.default.activate()
@@ -31,6 +41,12 @@ final class PhoneBridge: NSObject, WCSessionDelegate {
 
     @MainActor
     func pushContext() {
+        #if DEBUG
+        if FileLink.folder != nil {
+            if let data = contextData() { FileLink.send([WatchKeys.context: data], to: "watch", latest: true) }
+            return
+        }
+        #endif
         guard WCSession.isSupported(), WCSession.default.activationState == .activated,
               WCSession.default.isWatchAppInstalled, let data = contextData() else {
             watchLog("not sent: \(Self.state)")
