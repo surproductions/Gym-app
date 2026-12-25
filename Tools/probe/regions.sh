@@ -1,6 +1,7 @@
 #!/bin/bash
 # The app's own tests on phones set to other places: other calendars, decimal commas, 24-hour clocks, weeks that start on
 # another day, zones a quarter of an hour off. The language stays English, the only one the app has.
+# regions.sh [TH DE …]: just these, otherwise all.
 . Tools/probe/lib.sh
 build_tests
 SIM=$(make_sim "Region")
@@ -13,8 +14,9 @@ for t in EdgeCaseTests BackupCompatibilityTests CalorieBalanceTests CardClockTes
   TESTS+=("-only-testing:GymLogTests/$t")
 done
 for place in "TH Asia/Bangkok" "DE Europe/Berlin" "SA Asia/Riyadh" "NP Asia/Kathmandu" "IR Asia/Tehran" "JP Pacific/Kiritimati" "US Pacific/Honolulu"; do
-  set -- $place
-  export TEST_RUNNER_TZ=$2
-  run_tests "$1 in $2" "$SIM" -testLanguage en -testRegion "$1" "${TESTS[@]}"
+  region=${place% *} zone=${place#* }
+  [ $# -eq 0 ] || [[ " $* " == *" $region "* ]] || continue
+  export TEST_RUNNER_TZ=$zone
+  run_tests "$region in $zone" "$SIM" -testLanguage en -testRegion "$region" "${TESTS[@]}"
 done
 finish
