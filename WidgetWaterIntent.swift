@@ -40,7 +40,7 @@ struct WaterRow: View {
                     .font(.caption2.weight(.semibold).monospacedDigit())
                     .foregroundStyle(.cyan)
                     .lineLimit(1)
-                    .minimumScaleFactor(0.7)
+                    .minimumScaleFactor(0.6)
                 ProgressView(value: water.fraction).tint(.cyan)
             }
             Button(intent: AddWaterIntent()) {
@@ -81,7 +81,7 @@ struct WaterWidgetView: View {
                                 .font(.caption2).foregroundStyle(.white.opacity(0.7))
                                 .minimumScaleFactor(0.6).lineLimit(1)
                         }
-                        .padding(.horizontal, 10)
+                        .padding(.horizontal, 16)   // clear of the ring
                     }
                     Button(intent: AddWaterIntent()) {
                         Label(w.ml ? "250 ml" : "8 oz", systemImage: "plus")

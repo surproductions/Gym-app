@@ -186,13 +186,12 @@ targets:
     sources:
       - path: WidgetTests
       - path: Tests/GalleryLog.swift
-      - path: .
-        includes:
-          - "Widget*.swift"
-          - "SharedSnapshot.swift"
-          - "Numbers.swift"
-        excludes:
-          - "WidgetBundle.swift"
+      # One by one: looking through the whole folder also finds the Info.plist of test results left in build/.
+      - path: WidgetGymLog.swift
+      - path: WidgetLiveWorkout.swift
+      - path: WidgetWaterIntent.swift
+      - path: SharedSnapshot.swift
+      - path: Numbers.swift
     dependencies:
       - target: GymLog
     settings:

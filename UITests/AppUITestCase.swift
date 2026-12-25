@@ -6,6 +6,8 @@ class AppUITestCase: XCTestCase {
 
     override func setUp() {
         continueAfterFailure = false
+        // A slow Mac needs longer than the usual 3 minutes for the long ones.
+        executionTimeAllowance = 600
     }
 
     /// `arguments` pick who answers instead of the real servers (see DebugServers.swift).

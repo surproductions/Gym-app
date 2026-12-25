@@ -79,7 +79,9 @@ final class AppDatabase {
             return try ModelContainer(for: Person.self, Session.self, WeightEntry.self, BodyWeight.self, SetEntry.self,
                                       FoodEntry.self, WaterEntry.self, configurations: ModelConfiguration(url: file))
         }
-        // The app's own, where it has always been.
+        // The app's own, where it has always been. On a new iPhone its folder isn't there yet: Core Data would fail first,
+        // write pages of errors to iOS's log, and make the folder itself.
+        try? FileManager.default.createDirectory(at: ModelConfiguration().url.deletingLastPathComponent(), withIntermediateDirectories: true)
         return try ModelContainer(for: Person.self, Session.self, WeightEntry.self, BodyWeight.self,
                                   SetEntry.self, FoodEntry.self, WaterEntry.self)
     }

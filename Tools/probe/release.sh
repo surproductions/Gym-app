@@ -26,7 +26,7 @@ YML
       SCHEME=AsGivenOut build_tests -configuration Release
       SIM=$(make_sim "New")
       start_sim "$SIM"
-      SCHEME=AsGivenOut TEST_RUNNER_CHECK=release TEST_RUNNER_GALLERY_FROM=0 run_tests "as given out" "$SIM" -configuration Release \
+      SCHEME=AsGivenOut TEST_RUNNER_CHECK=release TEST_RUNNER_GALLERY_FROM=700 run_tests "as given out" "$SIM" -configuration Release \
         -only-testing:GymLogUITests/FirstLaunchUITests/testSettingUpAndTheFirstWorkout ;;
     tests)
       OPTIMIZED=(-configuration Release ENABLE_TESTABILITY=YES SWIFT_ACTIVE_COMPILATION_CONDITIONS=DEBUG)

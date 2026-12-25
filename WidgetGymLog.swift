@@ -29,7 +29,7 @@ struct GymProvider: TimelineProvider {
 
 extension View {
     /// Widgets don't grow with their text and can't be scrolled: anything bigger than this would only be cut off.
-    func widgetText() -> some View { dynamicTypeSize(...DynamicTypeSize.xxxLarge) }
+    func widgetText() -> some View { dynamicTypeSize(...DynamicTypeSize.xxLarge) }
 }
 
 /// What the widget should show for the entry's date.
@@ -60,7 +60,7 @@ struct WidgetDisplay {
             short = next.short
             title = next.title
             color = DayPalette.color(next.color)
-            statusText = "Up next · \(next.count) exercise\(next.count == 1 ? "" : "s")"
+            statusText = "Up next" + (next.count == 0 ? "" : " · \(next.count) exercise\(next.count == 1 ? "" : "s")")
             statusIcon = "arrow.right.circle"
         }
         let sameWeek = cal.isDate(s.statusDay, equalTo: date, toGranularity: .weekOfYear)

@@ -54,10 +54,12 @@ struct WorkoutLockScreenView: View {
                     .font(.headline)
                     .foregroundStyle(.white)
                     .lineLimit(1)
+                // It shrinks a little first, so the reps at the end aren't what's cut off.
                 Text(info.setText)
                     .font(.subheadline)
                     .foregroundStyle(.white.opacity(0.8))
                     .lineLimit(1)
+                    .minimumScaleFactor(0.7)
                 ProgressView(value: Double(info.done), total: Double(max(1, info.total)))
                     .tint(color)
             }
@@ -190,7 +192,7 @@ struct WorkoutWidgetView: View {
         if family == .accessoryRectangular {
             VStack(alignment: .leading, spacing: 1) {
                 Text(info.exercise).font(.headline).lineLimit(1)
-                Text(info.setText).font(.caption).lineLimit(1)
+                Text(info.setText).font(.caption).lineLimit(1).minimumScaleFactor(0.7)
                 if resting(info), let end = info.restEnd {
                     Text(timerInterval: Date.now...max(end, .now), countsDown: true).font(.caption.bold().monospacedDigit())
                 } else {
@@ -210,7 +212,8 @@ struct WorkoutWidgetView: View {
                 Text(info.setText)
                     .font(.caption)
                     .foregroundStyle(.white.opacity(0.8))
-                    .lineLimit(2)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
                 Spacer(minLength: 0)
                 HStack(alignment: .lastTextBaseline) {
                     if resting(info), let end = info.restEnd {
@@ -243,13 +246,18 @@ struct WorkoutWidgetView: View {
                 Text("No workout going")
                     .font(.subheadline.bold())
                     .foregroundStyle(.white)
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
                 Text("Next up: \(entry.snap?.next(on: entry.date).short ?? "your workout")")
                     .font(.caption)
                     .foregroundStyle(.white.opacity(0.7))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.7)
                 Spacer(minLength: 0)
                 Text("Start a workout to see your current lift and rest timer here.")
                     .font(.caption2)
                     .foregroundStyle(.white.opacity(0.5))
+                    .minimumScaleFactor(0.8)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }

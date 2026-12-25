@@ -118,7 +118,9 @@ final class FirstLaunchUITests: AppUITestCase {
         XCTAssertTrue(app.navigationBars["Alex's workout"].waitForExistence(timeout: 10), "The name is gone")
         XCTAssertTrue(app.buttons["Finish workout"].firstMatch.waitForExistence(timeout: 10), "The workout is gone")
         app.tabBars.buttons["Progress"].tap()
-        XCTAssertTrue(text("80", in: app).waitForExistence(timeout: 10))
+        XCTAssertTrue(app.navigationBars["Progress"].waitForExistence(timeout: 10))
+        // Below the charts of a workout or two.
+        scrollTo(app.staticTexts["80 kg"].firstMatch, in: app, "the weight from setup")
         Gallery.shoot("Progress on the first day")
     }
 
