@@ -305,11 +305,41 @@ final class FriendsTests: ScreenTestCase {
 
         // Only when there's something new.
         try await push()
-        XCTAssertEqual(pushes, 1)
+        let both = server.calls.filter { $0.name == "gl_push" }.compactMap { $0.given["p_snapshot"] as? [String: Any] }
+        let differ = both.first?.keys.filter { $0 != "updated" && !(both[0][$0] as AnyObject).isEqual(both.last?[$0]) } ?? []
+        XCTAssertEqual(pushes, 1, "Sent again: \(differ.map { "\($0): \(both[0][$0] ?? "") → \(both.last?[$0] ?? "")".prefix(1500) })")
         ctx.insert(FoodEntry(personID: person.id, name: "Eggs", calories: 200, protein: 18, carbs: 1, fat: 14, date: .now))
         try await push()
         XCTAssertEqual(pushes, 2)
         XCTAssertEqual(server.calls.filter { $0.name == "gl_broadcast" }.count, 1)
+    }
+
+    /// The database gives everything in any order. That's not news, and a record stays from the first time.
+    func testTheSameThingInAnotherOrderIsNotNews() throws {
+        let ctx = container.mainContext
+        let ex = try XCTUnwrap(Program.days.flatMap(\.exercises).first { $0.weighted && !$0.isTimed })
+        let first = Date.now.addingTimeInterval(-40 * 86_400)
+        for days in [0.0, 7, 21] {
+            ctx.insert(SetEntry(personID: person.id, exerciseID: ex.id, setIndex: 0, weight: 5000, reps: 5,
+                                date: first.addingTimeInterval(days * 86_400)))
+        }
+        for part in [0.1, 0.2, 0.3, 33.3] {
+            ctx.insert(FoodEntry(personID: person.id, name: "Bite", calories: part, protein: part, carbs: 0, fat: 0, date: .now))
+            ctx.insert(WaterEntry(personID: person.id, ounces: part, date: .now))
+        }
+        let sessions = try ctx.fetch(FetchDescriptor<Session>()), sets = try ctx.fetch(FetchDescriptor<SetEntry>())
+        let weights = try ctx.fetch(FetchDescriptor<WeightEntry>()), bodies = try ctx.fetch(FetchDescriptor<BodyWeight>())
+        let foods = try ctx.fetch(FetchDescriptor<FoodEntry>()), water = try ctx.fetch(FetchDescriptor<WaterEntry>())
+        var seen: Set<Data> = []
+        for _ in 0..<12 {
+            var s = FriendSnapshot.build(person: person, sessions: sessions.shuffled(), sets: sets.shuffled(), weights: weights.shuffled(),
+                                         bodies: bodies.shuffled(), foods: foods.shuffled(), water: water.shuffled())
+            s.updated = .distantPast
+            let record = try XCTUnwrap(s.prs?.first { $0.weight == 5000 })
+            XCTAssertEqual(record.date.timeIntervalSince(first), 0, accuracy: 1, "The record moved to another day")
+            seen.insert(try FriendsAPI.encoder.encode(s))
+        }
+        XCTAssertEqual(seen.count, 1, "The same data makes \(seen.count) different updates")
     }
 
     private func friendRow(_ snapshot: FriendSnapshot) throws -> FriendRow {
