@@ -327,6 +327,8 @@ struct ExerciseScreen: View {
     @State private var weight: Double = 0
     @State private var reps: Int = 8
     @State private var loaded = false
+    /// Who the crown belongs to. Without this it scrolls the page until the weight is tapped, whatever it says there.
+    @FocusState private var crownOnWeight: Bool
 
     private var ex: WatchExercise? { model.ctx?.exercises.first { $0.id == exerciseID } }
     /// The iPhone shows weights in kilograms: so does this screen (the crown moves 1.25 kg instead of 2.5 lb).
@@ -359,10 +361,12 @@ struct ExerciseScreen: View {
                     VStack(spacing: 0) {
                         Text("\(fmt(weight))")
                             .font(.system(size: 34, weight: .bold, design: .rounded).monospacedDigit())
+                            .accessibilityIdentifier("weight")
                         Text("\(WatchUnits.unit(kg))" + (ex.assisted ? " assist · turn crown" : " · turn crown"))
                             .font(.caption2).foregroundStyle(.secondary)
                     }
                     .focusable(true)
+                    .focused($crownOnWeight)
                     .digitalCrownRotation($weight, from: 0, through: most, by: step, sensitivity: .medium,
                                           isContinuous: false, isHapticFeedbackEnabled: true)
 
@@ -386,10 +390,16 @@ struct ExerciseScreen: View {
                     Button {
                         model.logSet(ex, weight: WatchUnits.toLb(weight, kg: kg), reps: reps)
                     } label: {
-                        Label("Log set", systemImage: "checkmark")
-                            .frame(maxWidth: .infinity)
+                        // With what it logs: by now the weight can be scrolled out of sight, and the crown still changes it.
+                        VStack(spacing: 0) {
+                            Label("Log set", systemImage: "checkmark")
+                            Text(what(ex)).font(.caption2.monospacedDigit()).opacity(0.8).lineLimit(1).minimumScaleFactor(0.7)
+                        }
+                        .frame(maxWidth: .infinity)
                     }
                     .tint(.green)
+                    .accessibilityLabel("Log set")
+                    .accessibilityValue(what(ex))
 
                     // Finished: go straight to the next exercise (the rest timer already names it).
                     if ex.done, let next = nextExercise(after: ex) {
@@ -406,7 +416,9 @@ struct ExerciseScreen: View {
                         .font(.caption2)
                 }
             }
+            .defaultFocus($crownOnWeight, true)
             .onAppear {
+                crownOnWeight = true
                 guard !loaded else { return }
                 loaded = true
                 // In kilograms, to a tenth like the iPhone shows it (135 lb is 61.2 kg), or a quarter (11.25).
@@ -417,6 +429,13 @@ struct ExerciseScreen: View {
         } else {
             Text("This exercise isn't in today's workout anymore.").font(.footnote)
         }
+    }
+
+    /// "135 lb × 8", "8 reps" without a weight, "30 s".
+    private func what(_ ex: WatchExercise) -> String {
+        let count = ex.timed ? "\(reps) s" : "\(reps)"
+        guard weight > 0 else { return ex.timed ? count : count + (reps == 1 ? " rep" : " reps") }
+        return "\(fmt(weight)) \(WatchUnits.unit(kg)) × \(count)"
     }
 
     /// The next unfinished exercise after this one (wrapping around), if any.

@@ -71,6 +71,10 @@ LOGGED=$(grep -ao "PROBE sets logged on the Watch: [0-9]*" "$LOGS/on-the-Watch.l
 SETS=$(phone_data "select count(*) from ZSETENTRY"); WATER=$(phone_data "select count(*) || ' drinks, ' || cast(sum(ZOUNCES) as int) || ' oz' from ZWATERENTRY")
 WORKOUTS=$(phone_data "select count(*) || ' workouts, ' || sum(ZENDEDAT is null) || ' going' from ZSESSION")
 echo "PROBE on the iPhone now: $SETS sets, $WATER, $WORKOUTS"
+TURNED=$(grep -ao "PROBE weight on the Watch: [0-9.]*" "$LOGS/on-the-Watch.log" | grep -o "[0-9.]*$" | head -1)
+ARRIVED=$(phone_data "select group_concat(distinct ZWEIGHT) from ZSETENTRY")
+python3 -c 'import sys; sys.exit(float(sys.argv[1]) != float(sys.argv[2]))' "${TURNED:-none}" "$ARRIVED" 2>/dev/null \
+  || { echo "PROBE FAILED: ${TURNED:-nothing} was set with the crown, the iPhone has $ARRIVED"; FAILED=$((FAILED + 1)); }
 [ "$SETS" = "${LOGGED:-none}" ] || { echo "PROBE FAILED: ${LOGGED:-no} sets were logged on the Watch"; FAILED=$((FAILED + 1)); }
 [ "$WATER" = "2 drinks, 24 oz" ] || { echo "PROBE FAILED: the Watch added 2 drinks, 24 oz"; FAILED=$((FAILED + 1)); }
 [ "$WORKOUTS" = "1 workouts, 1 going" ] || { echo "PROBE FAILED: the Watch started one workout"; FAILED=$((FAILED + 1)); }

@@ -69,9 +69,19 @@ final class WatchAppUITests: XCTestCase {
         let log = app.buttons["Log set"]
         XCTAssertTrue(log.waitForExistence(timeout: 10), "The exercise didn't open")
         Self.shoot("An exercise")
+        // Without tapping the weight first.
+        let weight = app.staticTexts["weight"].firstMatch
+        let before = weight.label
         XCUIDevice.shared.rotateDigitalCrown(delta: 0.5)
         Thread.sleep(forTimeInterval: 1)
+        if weight.exists && weight.label == before {
+            XCUIDevice.shared.rotateDigitalCrown(delta: -0.5)
+            Thread.sleep(forTimeInterval: 1)
+        }
         Self.shoot("After turning the crown")
+        XCTAssertTrue(weight.exists, "The crown scrolled the weight away")
+        XCTAssertNotEqual(weight.label, before, "The crown doesn't change the weight")
+        print("PROBE weight on the Watch: \(weight.label)")
         // As many as planned, and no more than ten if the count is off.
         let next = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Next: '")).firstMatch
         var sets = 0

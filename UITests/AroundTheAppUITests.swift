@@ -290,6 +290,9 @@ final class AroundTheAppUITests: XCTestCase {
         scrollTo(set)
         set.tap()
         XCTAssertTrue(app.buttons["Log set 2"].firstMatch.waitForExistence(timeout: 10))
+        // Scrolled down, the tab bar is only one button.
+        app.swipeDown()
+        if !app.tabBars.buttons["Food"].waitForExistence(timeout: 3) { app.swipeDown() }
         app.tabBars.buttons["Food"].tap()
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS '24 oz'")).firstMatch.waitForExistence(timeout: 10), "The Watch's water isn't here")
         let glass = app.buttons.matching(NSPredicate(format: "label ENDSWITH '8 oz'")).firstMatch
