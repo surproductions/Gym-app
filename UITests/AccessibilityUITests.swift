@@ -24,6 +24,9 @@ final class AccessibilityUITests: XCTestCase {
         }
         app.tabBars.buttons["Workout"].tap()
         app.buttons["Log set 1"].firstMatch.tap()
+        // Asked for the rest alert. The audit can't look at the app behind the question.
+        let question = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.firstMatch
+        if question.waitForExistence(timeout: 8) { question.buttons["Allow"].tap() }
         Thread.sleep(forTimeInterval: 1.5)
         try audit("A workout", app)
         app.tabBars.buttons["Food"].tap()

@@ -286,6 +286,9 @@ struct CalendarView: View {
                     }
                 }
                 .foregroundStyle(isFuture ? Color.secondary : Color.primary)
+                // A day with nothing on it has no colour, and see-through parts of a button don't take taps: only the
+                // number did.
+                .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .disabled(isFuture)

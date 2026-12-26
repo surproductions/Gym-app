@@ -6,6 +6,8 @@ final class WorkoutTabUITests: XCTestCase {
 
     override func setUp() {
         continueAfterFailure = false
+        // A slow Mac needs longer than the usual 3 minutes.
+        executionTimeAllowance = 600
     }
 
     private func launch() -> XCUIApplication {

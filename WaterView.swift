@@ -170,6 +170,7 @@ struct WaterCard: View {
                     .frame(maxWidth: .infinity)
                 Text(label)
                     .font(.caption2.bold())
+                    .foregroundStyle(Color.primary)   // Light blue on pale blue can't be read this small.
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
             }
