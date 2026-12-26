@@ -26,7 +26,8 @@ final class BackupUITests: AppUITestCase {
         tapOnTop("Restore", in: app)
         allowNotifications()   // its reminders are on
         XCTAssertTrue(app.staticTexts["Everything's back"].waitForExistence(timeout: 10), "It wasn't restored")
-        XCTAssertTrue(text("1 workout and 1 weight log, 1 saved meal", in: app).exists)
+        XCTAssertTrue(text("1 workout, 1 weight log and 1 saved meal", in: app).exists,
+                      "It says: \(text("Restored", in: app).exists ? text("Restored", in: app).label : "nothing")")
     }
 
     private func checkItsAllThere(_ app: XCUIApplication) {

@@ -48,6 +48,8 @@ final class PeopleUITests: AppUITestCase {
         closeProfile(app)
 
         XCTAssertTrue(app.navigationBars["My workout"].waitForExistence(timeout: 10), "It isn't my turn again")
+        // The list stays as far down as Sam's first set was, and what's above the screen isn't there for a test.
+        for _ in 0..<4 where !start.exists { app.swipeDown() }
         XCTAssertTrue(start.waitForExistence(timeout: 10), "No workout to start")
         XCTAssertFalse(finish.exists, "Sam's workout goes on")
     }
