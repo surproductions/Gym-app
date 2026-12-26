@@ -308,7 +308,7 @@ struct TrendsSection: View {
                             Text(good ? "toward your goal" : "away from your goal")
                                 .font(.caption.weight(.semibold))
                                 .foregroundStyle(good ? Color.green : Color.orange)
-                                .lineLimit(1)
+                                .lineLimit(1).minimumScaleFactor(0.7)
                                 .padding(.vertical, 3)
                         } else {
                             tileNote("log weight to track")
@@ -330,7 +330,7 @@ struct TrendsSection: View {
 
     /// A tile's last line when there's no change chip. As tall as the chip, so two tiles side by side match.
     private func tileNote(_ text: String) -> some View {
-        Text(text).font(.caption).foregroundStyle(.secondary).lineLimit(1).padding(.vertical, 3)
+        Text(text).font(.caption).foregroundStyle(.secondary).lineLimit(1).minimumScaleFactor(0.7).padding(.vertical, 3)
     }
 
     @ViewBuilder

@@ -1785,6 +1785,7 @@ struct ExerciseRow: View {
             }
             .font(.caption2.weight(.bold))
             .foregroundStyle(.secondary)
+            .lineLimit(1).minimumScaleFactor(0.6)
             .padding(.horizontal, 6)
             ForEach(0..<rows, id: \.self) { i in
                 if i < todaySets.count {
@@ -2249,7 +2250,7 @@ struct MiniStat: View {
                 Text(title)
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.secondary)
-                    .lineLimit(1)
+                    .lineLimit(1).minimumScaleFactor(0.7)
             }
             Text(value)
                 .font(.title3.weight(.bold).monospacedDigit())

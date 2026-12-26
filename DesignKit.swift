@@ -383,7 +383,7 @@ struct BentoStat<Footer: View>: View {
                 Text(title)
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.secondary)
-                    .lineLimit(1)
+                    .lineLimit(1).minimumScaleFactor(0.7)
             }
             .padding(.bottom, 2)
             Text(value)

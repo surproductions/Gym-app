@@ -206,6 +206,7 @@ final class ScreenshotTests: XCTestCase {
                 row(pull.with(load: .assisted), 0, first: 5)
                 row(pull.with(load: .added), 10)
             }
+            .crowded()   // Like the list these are in.
         }
     }
 
