@@ -27,8 +27,8 @@ enum CalendarSync {
         var out: [(Date, WorkoutDay)] = []
         var index = Program.index(of: next.id)
         for offset in 0..<daysAhead {
-            guard let d = cal.date(byAdding: .day, value: offset, to: today),
-                  trainingDays.contains(cal.component(.weekday, from: d)) else { continue }
+            let d = cal.day(offset, from: today)
+            guard trainingDays.contains(cal.component(.weekday, from: d)) else { continue }
             if offset == 0 && wentToday { continue }
             if TrainingSettings.splitMode == .weekdays {
                 out.append((d, MissedDays.weekdayDay(for: d, trainingDays: trainingDays)))
@@ -47,46 +47,57 @@ enum CalendarSync {
         let minutes = d.object(forKey: minutesKey) as? Int ?? 17 * 60
         let length = d.object(forKey: lengthKey) as? Int ?? 60
         let items = plan(trainingDays: trainingDays, next: next, wentToday: wentToday)
-        let sig = "\(minutes)-\(length)-" + items.map { "\(Int($0.date.timeIntervalSince1970))\($0.day.id)\($0.day.exercises.count)" }.joined()
+        // Names and sets too: they're in the events.
+        let days = Program.days.map { d in d.id + d.short + d.title + d.exercises.map { $0.name + $0.scheme }.joined() }
+        let sig = "\(minutes)-\(length)-" + items.map { "\(Int($0.date.timeIntervalSince1970))\($0.day.id)" }.joined()
+            + "-" + days.joined(separator: "|")
         guard sig != d.string(forKey: sigKey) else { return }
 
-        removeAll()
-        guard let calendar = store.defaultCalendarForNewEvents else { return }
-        var ids: [String] = []
+        guard removeAll(), let calendar = store.defaultCalendarForNewEvents else { return }
+        var added: [EKEvent] = []
         let cal = Calendar.current
         for item in items {
-            guard let start = cal.date(byAdding: .minute, value: minutes, to: item.date) else { continue }
+            // Today's, once its time has passed, is on the calendar already and stays: adding it again made two.
+            // (By the clock, not minutes after midnight: those are an hour off on the day the clocks change.)
+            guard let start = cal.date(bySettingHour: minutes / 60, minute: minutes % 60, second: 0, of: item.date),
+                  start > .now else { continue }
             let e = EKEvent(eventStore: store)
             e.calendar = calendar
             e.title = "💪 \(item.day.short) day (Gym Log)"
             e.startDate = start
             e.endDate = start.addingTimeInterval(Double(length) * 60)
             e.notes = item.day.title + "\n" + item.day.exercises.map { "• \($0.name) \($0.scheme)" }.joined(separator: "\n")
-            do {
-                try store.save(e, span: .thisEvent, commit: false)
-                if let id = e.eventIdentifier { ids.append(id) }
-            } catch { continue }
+            if (try? store.save(e, span: .thisEvent, commit: false)) != nil { added.append(e) }
         }
-        try? store.commit()
-        d.set(ids, forKey: idsKey)
+        do { try store.commit() } catch {
+            store.reset()   // nothing was added: the next sync tries again
+            return
+        }
+        // Read after saving for good: until then an event may not have its id, and couldn't be found to update it.
+        d.set(added.compactMap(\.eventIdentifier), forKey: idsKey)
         d.set(sig, forKey: sigKey)
     }
 
-    /// Removes the future gym events this app added.
-    static func removeAll() {
+    /// Removes the future gym events this app added. false when that didn't work: they're still on the calendar.
+    @discardableResult
+    static func removeAll() -> Bool {
         let d = UserDefaults.standard
         let ids = d.stringArray(forKey: idsKey) ?? []
         d.removeObject(forKey: sigKey)
-        guard !ids.isEmpty else { return }
+        guard !ids.isEmpty else { return true }
         if hasAccess {
             for id in ids {
                 if let e = store.event(withIdentifier: id), e.startDate > .now {
                     try? store.remove(e, span: .thisEvent, commit: false)
                 }
             }
-            try? store.commit()
+            do { try store.commit() } catch {
+                store.reset()
+                return false
+            }
         }
         d.set([String](), forKey: idsKey)
+        return true
     }
 }
 
@@ -109,6 +120,11 @@ struct CalendarSyncSection: View {
     var body: some View {
         Section {
             Toggle("Add gym days to my calendar", isOn: $on)
+                .alert("Calendar access is off", isPresented: $denied) {
+                    Button("OK", role: .cancel) {}
+                } message: {
+                    Text("Allow full calendar access for Gym Log in the iPhone Settings app under Privacy & Security → Calendars.")
+                }
             if on {
                 DatePicker("Time", selection: time, displayedComponents: .hourAndMinute)
                 Picker("Length", selection: $length) {
@@ -133,11 +149,6 @@ struct CalendarSyncSection: View {
                     denied = true
                 }
             }
-        }
-        .alert("Calendar access is off", isPresented: $denied) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text("Allow full calendar access for Gym Log in the iPhone Settings app under Privacy & Security → Calendars.")
         }
     }
 }

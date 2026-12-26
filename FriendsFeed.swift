@@ -40,7 +40,34 @@ struct FeedEvent: Identifiable {
     let reaction: String   // what the 🔥 says, e.g. "your Push day"
 }
 
+extension CardioItem {
+    /// "run", "bike ride", "yoga workout".
+    var activity: String {
+        switch kind {
+        case "Walk", "Run", "Hike", "Swim": kind.lowercased()
+        case "Bike": "bike ride"
+        case "Workout": "workout"
+        case "HIIT": "HIIT workout"
+        default: "\(kind.lowercased()) workout"
+        }
+    }
+
+    /// "went for a run", or "did a yoga workout": nobody goes for a yoga.
+    var sentence: String {
+        let out = ["Walk", "Run", "Hike", "Swim", "Bike"].contains(kind)
+        let article = "aeiou".contains(activity.prefix(1)) ? "an" : "a"
+        return "\(out ? "went for" : "did") \(article) \(activity)"
+    }
+}
+
 enum Feed {
+    /// "Push + Core workout", "Leg day", "workout": the name of a day, in the middle of a sentence.
+    static func workout(_ day: String) -> String {
+        let words = day.split(separator: " "), last = words.last?.lowercased() ?? "workout"
+        if ["workout", "day", "session"].contains(last) { return words.count > 1 ? day : last }
+        return "\(day) workout"
+    }
+
     static func events(_ friends: [FriendRow], days: Int = 14) -> [FeedEvent] {
         let cal = Calendar.current
         let since = cal.date(byAdding: .day, value: -days, to: .now) ?? .now
@@ -51,20 +78,19 @@ enum Feed {
                 out.append(FeedEvent(id: "\(f.id)-w-\(w.date.timeIntervalSince1970)", friend: f, date: w.date, icon: "dumbbell.fill", color: .blue,
                                      title: "\(f.name) finished \(w.day)",
                                      detail: "\(w.done)/\(w.total) exercises · \(w.minutes) min" + (w.avgHR.map { " · ♥︎ \(Int($0))" } ?? ""),
-                                     reaction: "your \(w.day.components(separatedBy: " ").first ?? "workout") day"))
+                                     reaction: "your \(workout(w.day))"))
             }
             for p in s.prs ?? [] where p.date >= since {
-                let what = p.timed ? "\(p.reps)s" : "\(formatWeight(p.weight)) lb\(p.assisted ? " assist" : "") × \(p.reps)"
                 out.append(FeedEvent(id: "\(f.id)-pr-\(p.exercise)-\(p.date.timeIntervalSince1970)", friend: f, date: p.date, icon: "trophy.fill", color: .yellow,
-                                     title: "\(f.name) hit a PR 🏆", detail: "\(p.exercise): \(what)", reaction: "that \(p.exercise) PR"))
+                                     title: "\(f.name) hit a PR 🏆", detail: "\(p.exercise): \(p.text)", reaction: "that \(p.exercise) PR"))
             }
             for c in s.cardio ?? [] where c.start >= since {
                 out.append(FeedEvent(id: "\(f.id)-c-\(c.id)", friend: f, date: c.start, icon: c.icon, color: .green,
-                                     title: "\(f.name) went for a \(c.kind.lowercased())", detail: c.summary, reaction: "your \(c.kind.lowercased())"))
+                                     title: "\(f.name) \(c.sentence)", detail: c.summary, reaction: "your \(c.activity)"))
             }
             if let t = s.targets {
                 for d in s.food ?? [] where d.date >= since && !cal.isDateInToday(d.date) {
-                    if d.protein >= t.protein * 0.95 && d.kcal >= t.kcal * 0.95 {
+                    if t.met(by: d) {
                         out.append(FeedEvent(id: "\(f.id)-f-\(d.date.timeIntervalSince1970)", friend: f, date: d.date.addingTimeInterval(22 * 3600),
                                              icon: "fork.knife.circle.fill", color: .pink,
                                              title: "\(f.name) hit their food goals", detail: "\(Int(d.kcal)) kcal · \(Int(d.protein)) g protein",
@@ -76,7 +102,7 @@ enum Feed {
                 for d in s.water ?? [] where d.date >= since && !cal.isDateInToday(d.date) && d.oz >= goal {
                     out.append(FeedEvent(id: "\(f.id)-h-\(d.date.timeIntervalSince1970)", friend: f, date: d.date.addingTimeInterval(21 * 3600),
                                          icon: "drop.fill", color: .cyan,
-                                         title: "\(f.name) hit their water goal", detail: "\(Int(d.oz)) oz", reaction: "staying hydrated"))
+                                         title: "\(f.name) hit their water goal", detail: WaterShared.format(d.oz, ml: WaterSettings.inML), reaction: "staying hydrated"))
                 }
             }
         }
@@ -110,6 +136,7 @@ struct FeedView: View {
                 }
             }
             Section {
+                if let e = store.error { Text(e).font(.caption).foregroundStyle(.red) }
                 if events.isEmpty {
                     Text("Nothing yet. When friends finish workouts, hit PRs, go for runs or hit their goals, it shows up here.")
                         .font(.subheadline).foregroundStyle(.secondary)
@@ -183,9 +210,9 @@ enum Recap {
         r.workouts = Set((s.workouts ?? []).filter { $0.date >= start }.map { cal.startOfDay(for: $0.date) }).count
         r.planned = s.streak?.weekPlanned ?? 0
         r.prs = (s.prs ?? []).filter { $0.date >= start }.count
-        r.cardioMinutes = (s.cardio ?? []).filter { $0.start >= start }.reduce(0) { $0 + $1.minutes }
+        r.cardioMinutes = Int((s.cardio ?? []).filter { $0.start >= start }.reduce(0.0) { $0 + Double($1.minutes) })
         if let t = s.targets {
-            r.foodDays = (s.food ?? []).filter { $0.date >= start && $0.kcal >= t.kcal * 0.95 && $0.protein >= t.protein * 0.95 }.count
+            r.foodDays = (s.food ?? []).filter { $0.date >= start && t.met(by: $0) }.count
         }
         if let g = s.waterGoal {
             r.waterDays = (s.water ?? []).filter { $0.date >= start && $0.oz >= g }.count
@@ -259,14 +286,14 @@ struct RecapView: View {
                                 Text("\(r.workouts)\(r.planned > 0 ? "/\(r.planned)" : "") workouts").font(.subheadline.bold().monospacedDigit())
                             }
                         }
-                        HStack(spacing: 14) {
+                        FlowLayout(spacing: 14) {   // Wraps with big text.
                             if r.shares.food {
-                                stat("fork.knife", "\(r.foodDays)/7", .pink)
-                                stat("drop.fill", "\(r.waterDays)/7", .cyan)
+                                stat("fork.knife", "Food goal days", "\(r.foodDays)/7", .pink)
+                                stat("drop.fill", "Water goal days", "\(r.waterDays)/7", .cyan)
                             }
                             if r.shares.workouts {
-                                stat("figure.run", "\(r.cardioMinutes) min", .green)
-                                stat("trophy.fill", "\(r.prs) PR\(r.prs == 1 ? "" : "s")", .yellow)
+                                stat("figure.run", "Cardio", "\(r.cardioMinutes) min", .green)
+                                stat("trophy.fill", "Records", "\(r.prs) PR\(r.prs == 1 ? "" : "s")", .yellow)
                             }
                         }
                     }
@@ -275,7 +302,7 @@ struct RecapView: View {
             } header: {
                 Text("Week of \(weekLabel)")
             } footer: {
-                Text("Food and water count days you hit your goals. Resets every Monday.")
+                Text("Food and water count days you hit your goals. Resets every \(Recap.weekStart.formatted(.dateTime.weekday(.wide))).")
             }
         }
         .navigationTitle("Weekly recap")
@@ -284,7 +311,13 @@ struct RecapView: View {
         .task { await store.refresh() }
     }
 
-    private func stat(_ icon: String, _ text: String, _ color: Color) -> some View {
-        Label(text, systemImage: icon).font(.caption.monospacedDigit()).foregroundStyle(color)
+    private func stat(_ icon: String, _ name: String, _ text: String, _ color: Color) -> some View {
+        HStack(spacing: 4) {
+            Image(systemName: icon).foregroundStyle(color).accessibilityHidden(true)
+            Text(text).foregroundStyle(.secondary)   // Yellow on white can't be read this small.
+        }
+        .font(.caption.monospacedDigit())
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(name): \(text)")
     }
 }

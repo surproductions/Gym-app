@@ -34,6 +34,13 @@ struct FriendSnapshot: Codable {
     struct PR: Codable, Identifiable {
         var exercise: String; var weight: Double; var reps: Int; var date: Date; var assisted: Bool; var timed: Bool
         var id: String { exercise }
+
+        /// "185 lb × 5", "45s", or "12 reps" with nothing but your body.
+        var text: String {
+            if timed { return "\(reps)s" }
+            if weight <= 0 { return plural(reps, "rep") }
+            return "\(formatWeight(weight)) \(Units.unit)\(assisted ? " assist" : "") × \(reps)"
+        }
     }
     struct Lift: Codable, Identifiable {
         var exercise: String; var points: [Point]
@@ -41,7 +48,15 @@ struct FriendSnapshot: Codable {
     }
     struct Point: Codable { var date: Date; var value: Double }
     struct DayFood: Codable { var date: Date; var kcal: Double; var protein: Double }
-    struct Targets: Codable { var kcal: Double; var protein: Double }
+    struct Targets: Codable {
+        var kcal: Double; var protein: Double
+        /// Losing weight, so calories are a limit. Optional: older versions don't send it.
+        var losing: Bool? = nil
+
+        func met(by d: DayFood) -> Bool {
+            Goals.caloriesMet(d.kcal, target: kcal, losing: losing ?? false) && d.protein >= protein * 0.95
+        }
+    }
     struct DayWater: Codable { var date: Date; var oz: Double }
 
     static func build(person: Person, sessions: [Session], sets: [SetEntry], weights: [WeightEntry],
@@ -49,11 +64,11 @@ struct FriendSnapshot: Codable {
                       cardio: [CardioItem] = []) -> FriendSnapshot {
         let cal = Calendar.current
         let now = Date.now
-        func since(_ days: Int) -> Date { cal.date(byAdding: .day, value: -days, to: cal.startOfDay(for: now)) ?? now }
+        func since(_ days: Int) -> Date { cal.day(-days, from: now) }
 
         let mine = sessions.filter { $0.personID == person.id && $0.isFinished }.sorted { $0.startedAt < $1.startedAt }
         let workouts = mine.filter { $0.startedAt >= since(90) }.map {
-            Workout(date: $0.startedAt, day: Program.day($0.dayID).title, done: $0.completedIDs.count,
+            Workout(date: $0.startedAt, day: Program.day(of: $0).title, done: $0.completedIDs.count,
                     total: $0.totalCount, minutes: Int($0.duration / 60), avgHR: $0.avgHeartRate)
         }
 
@@ -61,63 +76,86 @@ struct FriendSnapshot: Codable {
         let planned = max(1, Goals.trainingDays.count)
         var weekStart = cal.dateInterval(of: .weekOfYear, for: now)?.start ?? now
         func count(_ start: Date) -> Int {
-            let end = cal.date(byAdding: .day, value: 7, to: start) ?? start
+            let end = cal.day(7, from: start)
             return Set(mine.filter { $0.startedAt >= start && $0.startedAt < end }.map { cal.startOfDay(for: $0.startedAt) }).count
         }
         let thisWeek = count(weekStart)
         var weeks = thisWeek >= planned ? 1 : 0
         for _ in 0..<52 {
-            guard let prev = cal.date(byAdding: .day, value: -7, to: weekStart) else { break }
+            let prev = cal.day(-7, from: weekStart)
             weekStart = prev
             if count(prev) >= planned { weeks += 1 } else { break }
         }
 
-        // Best set per exercise.
-        let mySets = sets.filter { $0.personID == person.id }
-        var prs: [PR] = []
-        for (id, list) in Dictionary(grouping: mySets, by: \.exerciseID) {
-            guard let ex = Program.exercise(id),
-                  let best = list.max(by: { setScore(weight: $0.weight, reps: $0.reps, exercise: ex) < setScore(weight: $1.weight, reps: $1.reps, exercise: ex) })
+        // Best set per exercise. The same exercise on two days of the program has two IDs but one name, and friends only see
+        // the name: together they're one record and one line.
+        let mySets = sets.of(person)
+        var best: [String: (pr: PR, score: Double)] = [:]
+        // (In the order of the IDs: a dictionary's own order is another one every time, and one that differs counts as
+        // something new to send.)
+        for (id, list) in Dictionary(grouping: mySets, by: \.exerciseID).sorted(by: { $0.key < $1.key }) {
+            guard let ex = Program.exercise(id)?.done(by: person.id),
+                  let top = list.lazy.map({ (set: $0, score: $0.score(in: ex) ?? -1) }).max(by: {
+                      // Done again just as well: the record stays from the first time. (The database gives the sets in any
+                      // order, so without this another day could count as the record every time, and as news to send.)
+                      ($0.score, $1.set.date, $0.set.weight) < ($1.score, $0.set.date, $1.set.weight)
+                  })
             else { continue }
-            prs.append(PR(exercise: ex.name, weight: best.weight, reps: best.reps, date: best.date,
-                          assisted: ex.isAssisted, timed: ex.isTimed))
+            if let other = best[ex.name], (other.score, top.set.date) >= (top.score, other.pr.date) { continue }
+            best[ex.name] = (PR(exercise: ex.name, weight: top.set.weight, reps: top.set.reps, date: top.set.date,
+                                assisted: top.set.load(in: ex) == .assisted && top.set.weight > 0, timed: ex.isTimed), top.score)
         }
-        prs.sort { $0.date > $1.date }
+        let prs = best.values.map(\.pr).sorted { ($0.date, $1.exercise) > ($1.date, $0.exercise) }
 
         // Working weight over time for each lift.
         let myWeights = weights.filter { $0.personID == person.id && $0.date >= since(180) }
-        var lifts: [Lift] = []
-        for (id, list) in Dictionary(grouping: myWeights, by: \.exerciseID) {
-            guard let ex = Program.exercise(id), list.count >= 2 else { continue }
-            lifts.append(Lift(exercise: ex.name, points: list.sorted { $0.date < $1.date }.map { Point(date: $0.date, value: $0.weight) }))
+        var lines: [String: (ex: Exercise, entries: [WeightEntry])] = [:]
+        for (id, list) in Dictionary(grouping: myWeights, by: \.exerciseID).sorted(by: { $0.key < $1.key }) {
+            guard let ex = Program.exercise(id)?.done(by: person.id) else { continue }
+            // One kind of weight per line: help and added weight don't belong on the same chart.
+            let same = list.filter { $0.load(in: ex) == ex.load }
+            guard let other = lines[ex.name] else { lines[ex.name] = (ex, same); continue }
+            if other.ex.load == ex.load && other.ex.isTimed == ex.isTimed {
+                lines[ex.name] = (ex, other.entries + same)
+            } else if same.count > other.entries.count {
+                lines[ex.name] = (ex, same)
+            }
         }
-        lifts.sort { $0.points.count > $1.points.count }
+        var lifts: [Lift] = lines.filter { $0.value.entries.count >= 2 }.map { name, line in
+            Lift(exercise: name, points: line.entries.sorted { ($0.date, $0.weight) < ($1.date, $1.weight) }
+                .map { Point(date: $0.date, value: $0.weight) })
+        }
+        lifts.sort { ($0.points.count, $1.exercise) > ($1.points.count, $0.exercise) }
 
         let body = bodies.filter { $0.personID == person.id && $0.date >= since(180) }
-            .sorted { $0.date < $1.date }.map { Point(date: $0.date, value: $0.weight) }
+            .sorted { ($0.date, $0.weight) < ($1.date, $1.weight) }.map { Point(date: $0.date, value: $0.weight) }
+
+        /// The same in whatever order they come: added up another way, 0.1 + 0.2 + 0.3 differs in the 16th digit.
+        func sum(_ list: [Double]) -> Double { list.sorted().reduce(0, +) }
 
         let foodDays = Dictionary(grouping: foods.filter { $0.personID == person.id && $0.date >= since(30) }) { cal.startOfDay(for: $0.date) }
         let food = foodDays.map { d, items in
-            DayFood(date: d, kcal: items.reduce(0) { $0 + $1.calories }, protein: items.reduce(0) { $0 + $1.protein })
+            DayFood(date: d, kcal: sum(items.map(\.calories)), protein: sum(items.map(\.protein)))
         }.sorted { $0.date < $1.date }
 
         let waterDays = Dictionary(grouping: water.filter { $0.personID == person.id && $0.date >= since(30) }) { cal.startOfDay(for: $0.date) }
-        let waterList = waterDays.map { DayWater(date: $0, oz: $1.reduce(0) { $0 + $1.ounces }) }.sorted { $0.date < $1.date }
+        let waterList = waterDays.map { DayWater(date: $0, oz: sum($1.map(\.ounces))) }.sorted { $0.date < $1.date }
 
         let lastBW = body.last?.value
-        let kcal = person.calorieTarget ?? FoodTargets.suggestedCalories(bodyWeight: lastBW, goal: person.goalWeight)
-        let protein = person.proteinTarget ?? FoodTargets.suggestedProtein(goal: person.goalWeight, bodyWeight: lastBW)
+        let kcal = person.calorieTarget ?? FoodTargets.suggestedCalories(person: person, bodyWeight: lastBW, goal: person.goalWeight)
+        let protein = person.proteinTarget ?? FoodTargets.suggestedProtein(person: person, goal: person.goalWeight, bodyWeight: lastBW)
 
-        let liveSession = sessions.first { $0.personID == person.id && !$0.isFinished && now.timeIntervalSince($0.startedAt) < 4 * 3600 }
+        let liveSession = sessions.filter { $0.personID == person.id && !$0.isFinished && now.timeIntervalSince($0.startedAt) < 4 * 3600 }
+            .max { $0.startedAt < $1.startedAt }
         let live = liveSession.map {
-            Live(day: Program.day($0.dayID).title, startedAt: $0.startedAt, done: $0.completedIDs.count, total: $0.totalCount)
+            Live(day: Program.day(of: $0).title, startedAt: $0.startedAt, done: $0.completedIDs.count, total: $0.totalCount)
         }
 
         return FriendSnapshot(
             updated: now, goalWeight: person.goalWeight,
             streak: Streak(weeks: weeks, weekDone: thisWeek, weekPlanned: planned),
             workouts: workouts, prs: Array(prs.prefix(40)), lifts: Array(lifts.prefix(25)),
-            body: body, food: food, targets: Targets(kcal: kcal, protein: protein),
+            body: body, food: food, targets: Targets(kcal: kcal, protein: protein, losing: Goals.isLosing(goal: person.goalWeight, bodyWeight: lastBW)),
             water: waterList, waterGoal: Goals.waterGoal(person: person, bodyWeight: lastBW),
             live: live, cardio: Array(cardio.filter { $0.kind != "Strength" }.prefix(30)))
     }
@@ -132,6 +170,40 @@ struct FriendMe: Codable, Equatable {
     var share_food: Bool
 }
 
+/// Food and water days in a snapshot are midnight in the *sender's* time zone. Read on a phone in another
+/// time zone (Eastern friend, phone in California) that midnight lands on the day before, so today showed 0.
+/// Decoding moves each day to local midnight of the same calendar date, wherever the phone is.
+enum FriendDay {
+    static func local(_ senderMidnight: Date) -> Date {
+        var utc = Calendar(identifier: .gregorian)
+        utc.timeZone = TimeZone(identifier: "UTC")!
+        // The server sends noon UTC for each day; older snapshots hold the sender's midnight. Adding 11½ hours
+        // keeps either one on its own date in UTC (midnight from UTC−11 to UTC+11, or noon UTC).
+        let c = utc.dateComponents([.year, .month, .day], from: senderMidnight.addingTimeInterval(11.5 * 3600))
+        // The same calendar with this phone's zone. Its own may count the years another way: 2026 is long ago in Thailand's.
+        var here = Calendar(identifier: .gregorian)
+        here.timeZone = Calendar.current.timeZone
+        return here.date(from: c) ?? senderMidnight
+    }
+}
+
+extension FriendSnapshot.DayFood {
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(date: FriendDay.local(try c.decode(Date.self, forKey: .date)),
+                  kcal: try c.decode(Double.self, forKey: .kcal),
+                  protein: try c.decode(Double.self, forKey: .protein))
+    }
+}
+
+extension FriendSnapshot.DayWater {
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(date: FriendDay.local(try c.decode(Date.self, forKey: .date)),
+                  oz: try c.decode(Double.self, forKey: .oz))
+    }
+}
+
 struct FriendRow: Codable, Identifiable {
     var id: UUID
     var name: String
@@ -144,6 +216,21 @@ struct FriendRow: Codable, Identifiable {
     var snapshot: FriendSnapshot?
 
     var accepted: Bool { status == "accepted" }
+}
+
+extension FriendRow {
+    /// A snapshot this version can't read (sent by a newer app, or damaged) is left out: that friend still shows, and so
+    /// does everyone else.
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(id: try c.decode(UUID.self, forKey: .id), name: try c.decode(String.self, forKey: .name),
+                  status: try c.decode(String.self, forKey: .status), incoming: try c.decode(Bool.self, forKey: .incoming),
+                  share_workouts: try c.decode(Bool.self, forKey: .share_workouts),
+                  share_body: try c.decode(Bool.self, forKey: .share_body),
+                  share_food: try c.decode(Bool.self, forKey: .share_food),
+                  snapshot_at: try? c.decodeIfPresent(Date.self, forKey: .snapshot_at),
+                  snapshot: try? c.decodeIfPresent(FriendSnapshot.self, forKey: .snapshot))
+    }
 }
 
 struct Cheer: Codable, Identifiable {
@@ -167,11 +254,7 @@ enum FriendsAPI {
         let d = JSONDecoder()
         d.dateDecodingStrategy = .custom { dec in
             let s = try dec.singleValueContainer().decode(String.self)
-            let f1 = ISO8601DateFormatter()
-            f1.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
-            let f2 = ISO8601DateFormatter()
-            let noFraction = s.replacingOccurrences(of: #"\.\d+"#, with: "", options: .regularExpression)
-            if let d = f1.date(from: s) ?? f2.date(from: s) ?? f2.date(from: noFraction) { return d }
+            if let d = Date(iso8601: s) ?? ISO8601DateFormatter().date(from: s) { return d }
             throw DecodingError.dataCorrupted(.init(codingPath: dec.codingPath, debugDescription: "bad date \(s)"))
         }
         return d
@@ -186,6 +269,10 @@ enum FriendsAPI {
 
     @discardableResult
     static func call(_ fn: String, _ params: [String: Any]) async throws -> Data {
+        #if DEBUG
+        // Tests that tap around must never reach the real server.
+        if DebugSwitch.on("dbgOffline") && !FakeServers.isOn { throw FriendsError.server("Offline for a test.") }
+        #endif
         var req = URLRequest(url: URL(string: base + fn)!)
         req.httpMethod = "POST"
         req.setValue("application/json", forHTTPHeaderField: "Content-Type")
@@ -210,20 +297,37 @@ enum FriendsError: LocalizedError {
 // MARK: - Per-person identity on this phone
 
 enum FriendsIdentity {
+    /// The key this person's sharing is tied to. It stays on the phone it was made on: a new iPhone gets the app's other data
+    /// from the old one, but not this (a Gym Log backup has it). With `create`, a new one is made and kept when there's
+    /// none; nil means the phone didn't let it be kept.
     static func secret(for person: UUID, create: Bool = false) -> String? {
-        let account = "friends-secret-\(person.uuidString)"
-        if let s = Keychain.get(account) { return s }
+        if let s = Keychain.get(account(person)) { return s }
         guard create else { return nil }
         let s = (0..<2).map { _ in UUID().uuidString.replacingOccurrences(of: "-", with: "") }.joined()
-        Keychain.set(s, for: account)
+        guard keep(s, for: person) else { return nil }
+        UserDefaults.standard.set(true, forKey: unusedKey(person))
         return s
     }
 
+    static func keep(_ secret: String, for person: UUID) -> Bool {
+        UserDefaults.standard.removeObject(forKey: unusedKey(person))
+        return Keychain.set(secret, for: account(person))
+    }
+
+    /// Made here, but the server hasn't answered to it yet (there was no connection when sharing was started).
+    static func isUnused(_ person: UUID) -> Bool { UserDefaults.standard.bool(forKey: unusedKey(person)) }
+    static func markUsed(_ person: UUID) { UserDefaults.standard.removeObject(forKey: unusedKey(person)) }
+
     static func forget(_ person: UUID) {
-        Keychain.set(nil, for: "friends-secret-\(person.uuidString)")
+        Keychain.set(nil, for: account(person))
+        markUsed(person)
         UserDefaults.standard.removeObject(forKey: meKey(person))
         UserDefaults.standard.removeObject(forKey: "friends-pushhash-\(person.uuidString)")
+        FriendsSync.forgetCheers(person)
     }
+
+    private static func account(_ person: UUID) -> String { "friends-secret-\(person.uuidString)" }
+    private static func unusedKey(_ person: UUID) -> String { "friends-unused-\(person.uuidString)" }
 
     static func meKey(_ person: UUID) -> String { "friends-me-\(person.uuidString)" }
 
@@ -252,51 +356,92 @@ final class FriendsStore {
     var cheers: [Cheer] = []
     var loading = false
     var error: String?
+    /// Sharing was set up on another iPhone. This one got the app's data from it, but not the key (see `FriendsIdentity`),
+    /// and without that the server doesn't know who's asking.
+    private(set) var keyIsElsewhere = false
+    static let keyIsElsewhereText = "Your friends are tied to a key that stays on the iPhone you set them up on. Restore a Gym Log backup made there to get them back, or start again with a new code."
 
     init(personID: UUID) {
         self.personID = personID
-        me = FriendsIdentity.cachedMe(personID)
         cheers = FriendsSync.recentCheers(personID)
+        reload()
     }
 
     private var secret: String? { FriendsIdentity.secret(for: personID) }
 
+    /// What this phone has about their sharing. Home and Profile have a store each, so what's changed in one (or brought back
+    /// by a backup) shows in the other once it looks here.
+    func reload() {
+        let known = FriendsIdentity.cachedMe(personID), hasKey = secret != nil
+        let now = hasKey ? known : nil
+        if me != now { me = now }
+        if now == nil && !friends.isEmpty { friends = [] }
+        if keyIsElsewhere != (known != nil && !hasKey) { keyIsElsewhere.toggle() }
+    }
+
     func join(name: String, workouts: Bool, body: Bool, food: Bool) async {
-        guard let s = FriendsIdentity.secret(for: personID, create: true) else { return }
+        guard let s = FriendsIdentity.secret(for: personID, create: true) else {
+            error = "This iPhone didn't let the app save your sharing key. Restart it and try again."
+            return
+        }
         await run {
             let data = try await FriendsAPI.call("gl_join", ["p_secret": s, "p_name": name, "p_workouts": workouts, "p_body": body, "p_food": food])
             let me = try JSONDecoder().decode(FriendMe.self, from: data)
             self.me = me
+            self.keyIsElsewhere = false
+            FriendsIdentity.markUsed(self.personID)
             FriendsIdentity.cache(me, for: self.personID)
             FriendsSync.requestPush()
-            if await Reminders.requestPermission() {   // so cheers can show as notifications
-                UIApplication.shared.registerForRemoteNotifications()
-            }
         }
     }
 
+    /// Joins and shows who's there. Asks for notifications last, so cheers can show as one.
+    func startSharing(name: String, workouts: Bool, body: Bool, food: Bool) async {
+        await join(name: name, workouts: workouts, body: body, food: food)
+        guard error == nil else { return }
+        await refresh()
+        if await Reminders.requestPermission() { UIApplication.shared.registerForRemoteNotifications() }
+    }
+
     func updateShares(workouts: Bool, body: Bool, food: Bool) async {
+        reload()
         guard let me else { return }
         await join(name: me.name, workouts: workouts, body: body, food: food)
     }
 
     func refresh() async {
+        reload()
+        cheers = FriendsSync.recentCheers(personID)
         guard let s = secret, me != nil else { return }
         await run {
             let data = try await FriendsAPI.call("gl_friends", ["p_secret": s])
-            self.friends = try FriendsAPI.decoder.decode([FriendRow].self, from: data)
+            // Away from the main thread: friends with years of workouts are a lot to read.
+            let rows = try await Task.detached(priority: .userInitiated) {
+                try FriendsAPI.decoder.decode(LossyArray<FriendRow>.self, from: data).elements
+            }.value
+            // Unless sharing was stopped while they were on their way.
+            if self.me != nil { self.friends = rows }
         }
         cheers = FriendsSync.recentCheers(personID)
     }
 
-    func add(code: String) async -> String? {
-        guard let s = secret else { return nil }
+    /// The code in what was typed or pasted: small letters, a space in the middle, or the whole message it was sent in.
+    nonisolated static func code(in text: String) -> String {
+        let words = text.split { !$0.isLetter && !$0.isNumber }.map(String.init)
+        let sent = words.count > 2 ? words.last { $0.count == 6 && $0 == $0.uppercased() } : nil
+        return (sent ?? words.joined()).uppercased()
+    }
+
+    func add(code typed: String) async -> String? {
+        let code = Self.code(in: typed)
+        guard let s = secret, !code.isEmpty else { return nil }
         var result: String?
         await run {
             let data = try await FriendsAPI.call("gl_add_friend", ["p_secret": s, "p_code": code])
             result = (try? JSONDecoder().decode(String.self, from: data))
                 ?? String(data: data, encoding: .utf8)?.trimmingCharacters(in: CharacterSet(charactersIn: "\" \n"))
         }
+        if let error { return error }   // refreshing would clear it
         await refresh()
         switch result {
         case "requested": return "Request sent. They'll see it next time they open Gym Log."
@@ -304,20 +449,20 @@ final class FriendsStore {
         case "already": return "You're already friends."
         case "self": return "That's your own code."
         case "not_found": return "No one has that code. Double-check it."
-        default: return error
+        default: return "Something went wrong. Try again in a moment."
         }
     }
 
     func respond(_ f: FriendRow, accept: Bool) async {
         guard let s = secret else { return }
         await run { try await FriendsAPI.call("gl_respond", ["p_secret": s, "p_other": f.id.uuidString, "p_accept": accept]) }
-        await refresh()
+        if error == nil { await refresh() }
     }
 
     func remove(_ f: FriendRow) async {
         guard let s = secret else { return }
         await run { try await FriendsAPI.call("gl_remove", ["p_secret": s, "p_other": f.id.uuidString]) }
-        await refresh()
+        if error == nil { await refresh() }
     }
 
     func cheer(_ f: FriendRow, emoji: String, message: String) async -> Bool {
@@ -335,8 +480,8 @@ final class FriendsStore {
         await run { try await FriendsAPI.call("gl_leave", ["p_secret": s]) }
         if error == nil {
             FriendsIdentity.forget(personID)
-            me = nil
-            friends = []
+            reload()
+            cheers = []
         }
     }
 
@@ -396,7 +541,7 @@ enum FriendsSync {
         for p in people {
             guard let secret = FriendsIdentity.secret(for: p.id), FriendsIdentity.cachedMe(p.id) != nil,
                   let data = try? await FriendsAPI.call("gl_inbox", ["p_secret": secret]),
-                  let new = try? FriendsAPI.decoder.decode([Cheer].self, from: data), !new.isEmpty else { continue }
+                  let new = (try? FriendsAPI.decoder.decode(LossyArray<Cheer>.self, from: data))?.elements, !new.isEmpty else { continue }
             var all = recentCheers(p.id) + new
             all = Array(all.suffix(30))
             if let d = try? JSONEncoder().encode(all) { UserDefaults.standard.set(d, forKey: cheersKey(p.id)) }
@@ -414,7 +559,7 @@ enum FriendsSync {
 
     static let announceKey = "friendsAnnounceStart"
 
-    /// "Samad started Push day 💪" to every friend, once per workout (if turned on).
+    /// "Alex started Push day 💪" to every friend, once per workout (if turned on).
     @MainActor
     private static func announceStart(_ live: FriendSnapshot.Live?, secret: String, person: Person) async {
         guard let live, UserDefaults.standard.object(forKey: announceKey) as? Bool ?? true else { return }
@@ -426,6 +571,33 @@ enum FriendsSync {
         _ = try? await FriendsAPI.call("gl_broadcast", ["p_secret": secret, "p_emoji": "🏋️",
                                                         "p_message": "\(name) is at the gym: \(live.day). Join in? 💪"])
     }
+
+    private static let leavingKey = "friendsLeaving"
+
+    /// Someone deleted from the app: their friends don't see them anymore either. Tried again whenever the app is opened
+    /// until the server has heard it.
+    @MainActor
+    static func leave(_ person: UUID, stillHere people: [Person]) async {
+        guard FriendsIdentity.secret(for: person) != nil else { return FriendsIdentity.forget(person) }
+        let d = UserDefaults.standard
+        d.set((d.stringArray(forKey: leavingKey) ?? []).filter { $0 != person.uuidString } + [person.uuidString], forKey: leavingKey)
+        await finishLeaving(people: people)
+    }
+
+    @MainActor
+    static func finishLeaving(people: [Person]) async {
+        let d = UserDefaults.standard
+        for id in d.stringArray(forKey: leavingKey) ?? [] {
+            if let person = UUID(uuidString: id), !people.contains(where: { $0.id == person }) {
+                let store = FriendsStore(personID: person)
+                await store.leave()
+                if store.error != nil { continue }
+            }   // or a backup has brought them back since
+            d.set((d.stringArray(forKey: leavingKey) ?? []).filter { $0 != id }, forKey: leavingKey)
+        }
+    }
+
+    static func forgetCheers(_ p: UUID) { UserDefaults.standard.removeObject(forKey: cheersKey(p)) }
 
     private static func cheersKey(_ p: UUID) -> String { "friends-cheers-\(p.uuidString)" }
 
@@ -440,7 +612,7 @@ enum FriendsSync {
 
 
 enum FriendsBackground {
-    static let taskID = "com.surproductions.gymlog.friends"
+    static let taskID = (Bundle.main.bundleIdentifier ?? "com.surproductions.gymlog") + ".friends"
 
     /// Call once while the app is launching.
     static func register() {
@@ -463,7 +635,7 @@ enum FriendsBackground {
 
     @MainActor
     static func runOnce() async {
-        let ctx = AppModel.container.mainContext
+        let ctx = AppDatabase.shared.container.mainContext
         let people = (try? ctx.fetch(FetchDescriptor<Person>())) ?? []
         guard people.contains(where: { FriendsIdentity.cachedMe($0.id) != nil }) else { return }
         await FriendsSync.checkInbox(people: people)
@@ -510,7 +682,7 @@ enum PushRegistration {
     @MainActor
     static func upload() async {
         guard let token = UserDefaults.standard.string(forKey: tokenKey) else { return }
-        let people = (try? AppModel.container.mainContext.fetch(FetchDescriptor<Person>())) ?? []
+        let people = (try? AppDatabase.shared.container.mainContext.fetch(FetchDescriptor<Person>())) ?? []
         for p in people {
             guard let secret = FriendsIdentity.secret(for: p.id), FriendsIdentity.cachedMe(p.id) != nil else { continue }
             _ = try? await FriendsAPI.call("gl_set_push", ["p_secret": secret, "p_token": token, "p_env": environment])

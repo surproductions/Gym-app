@@ -39,6 +39,18 @@ enum Goals {
         water.filter { Calendar.current.isDate($0.date, inSameDayAs: date) }.reduce(0) { $0 + $1.ounces }
     }
 
+    /// Whether a day's eating meets the calorie goal: close to it or above when gaining or holding weight. When losing
+    /// weight the goal is a limit, so it's met by staying near it: not over, and not by barely eating (or logging).
+    static func caloriesMet(_ kcal: Double, target: Double, losing: Bool) -> Bool {
+        losing ? kcal >= target * 0.75 && kcal <= target * 1.05 : kcal >= target * 0.95
+    }
+
+    /// The goal weight is below today's.
+    static func isLosing(goal: Double?, bodyWeight: Double?) -> Bool {
+        guard let goal, let bodyWeight else { return false }
+        return goal < bodyWeight - 1
+    }
+
     /// Days in a row the check passes, counting back from today (today counts only once it's met).
     static func streak(_ met: (Date) -> Bool, skip: (Date) -> Bool = { _ in false }) -> Int {
         let cal = Calendar.current
@@ -46,8 +58,7 @@ enum Goals {
         var count = 0
         if met(day) { count = 1 }
         for _ in 0..<365 {
-            guard let prev = cal.date(byAdding: .day, value: -1, to: day) else { break }
-            day = prev
+            day = cal.day(-1, from: day)
             if skip(day) { continue }
             if met(day) { count += 1 } else { break }
         }
@@ -64,8 +75,19 @@ struct WaterCard: View {
     @Environment(\.modelContext) private var context
     @AppStorage(WaterSettings.unitKey) private var inML = false
     @State private var showCustom = false
+    @State private var cardWidth: CGFloat = 0
 
-    private var today: [WaterEntry] { water.filter { Calendar.current.isDateInToday($0.date) } }
+    /// Centers the ring over the first quick-add button (the cup), so the check and the cup line up.
+    private var ringInset: CGFloat {
+        guard cardWidth > 0 else { return 0 }
+        let column = (cardWidth - 3 * 8) / 4
+        return max(0, (column - 64) / 2)
+    }
+
+    private var today: [WaterEntry] {
+        _ = DayClock.shared.day   // empties on a new day
+        return water.filter { Calendar.current.isDateInToday($0.date) }
+    }
     private var total: Double { today.reduce(0) { $0 + $1.ounces } }
     private var goal: Double { Goals.waterGoal(person: person, bodyWeight: bodyWeight) }
 
@@ -78,17 +100,21 @@ struct WaterCard: View {
                         .trim(from: 0, to: min(1, total / max(goal, 1)))
                         .stroke(Color.cyan, style: StrokeStyle(lineWidth: 10, lineCap: .round))
                         .rotationEffect(.degrees(-90))
-                        .animation(.easeOut, value: total)
-                    Image(systemName: total >= goal ? "checkmark" : "drop.fill")
-                        .font(.title2.bold())
+                        .animation(.spring(response: 0.6, dampingFraction: 0.85), value: total)
+                    // Fitted to a fixed box so the drop sits in the exact middle of the ring.
+                    SymbolBox(name: total >= goal ? "checkmark" : "drop.fill", size: 22, weight: .bold)
                         .foregroundStyle(.cyan)
+                        .contentTransition(.symbolEffect(.replace))
                 }
                 .frame(width: 64, height: 64)
+                .padding(.leading, ringInset)
 
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("WATER").font(.caption).foregroundStyle(.secondary)
+                    Text("WATER").font(.caption2.weight(.bold)).foregroundStyle(.secondary)
                     Text(WaterShared.format(total, ml: inML))
                         .font(.title2.bold().monospacedDigit())
+                        .contentTransition(.numericText(value: total))
+                        .animation(.snappy, value: total)
                     Text(total >= goal ? "Goal hit ✓" : "of \(WaterShared.format(goal, ml: inML)) · \(WaterShared.format(goal - total, ml: inML)) to go")
                         .font(.caption)
                         .foregroundStyle(total >= goal ? Color.green : Color.secondary)
@@ -107,38 +133,54 @@ struct WaterCard: View {
             }
 
             HStack(spacing: 8) {
-                addButton(inML ? "250 ml" : "8 oz", oz: inML ? 250 / WaterShared.mlPerOz : 8, icon: "cup.and.saucer.fill")
-                addButton(inML ? "500 ml" : "16.9 oz", oz: inML ? 500 / WaterShared.mlPerOz : 16.9, icon: "waterbottle.fill")
-                addButton(inML ? "1 L" : "32 oz", oz: inML ? 1000 / WaterShared.mlPerOz : 32, icon: "drop.fill")
-                Button {
-                    showCustom = true
-                } label: {
-                    Image(systemName: "plus").font(.headline).frame(maxWidth: .infinity, minHeight: 44)
+                addButton(inML ? "250 ml" : "8 oz", icon: "cup.and.saucer.fill") {
+                    add(inML ? 250 / WaterShared.mlPerOz : 8)
                 }
-                .buttonStyle(.bordered)
-                .tint(.cyan)
-                .accessibilityLabel("Add a custom amount")
+                addButton(inML ? "500 ml" : "16.9 oz", icon: "waterbottle.fill") {
+                    add(inML ? 500 / WaterShared.mlPerOz : 16.9)
+                }
+                addButton(inML ? "1 L" : "32 oz", icon: "drop.fill") {
+                    add(inML ? 1000 / WaterShared.mlPerOz : 32)
+                }
+                addButton("Custom", icon: "plus") { showCustom = true }
+                    .accessibilityLabel("Add a custom amount")
             }
         }
         .padding(.vertical, 4)
+        .background {
+            GeometryReader { g in
+                Color.clear
+                    .onAppear { cardWidth = g.size.width }
+                    // Only real width changes (rotation, split view): never a feedback loop with the ring's padding.
+                    .onChange(of: g.size.width) { _, w in if abs(w - cardWidth) > 1 { cardWidth = w } }
+            }
+        }
         .sheet(isPresented: $showCustom) {
             CustomWaterSheet(inML: inML) { oz in add(oz) }
                 .presentationDetents([.height(240)])
         }
     }
 
-    private func addButton(_ label: String, oz: Double, icon: String) -> some View {
-        Button {
-            add(oz)
-        } label: {
-            VStack(spacing: 2) {
-                Image(systemName: icon)
-                Text(label).font(.caption2.bold()).lineLimit(1).minimumScaleFactor(0.8)
+    /// Every icon (cup, bottle, drop, plus) is fitted into the same box and centered, so the icons sit in the
+    /// middle of their buttons and the labels line up.
+    private func addButton(_ label: String, icon: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            VStack(spacing: 5) {
+                SymbolBox(name: icon, size: 20)
+                    .frame(maxWidth: .infinity)
+                Text(label)
+                    .font(.caption2.bold())
+                    .foregroundStyle(Color.primary)   // Light blue on pale blue can't be read this small.
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
             }
-            .frame(maxWidth: .infinity, minHeight: 44)
+            .frame(maxWidth: .infinity)
+            .frame(height: 56)
+            .foregroundStyle(.cyan)
+            .background(Color.cyan.opacity(0.12), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+            .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
         }
-        .buttonStyle(.bordered)
-        .tint(.cyan)
+        .buttonStyle(PressableStyle())
     }
 
     private func add(_ oz: Double) {
@@ -170,7 +212,7 @@ struct CustomWaterSheet: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Add") {
-                        if let v = Double(amount.replacingOccurrences(of: ",", with: ".")), v > 0 {
+                        if let v = Typed.number(amount), v > 0 {
                             onAdd(inML ? v / WaterShared.mlPerOz : v)
                         }
                         hideKeyboard()
@@ -200,6 +242,9 @@ struct GoalsCard: View {
     private func kcal(_ d: Date) -> Double {
         foods.filter { Calendar.current.isDate($0.date, inSameDayAs: d) }.reduce(0) { $0 + $1.calories }
     }
+    private func caloriesMet(_ d: Date) -> Bool {
+        Goals.caloriesMet(kcal(d), target: calorieTarget, losing: Goals.isLosing(goal: person.goalWeight, bodyWeight: bodyWeight))
+    }
     private func protein(_ d: Date) -> Double {
         foods.filter { Calendar.current.isDate($0.date, inSameDayAs: d) }.reduce(0) { $0 + $1.protein }
     }
@@ -210,44 +255,85 @@ struct GoalsCard: View {
         Goals.ounces(on: d, water) >= Goals.waterGoal(person: person, bodyWeight: bodyWeight, on: d)
     }
 
+    private struct GoalRow: Identifiable {
+        let title: String
+        let icon: String
+        let color: Color
+        let done: Bool
+        let detail: String
+        let streak: Int
+        var id: String { title }
+    }
+
+    private func rows(today: Date) -> [GoalRow] {
+        var out = [
+            GoalRow(title: "Water", icon: "drop.fill", color: .cyan, done: waterMet(today),
+                    detail: "\(WaterShared.format(Goals.ounces(on: today, water), ml: inML)) of \(WaterShared.format(Goals.waterGoal(person: person, bodyWeight: bodyWeight), ml: inML))",
+                    streak: Goals.streak(waterMet)),
+            GoalRow(title: "Protein", icon: "bolt.heart.fill", color: .red, done: protein(today) >= proteinTarget,
+                    detail: "\(Int(protein(today))) of \(Int(proteinTarget)) g",
+                    streak: Goals.streak { protein($0) >= proteinTarget }),
+            GoalRow(title: "Calories", icon: "flame.fill", color: .orange, done: caloriesMet(today),
+                    detail: "\(Int(kcal(today))) of \(Int(calorieTarget)) kcal",
+                    streak: Goals.streak(caloriesMet)),
+        ]
+        if Goals.isTrainingDay(today) || trained(today) {
+            out.append(GoalRow(title: "Workout", icon: "dumbbell.fill", color: .green, done: trained(today),
+                               detail: trained(today) ? "Done" : "Training day",
+                               streak: Goals.streak(trained, skip: { !Goals.isTrainingDay($0) && !trained($0) })))
+        }
+        return out
+    }
+
     var body: some View {
-        let today = Date.now
-        let gymToday = Goals.isTrainingDay(today) || trained(today)
-        VStack(alignment: .leading, spacing: 10) {
-            row("Water", icon: "drop.fill", color: .cyan, done: waterMet(today),
-                detail: "\(WaterShared.format(Goals.ounces(on: today, water), ml: inML)) / \(WaterShared.format(Goals.waterGoal(person: person, bodyWeight: bodyWeight), ml: inML))",
-                streak: Goals.streak(waterMet))
-            row("Protein", icon: "bolt.heart.fill", color: .red, done: protein(today) >= proteinTarget,
-                detail: "\(Int(protein(today))) / \(Int(proteinTarget)) g",
-                streak: Goals.streak { protein($0) >= proteinTarget })
-            row("Calories", icon: "flame.fill", color: .orange, done: kcal(today) >= calorieTarget * 0.95,
-                detail: "\(Int(kcal(today))) / \(Int(calorieTarget))",
-                streak: Goals.streak { kcal($0) >= calorieTarget * 0.95 })
-            if gymToday {
-                row("Workout", icon: "dumbbell.fill", color: .green, done: trained(today),
-                    detail: trained(today) ? "Done" : "Training day",
-                    streak: Goals.streak(trained, skip: { !Goals.isTrainingDay($0) && !trained($0) }))
+        let _ = DayClock.shared.day   // redraws on a new day
+        let list = rows(today: .now)
+        let doneCount = list.filter(\.done).count
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Text("Today").font(.headline)
+                Text("· \(doneCount) of \(list.count) completed")
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .contentTransition(.numericText(value: Double(doneCount)))
+                    .animation(.snappy, value: doneCount)
+                Spacer()
+            }
+            ProgressCapsule(value: Double(doneCount) / Double(max(1, list.count)), tint: .green, height: 6)
+            ForEach(Array(list.enumerated()), id: \.element.id) { i, r in
+                row(r).staggeredAppear(i)
             }
         }
         .padding(.vertical, 4)
         .id(trainingDaysRaw)
     }
 
-    private func row(_ title: String, icon: String, color: Color, done: Bool, detail: String, streak: Int) -> some View {
-        HStack(spacing: 10) {
-            Image(systemName: done ? "checkmark.circle.fill" : "circle")
-                .font(.title3)
-                .foregroundStyle(done ? Color.green : Color.secondary)
-            Label(title, systemImage: icon)
-                .labelStyle(.titleAndIcon)
-                .foregroundStyle(color)
-                .font(.subheadline.weight(.semibold))
-            Spacer()
-            Text(detail).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
-            if streak > 1 {
-                Text("🔥\(streak)").font(.caption.bold().monospacedDigit())
-                    .accessibilityLabel("\(streak) day streak")
+    /// Icon tile, name and progress, streak, then a check on the right.
+    private func row(_ r: GoalRow) -> some View {
+        HStack(spacing: 12) {
+            SymbolBox(name: r.icon, size: 16)
+                .foregroundStyle(r.color)
+                .frame(width: 36, height: 36)
+                .background(r.color.opacity(0.14), in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            VStack(alignment: .leading, spacing: 1) {
+                Text(r.title).font(.subheadline.weight(.semibold))
+                Text(r.detail).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
             }
+            Spacer(minLength: 4)
+            if r.streak > 1 {
+                Text("🔥\(r.streak)")
+                    .font(.caption.bold().monospacedDigit())
+                    .padding(.horizontal, 7)
+                    .padding(.vertical, 3)
+                    .background(Color.orange.opacity(0.12), in: Capsule())
+                    .accessibilityLabel("\(r.streak) day streak")
+            }
+            Image(systemName: r.done ? "checkmark.circle.fill" : "circle")
+                .font(.title3)
+                .foregroundStyle(r.done ? Color.green : Color(.tertiaryLabel))
+                .contentTransition(.symbolEffect(.replace))
+                .animation(.snappy, value: r.done)
+                .accessibilityLabel(r.done ? "\(r.title) done" : "\(r.title) not done yet")
         }
     }
 }
@@ -281,8 +367,8 @@ struct WaterSettingsSection: View {
                     .frame(width: 80)
                     .focused($focused)
                     .onChange(of: goalText) { _, v in
-                        let n = Double(v.replacingOccurrences(of: ",", with: "."))
-                        person.waterGoal = n.map { inML ? $0 / WaterShared.mlPerOz : $0 }
+                        // Blank or 0 goes back to the suggestion.
+                        person.waterGoal = Typed.number(v).flatMap { $0 > 0 ? (inML ? $0 / WaterShared.mlPerOz : $0) : nil }
                     }
                 Text(inML ? "ml" : "oz").foregroundStyle(.secondary)
                 if focused {
@@ -306,11 +392,20 @@ struct WaterSettingsSection: View {
             Text("Leave the goal blank to use the suggestion: about half your body weight in ounces, plus 16 oz on training days. Reminders are skipped when you're on pace and stop once you hit your goal.")
         }
         .onAppear {
-            goalText = person.waterGoal.map { inML ? "\(Int(($0 * WaterShared.mlPerOz).rounded()))" : formatWeight($0) } ?? ""
+            if !focused { showGoal() }   // each row, when it comes up again
         }
+        // The goal typed in one unit reads as that many of the other otherwise.
+        .onChange(of: inML) { _, _ in showGoal() }
         .onChange(of: remindersOn) { _, on in
             if on { Task { if !(await Reminders.requestPermission()) { remindersOn = false } } }
         }
+    }
+
+    private func showGoal() { goalText = Self.goalText(person.waterGoal, ml: inML) }
+
+    /// The goal as typed text. Ounces of water, not a weight: kilograms being on mustn't change it.
+    static func goalText(_ oz: Double?, ml: Bool) -> String {
+        oz.map { ml ? "\(Int(($0 * WaterShared.mlPerOz).rounded()))" : formatNumber(($0 * 10).rounded() / 10) } ?? ""
     }
 
     private func minutesBinding(_ minutes: Binding<Int>) -> Binding<Date> {
@@ -331,46 +426,67 @@ enum WaterReminders {
 
     /// Today: only slots where you'd be behind pace given what you've drunk so far. Next 2 days: every slot.
     /// Rescheduled every time water is logged or the app opens, so the messages stay current.
-    static func reschedule(todayOz: Double, goalOz: Double, tomorrowGoalOz: Double) {
+    static func reschedule(todayOz: Double, goalOz: Double, room: Int) {
         let center = UNUserNotificationCenter.current()
         center.getPendingNotificationRequests { pending in
             let ids = pending.map(\.identifier).filter { $0.hasPrefix(prefix) && $0 != postWorkoutID }
             center.removePendingNotificationRequests(withIdentifiers: ids)
             guard WaterSettings.remindersOn else { return }
 
-            let cal = Calendar.current
-            let start = WaterSettings.start, end = max(WaterSettings.end, WaterSettings.start + 60)
+            var room = room
             let ml = WaterSettings.inML
-            for dayOffset in 0..<3 {
-                guard let day = cal.date(byAdding: .day, value: dayOffset, to: cal.startOfDay(for: .now)) else { continue }
-                let goal = dayOffset == 0 ? goalOz : tomorrowGoalOz
-                if dayOffset == 0 && todayOz >= goal { continue }
-                var minute = start + WaterSettings.interval
-                while minute <= end {
-                    defer { minute += WaterSettings.interval }
-                    guard let fire = cal.date(byAdding: .minute, value: minute, to: day), fire > .now else { continue }
-                    let expected = goal * Double(minute - start) / Double(end - start)
-                    if dayOffset == 0 && todayOz >= expected { continue }   // on pace for this slot
+            for slot in slots(start: WaterSettings.start, end: WaterSettings.end, interval: WaterSettings.interval) {
+                if slot.today && (todayOz >= goalOz || todayOz >= goalOz * slot.share) { continue }   // on pace for this slot
+                guard room > 0 else { break }
+                room -= 1
 
-                    let content = UNMutableNotificationContent()
-                    content.title = "💧 Time for water"
-                    content.body = dayOffset == 0
-                        ? "You're at \(WaterShared.format(todayOz, ml: ml)) of \(WaterShared.format(goal, ml: ml)). Grab a glass."
-                        : ["Grab a glass of water.", "Hydration check: drink a glass now.", "Water helps you recover. Have some."].randomElement()!
-                    content.sound = .default
-                    let comps = cal.dateComponents([.year, .month, .day, .hour, .minute], from: fire)
-                    center.add(UNNotificationRequest(identifier: "\(prefix)\(dayOffset)-\(minute)", content: content,
-                                                     trigger: UNCalendarNotificationTrigger(dateMatching: comps, repeats: false)))
-                }
+                let content = UNMutableNotificationContent()
+                content.title = "💧 Time for water"
+                content.body = slot.today && Calendar.current.isDateInToday(slot.date)
+                    ? "You're at \(WaterShared.format(todayOz, ml: ml)) of \(WaterShared.format(goalOz, ml: ml)). Grab a glass."
+                    : ["Grab a glass of water.", "Hydration check: drink a glass now.", "Water helps you recover. Have some."].randomElement()!
+                content.sound = .default
+                center.add(UNNotificationRequest(identifier: "\(prefix)\(Int(slot.date.timeIntervalSince1970))", content: content,
+                                                 trigger: UNCalendarNotificationTrigger.once(at: slot.date)))
             }
         }
+    }
+
+    /// How many fit. iOS keeps 64 notifications waiting, the ones that come first, and forgets the rest: with everything
+    /// switched on, that was the last week of gym reminders and "Haven't seen you in a while".
+    static func room(gymDays: Int, reminders: Bool, smart: Bool) -> Int {
+        // The gym's own, and one each for the rest timer, the three about an open workout, after a workout and the recap.
+        Reminders.most - 6 - (reminders ? gymDays * Reminders.windowDays / 7 + 1 : 0)
+            - (smart ? gymDays * SmartReminders.windowDays / 7 : 0)
+    }
+
+    /// When to remind over the next three days, whether it's for today's goal, and how much of it should be in by then
+    /// (0 to 1). Times are in minutes after midnight. An end at or before the start is on the next day: "until 12 AM" is
+    /// midnight tonight.
+    static func slots(start: Int, end: Int, interval: Int, now: Date = .now) -> [(date: Date, today: Bool, share: Double)] {
+        let cal = Calendar.current
+        let end = end > start ? end : end + 24 * 60, interval = max(15, interval)
+        var out: [(date: Date, today: Bool, share: Double)] = []
+        // From yesterday: after midnight, last night's range may still be going.
+        for offset in -1..<3 {
+            var minute = start + interval
+            while minute <= end {
+                defer { minute += interval }
+                // By the clock: minutes counted from midnight are an hour off on the day the clocks change.
+                let day = cal.day(offset + minute / (24 * 60), from: now)
+                guard let fire = cal.date(bySettingHour: minute / 60 % 24, minute: minute % 60, second: 0, of: day),
+                      fire > now else { continue }
+                out.append((fire, offset == 0, Double(minute - start) / Double(end - start)))
+            }
+        }
+        return out
     }
 
     static func postWorkout() {
         guard WaterSettings.remindersOn else { return }
         let content = UNMutableNotificationContent()
         content.title = "Great workout 💪"
-        content.body = "Drink about 16 oz of water to help you recover."
+        content.body = "Drink about \(WaterSettings.inML ? "500 ml" : "16 oz") of water to help you recover."
         content.sound = .default
         UNUserNotificationCenter.current().add(UNNotificationRequest(
             identifier: postWorkoutID, content: content,
@@ -381,7 +497,16 @@ enum WaterReminders {
 enum WeeklyRecap {
     static let id = "weekly-recap"
 
-    /// Sunday 7 PM summary of the week so far (rebuilt every time the app syncs).
+    /// The week the next recap (Sunday, 7 PM) is about: the one with that Sunday's Thursday in it. Weeks that start on a
+    /// Monday end that evening. The ones that start on a Sunday, like in the US, ended the night before: the week the day
+    /// is in has only just begun, and a recap of that said "0 workouts".
+    static func week(for now: Date = .now, calendar cal: Calendar = .current) -> DateInterval? {
+        guard let recap = cal.nextDate(after: now, matching: DateComponents(hour: 19, weekday: 1), matchingPolicy: .nextTime),
+              let thursday = cal.date(byAdding: .day, value: -3, to: recap) else { return nil }
+        return cal.dateInterval(of: .weekOfYear, for: thursday)
+    }
+
+    /// Sunday 7 PM summary of the week (rebuilt every time the app syncs).
     static func schedule(workouts: Int, target: Int, waterDays: Int, proteinDays: Int, weightChange: Double?, prs: Int) {
         let center = UNUserNotificationCenter.current()
         center.removePendingNotificationRequests(withIdentifiers: [id])
@@ -393,7 +518,7 @@ enum WeeklyRecap {
         content.title = "Your week in Gym Log"
         var parts = ["\(workouts)/\(target) workouts", "water goal \(waterDays)/7 days", "protein \(proteinDays)/7 days"]
         if prs > 0 { parts.append("\(prs) PR\(prs == 1 ? "" : "s") 🏆") }
-        if let w = weightChange, abs(w) >= 0.1 { parts.append("weight \(w > 0 ? "+" : "−")\(String(format: "%.1f", abs(w))) lb") }
+        if let w = weightChange, abs(w) >= 0.1 { parts.append("weight \(w > 0 ? "+" : "−")\(String(format: "%.1f", Units.show(abs(w)))) \(Units.unit)") }
         let friends = UserDefaults.standard.dictionaryRepresentation().keys.contains { $0.hasPrefix("friends-me-") }
         content.body = parts.joined(separator: " · ") + ". Open the app for your AI check-in"
             + (friends ? " and see who won the week with your friends." : ".")

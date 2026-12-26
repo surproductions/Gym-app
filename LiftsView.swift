@@ -4,8 +4,30 @@ import Charts
 
 struct LiftPoint: Identifiable {
     let date: Date
+    /// Below zero is help, on charts that go from assisted to added weight.
     let weight: Double
+    var load: LoadKind = .weight
     var id: Date { date }
+
+    /// Every point is help, so the line going down is progress.
+    static func lessIsBetter(_ points: [LiftPoint]) -> Bool {
+        points.contains { $0.load == .assisted && $0.weight > 0 }
+    }
+
+    var text: String { loadText(abs(weight), load) }
+
+    /// An exercise's log as chart points. Bodyweight moves done both ways go on one line, help below zero and added
+    /// weight above it, so going from 40 lb of help to a belt keeps climbing. A plain weight (a pulldown's stack) has
+    /// its own scale, so only entries like the exercise is now are kept.
+    static func series(_ days: [(date: Date, weight: Double, load: LoadKind)], now: LoadKind) -> [LiftPoint] {
+        let same = days.filter { ($0.load == .weight) == (now == .weight) }
+        let help = same.contains { $0.load == .assisted && $0.weight > 0 }
+        let extra = same.contains { $0.load == .added && $0.weight > 0 }
+        return same.map {
+            LiftPoint(date: $0.date, weight: help && extra && $0.load == .assisted ? -$0.weight : $0.weight, load: $0.load)
+        }
+        .sorted { $0.date < $1.date }
+    }
 }
 
 /// Progress tab: body weight toward the goal, personal records, then every lift with its trend.
@@ -18,76 +40,121 @@ struct LiftsView: View {
     @Query(sort: \FoodEntry.date) private var foods: [FoodEntry]
     @Query(sort: \WaterEntry.date) private var water: [WaterEntry]
     @AppStorage("activePersonID") private var activePersonID = ""
+    @AppStorage(SectionPrefs.key) private var sectionPrefs = ""
 
     private var person: Person? {
         people.first { $0.id.uuidString == activePersonID } ?? people.first
     }
 
-    /// One point per day: the weight logged that day.
-    private func points(for ex: Exercise) -> [LiftPoint] {
-        guard let p = person else { return [] }
+    /// Every exercise's chart points, one per day (the weight logged that day), worked out in one pass over the
+    /// weight log. Looked up per exercise it read the whole log again for each of the program's and past
+    /// exercises, over a hundred times per redraw, and the tab redraws as each set is logged.
+    private func pointsByExercise() -> [String: [LiftPoint]] {
+        guard let p = person else { return [:] }
         let cal = Calendar.current
-        var byDay: [Date: Double] = [:]
-        for e in entries where e.personID == p.id && e.exerciseID == ex.id {
-            byDay[cal.startOfDay(for: e.date)] = e.weight   // entries are sorted, so the last of a day wins
+        var byExercise: [String: [Date: WeightEntry]] = [:]
+        for e in entries where e.personID == p.id {
+            byExercise[e.exerciseID, default: [:]][cal.startOfDay(for: e.date)] = e   // sorted: the day's last wins
         }
-        return byDay.map { LiftPoint(date: $0.key, weight: $0.value) }.sorted { $0.date < $1.date }
+        let known = Dictionary(Program.allExercises.map { ($0.id, $0.done(by: p.id)) }, uniquingKeysWith: { a, _ in a })
+        var out: [String: [LiftPoint]] = [:]
+        for (id, days) in byExercise {
+            guard let ex = known[id] else { continue }
+            out[id] = LiftPoint.series(days.map { (date: $0.key, weight: $0.value.weight, load: $0.value.load(in: ex)) },
+                                       now: ex.load)
+        }
+        return out
     }
-
-    private var programIDs: Set<String> { Set(Program.days.flatMap(\.exercises).map(\.id)) }
 
     /// Swaps and retired exercises that have history.
-    private var otherExercises: [Exercise] {
-        Program.allExercises.filter { !programIDs.contains($0.id) && !points(for: $0).isEmpty }
+    private func otherExercises(_ points: [String: [LiftPoint]]) -> [Exercise] {
+        let programIDs = Set(Program.days.flatMap(\.exercises).map(\.id))
+        return Program.allExercises.filter { !programIDs.contains($0.id) && !(points[$0.id] ?? []).isEmpty }
     }
 
+    // This person's data, worked out outside `body` so the compiler can type-check `body` quickly
+    // (many inline filter closures in one expression made it time out before).
+    private var personID: UUID? { person?.id }
+    // Whose, worked out once and not again for each of thousands of entries.
+    private var mySets: [SetEntry] { let id = personID; return sets.filter { $0.personID == id } }
+    private var mySessions: [Session] { let id = personID; return sessions.filter { $0.personID == id } }
+    private var myWeights: [WeightEntry] { let id = personID; return entries.filter { $0.personID == id } }
+    private var myBodyWeights: [BodyWeight] { let id = personID; return bodyWeights.filter { $0.personID == id } }
+    private var myFoods: [FoodEntry] { let id = personID; return foods.filter { $0.personID == id } }
+    private var myWater: [WaterEntry] { let id = personID; return water.filter { $0.personID == id } }
+
     var body: some View {
+        let _ = DayClock.shared.day   // redraws on a new day
         NavigationStack {
             List {
                 if people.count > 1 {
                     Section { PersonPicker() }
                 }
                 if let p = person {
-                    BodyWeightProgress(person: p, entries: bodyWeights.filter { $0.personID == p.id })
-                    CheckInSection(person: p, sets: sets.filter { $0.personID == p.id },
-                                   sessions: sessions.filter { $0.personID == p.id },
-                                   weights: entries.filter { $0.personID == p.id },
-                                   bodyWeights: bodyWeights.filter { $0.personID == p.id },
-                                   foods: foods.filter { $0.personID == p.id },
-                                   water: water.filter { $0.personID == p.id })
-                    VolumeSection(sets: sets.filter { $0.personID == p.id },
-                                  sessions: sessions.filter { $0.personID == p.id })
-                    PRSection(sets: sets.filter { $0.personID == p.id })
+                    personSections(p)
                 }
-                ForEach(Program.days) { day in
-                    Section(day.title) {
-                        ForEach(day.exercises) { ex in
-                            let pts = points(for: ex)
-                            NavigationLink {
-                                LiftDetailView(exercise: ex, color: day.color, points: pts)
-                            } label: {
-                                LiftRow(exercise: ex, color: day.color, points: pts)
+                // Every exercise, by day, with its chart.
+                if on(.progressLifts) {
+                    let points = pointsByExercise()
+                    let others = otherExercises(points)
+                    ForEach(Program.days) { day in
+                        Section(day.title) {
+                            ForEach(day.exercises) { ex in
+                                let pts = points[ex.id] ?? []
+                                NavigationLink {
+                                    LiftDetailView(exercise: ex, color: day.color, points: pts)
+                                } label: {
+                                    LiftRow(exercise: ex, color: day.color, points: pts)
+                                }
                             }
                         }
                     }
-                }
-                if !otherExercises.isEmpty {
-                    Section("Swaps & past exercises") {
-                        ForEach(otherExercises) { ex in
-                            let pts = points(for: ex)
-                            NavigationLink {
-                                LiftDetailView(exercise: ex, color: .gray, points: pts)
-                            } label: {
-                                LiftRow(exercise: ex, color: .gray, points: pts)
+                    if !others.isEmpty {
+                        Section("Swaps & past exercises") {
+                            ForEach(others) { ex in
+                                let pts = points[ex.id] ?? []
+                                NavigationLink {
+                                    LiftDetailView(exercise: ex, color: .gray, points: pts)
+                                } label: {
+                                    LiftRow(exercise: ex, color: .gray, points: pts)
+                                }
                             }
                         }
                     }
                 }
             }
+            .cleanSections()
             .navigationTitle("Progress")
+            .profileToolbar()
             .themedBackground()
         }
     }
+
+    @ViewBuilder
+    private func personSections(_ p: Person) -> some View {
+        let sets = mySets, sessions = mySessions, bodies = myBodyWeights
+        if on(.progressTrends) {
+            TrendsSection(person: p, sets: sets, sessions: sessions, bodyWeights: bodies)
+        }
+        if on(.progressStrength) {
+            StrengthSection(person: p.id, sets: sets)
+        }
+        if on(.progressBodyWeight) {
+            BodyWeightProgress(person: p, entries: bodies)
+        }
+        if on(.progressCheckIn) {
+            CheckInSection(person: p, sets: sets, sessions: sessions, weights: myWeights,
+                           bodyWeights: bodies, foods: myFoods, water: myWater)
+        }
+        if on(.progressVolume) {
+            VolumeSection(sets: sets, sessions: sessions)
+        }
+        if on(.progressRecords) {
+            PRSection(person: p.id, sets: sets)
+        }
+    }
+
+    private func on(_ s: AppSection) -> Bool { SectionPrefs.isOn(s, in: sectionPrefs) }
 }
 
 // MARK: - Body weight toward the goal
@@ -103,72 +170,60 @@ struct BodyWeightProgress: View {
         return byDay.map { LiftPoint(date: $0.key, weight: $0.value) }.sorted { $0.date < $1.date }
     }
 
-    /// Pounds per day from a least-squares line through the last 8 weeks.
-    private var trend: (slope: Double, intercept: Double)? {
-        guard let lastDate = points.last?.date,
-              let cutoff = Calendar.current.date(byAdding: .day, value: -56, to: lastDate) else { return nil }
-        let recent = points.filter { $0.date >= cutoff }
-        guard recent.count >= 2, let first = recent.first?.date,
-              lastDate.timeIntervalSince(first) >= 3 * 86_400 else { return nil }
-        let xs = recent.map { $0.date.timeIntervalSince(first) / 86_400 }
-        let ys = recent.map(\.weight)
-        let n = Double(xs.count)
-        let mx = xs.reduce(0, +) / n, my = ys.reduce(0, +) / n
-        let sxx = zip(xs, xs).reduce(0) { $0 + ($1.0 - mx) * ($1.1 - mx) }
-        guard sxx > 0 else { return nil }
-        let sxy = zip(xs, ys).reduce(0) { $0 + ($1.0 - mx) * ($1.1 - my) }
-        let slope = sxy / sxx
-        // Express the line relative to the latest date so projections start from "now".
-        let lastX = lastDate.timeIntervalSince(first) / 86_400
-        return (slope, my + slope * (lastX - mx))
+    private var trend: (slope: Double, current: Double)? {
+        weightTrend(points.map { (date: $0.date, weight: $0.weight) })
     }
 
-    private var projectedDate: Date? {
-        guard let goal = person.goalWeight, let t = trend, let lastDate = points.last?.date else { return nil }
-        // Works for gaining (goal above, trending up) and losing (goal below, trending down).
-        let gaining = goal > t.intercept
-        guard (gaining && t.slope > 0.005) || (!gaining && t.slope < -0.005) else { return nil }
-        let days = (goal - t.intercept) / t.slope
-        guard days < 3 * 365 else { return nil }
-        return lastDate.addingTimeInterval(days * 86_400)
-    }
+    private var projectedDate: Date? { goalDate(person.goalWeight, trend: trend, from: points.last?.date) }
 
     var body: some View {
         Section {
             if points.isEmpty {
-                Text("Log your body weight on the People tab to see your progress toward \(formatWeight(person.goalWeight ?? 160)) lb here.")
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
+                HStack(spacing: 12) {
+                    IconBadge(systemName: "scalemass.fill", tint: .pink, size: 40)
+                    Text("Log your body weight to see your progress toward \(formatWeight(person.goalWeight ?? 160)) \(Units.unit) here.")
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                }
+                .padding(.vertical, 4)
             } else {
                 summary
                 chart
                     .frame(height: 200)
                     .padding(.vertical, 4)
             }
+            LogWeightButton(person: person)
+                .listRowSeparator(.hidden)
         } header: {
             Text("Body weight")
         } footer: {
             if !points.isEmpty, projectedDate == nil, person.goalWeight != nil {
-                Text(trend == nil
-                     ? "Log your weight a few times over at least 3 days to get a projected goal date."
-                     : (person.goalWeight ?? 0) >= (points.last?.weight ?? 0)
-                        ? "You're not trending up yet, so there's no projected date. Eat a bit more each day to start gaining."
-                        : "You're not trending down yet, so there's no projected date. Eat a bit less each day to start losing.")
+                Text(whyNoDate)
             }
         }
+    }
+
+    private var whyNoDate: String {
+        if trend == nil { return "Log your weight a few times over at least 3 days to get a projected goal date." }
+        if goalDate(person.goalWeight, trend: trend, from: points.last?.date, now: .distantPast) != nil {
+            return "It's been a while. Log your weight again to update the projected goal date."
+        }
+        return (person.goalWeight ?? 0) >= (points.last?.weight ?? 0)
+            ? "You're not trending up yet, so there's no projected date. Eat a bit more each day to start gaining."
+            : "You're not trending down yet, so there's no projected date. Eat a bit less each day to start losing."
     }
 
     private var summary: some View {
         HStack(alignment: .firstTextBaseline) {
             VStack(alignment: .leading, spacing: 2) {
-                Text("NOW").font(.caption).foregroundStyle(.secondary)
-                Text("\(formatWeight(points.last?.weight)) lb").font(.title2.bold().monospacedDigit())
+                Text("Now").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                Text("\(formatWeight(points.last?.weight)) \(Units.unit)").font(.title2.bold().monospacedDigit())
             }
             Spacer()
             if let t = trend {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("PER WEEK").font(.caption).foregroundStyle(.secondary)
-                    Text("\(t.slope >= 0 ? "+" : "−")\(String(format: "%.1f", abs(t.slope * 7))) lb")
+                    Text("Per week").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                    Text("\(t.slope >= 0 ? "+" : "−")\(String(format: "%.1f", Units.show(abs(t.slope * 7)))) \(Units.unit)")
                         .font(.title3.bold().monospacedDigit())
                         .foregroundStyle(((person.goalWeight ?? 0) >= (points.last?.weight ?? 0)) == (t.slope > 0)
                                          ? Color.green : Color.secondary)
@@ -176,7 +231,7 @@ struct BodyWeightProgress: View {
                 Spacer()
             }
             VStack(alignment: .trailing, spacing: 2) {
-                Text("GOAL \(formatWeight(person.goalWeight ?? 160)) LB").font(.caption).foregroundStyle(.secondary)
+                Text("Goal \(formatWeight(person.goalWeight ?? 160)) \(Units.unit)").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
                 if let d = projectedDate {
                     Text(d.formatted(.dateTime.month(.abbreviated).day().year()))
                         .font(.title3.bold())
@@ -191,23 +246,23 @@ struct BodyWeightProgress: View {
     private var chart: some View {
         Chart {
             ForEach(points) { p in
-                LineMark(x: .value("Date", p.date), y: .value("Weight", p.weight), series: .value("Series", "Logged"))
+                LineMark(x: .value("Date", p.date), y: .value("Weight", Units.show(p.weight)), series: .value("Series", "Logged"))
                     .interpolationMethod(.monotone)
                     .foregroundStyle(.blue)
-                PointMark(x: .value("Date", p.date), y: .value("Weight", p.weight))
+                PointMark(x: .value("Date", p.date), y: .value("Weight", Units.show(p.weight)))
                     .foregroundStyle(.blue)
                     .symbolSize(p.id == points.last?.id ? 80 : 20)
             }
             if let d = projectedDate, let t = trend, let last = points.last {
-                LineMark(x: .value("Date", last.date), y: .value("Weight", t.intercept), series: .value("Series", "Projection"))
+                LineMark(x: .value("Date", last.date), y: .value("Weight", Units.show(t.current)), series: .value("Series", "Projection"))
                     .foregroundStyle(.green)
                     .lineStyle(StrokeStyle(lineWidth: 2, dash: [5, 4]))
-                LineMark(x: .value("Date", d), y: .value("Weight", person.goalWeight ?? 160), series: .value("Series", "Projection"))
+                LineMark(x: .value("Date", d), y: .value("Weight", Units.show(person.goalWeight ?? 160)), series: .value("Series", "Projection"))
                     .foregroundStyle(.green)
                     .lineStyle(StrokeStyle(lineWidth: 2, dash: [5, 4]))
             }
             if let goal = person.goalWeight {
-                RuleMark(y: .value("Goal", goal))
+                RuleMark(y: .value("Goal", Units.show(goal)))
                     .foregroundStyle(.green.opacity(0.5))
                     .annotation(position: .top, alignment: .leading) {
                         Text("Goal").font(.caption2).foregroundStyle(.green)
@@ -215,11 +270,12 @@ struct BodyWeightProgress: View {
             }
         }
         .chartYScale(domain: bodyDomain)
-        .chartYAxisLabel("lb")
+        .chartXAxis { AxisMarks(preset: .aligned, values: .automatic(desiredCount: 4)) }
+        .chartYAxisLabel(Units.unit)
     }
 
     private var bodyDomain: ClosedRange<Double> {
-        let ws = points.map(\.weight) + [person.goalWeight].compactMap { $0 }
+        let ws = (points.map(\.weight) + [person.goalWeight].compactMap { $0 }).map(Units.show)
         let lo = (ws.min() ?? 0) - 3, hi = (ws.max() ?? 0) + 3
         return max(0, lo)...hi
     }
@@ -228,6 +284,7 @@ struct BodyWeightProgress: View {
 // MARK: - Personal records
 
 struct PRSection: View {
+    let person: UUID
     let sets: [SetEntry]
 
     private struct PR: Identifiable {
@@ -239,23 +296,20 @@ struct PRSection: View {
     private var records: [PR] {
         let byExercise = Dictionary(grouping: sets, by: \.exerciseID)
         return byExercise.compactMap { id, list -> PR? in
-            guard let ex = Program.exercise(id) else { return nil }
-            let best = list.max { a, b in score(a, ex) < score(b, ex) }
+            guard let ex = Program.exercise(id)?.done(by: person) else { return nil }
+            let best = list.max { a, b in (a.score(in: ex) ?? -1) < (b.score(in: ex) ?? -1) }
             return best.map { PR(exercise: ex, best: $0) }
         }
         .sorted { $0.best.date > $1.best.date }
     }
 
-    private func score(_ s: SetEntry, _ ex: Exercise) -> Double {
-        setScore(weight: s.weight, reps: s.reps, exercise: ex)
-    }
-
     var body: some View {
+        let records = self.records
         if !records.isEmpty {
             Section {
                 ForEach(records.prefix(8)) { r in
-                    HStack {
-                        Text("🏆")
+                    HStack(spacing: 12) {
+                        IconBadge(systemName: "trophy.fill", tint: .yellow, size: 36)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(r.exercise.name).font(.subheadline.weight(.semibold)).lineLimit(1)
                             Text(r.best.date.formatted(.dateTime.month(.abbreviated).day()))
@@ -267,10 +321,13 @@ struct PRSection: View {
                                  ? "\(r.best.reps) s"
                                  : "\(formatWeight(r.best.weight)) × \(r.best.reps)")
                                 .font(.subheadline.bold().monospacedDigit())
-                            if r.exercise.isAssisted {
-                                Text("assisted").font(.caption).foregroundStyle(.secondary)
+                            let kind = r.best.load(in: r.exercise)
+                            if kind != .weight {
+                                if r.best.weight > 0 {
+                                    Text(kind == .assisted ? "assisted" : "added").font(.caption).foregroundStyle(.secondary)
+                                }
                             } else if !r.exercise.isTimed && r.best.weight > 0 && r.best.reps > 1 {
-                                Text("≈ \(formatWeight(estimatedMax(weight: r.best.weight, reps: r.best.reps).rounded())) lb max")
+                                Text("≈ \(formatWeight(estimatedMax(weight: r.best.weight, reps: r.best.reps).rounded())) \(Units.unit) max")
                                     .font(.caption).foregroundStyle(.secondary)
                             }
                         }
@@ -279,7 +336,7 @@ struct PRSection: View {
             } header: {
                 Text("Personal records")
             } footer: {
-                Text("Best set per exercise. Sets with different reps are compared by estimated one-rep max.")
+                Text("Best set per exercise. Sets with different reps are compared by estimated one-rep max; for bodyweight moves, less help or more added weight wins.")
             }
         }
     }
@@ -292,18 +349,19 @@ struct LiftRow: View {
 
     var body: some View {
         HStack(spacing: 12) {
+            IconBadge(systemName: exercise.isTimed ? "stopwatch.fill" : "dumbbell.fill", tint: color, size: 36)
             VStack(alignment: .leading, spacing: 2) {
                 Text(exercise.name).font(.subheadline.weight(.semibold)).lineLimit(1)
                 if let last = points.last {
                     HStack(spacing: 6) {
-                        Text("\(formatWeight(last.weight)) lb")
+                        Text(last.text)
                             .font(.caption.monospacedDigit())
                             .foregroundStyle(.secondary)
                         if let first = points.first, last.weight != first.weight {
                             let diff = last.weight - first.weight
                             Text("\(diff > 0 ? "▲ +" : "▼ −")\(formatWeight(abs(diff)))")
                                 .font(.caption.bold().monospacedDigit())
-                                .foregroundStyle(isImprovement(diff, for: exercise) ? Color.green : Color.red)
+                                .foregroundStyle((diff < 0) == LiftPoint.lessIsBetter(points) ? Color.green : Color.red)
                         }
                     }
                 } else {
@@ -313,7 +371,7 @@ struct LiftRow: View {
             Spacer(minLength: 8)
             if points.count >= 2 {
                 Chart(points) { p in
-                    LineMark(x: .value("Date", p.date), y: .value("Weight", p.weight))
+                    LineMark(x: .value("Date", p.date), y: .value("Weight", Units.show(p.weight)))
                         .interpolationMethod(.monotone)
                         .foregroundStyle(color)
                 }
@@ -341,20 +399,23 @@ struct LiftDetailView: View {
                 }
             } else {
                 Section {
+                    let floorY = yDomain(points, pad: 0.25).lowerBound
                     Chart(points) { p in
-                        AreaMark(x: .value("Date", p.date), y: .value("Weight", p.weight))
+                        AreaMark(x: .value("Date", p.date), yStart: .value("Weight", floorY), yEnd: .value("Weight", Units.show(p.weight)))
                             .interpolationMethod(.monotone)
                             .foregroundStyle(color.opacity(0.15))
-                        LineMark(x: .value("Date", p.date), y: .value("Weight", p.weight))
+                        LineMark(x: .value("Date", p.date), y: .value("Weight", Units.show(p.weight)))
                             .interpolationMethod(.monotone)
                             .foregroundStyle(color)
                             .lineStyle(StrokeStyle(lineWidth: 3))
-                        PointMark(x: .value("Date", p.date), y: .value("Weight", p.weight))
+                        PointMark(x: .value("Date", p.date), y: .value("Weight", Units.show(p.weight)))
                             .foregroundStyle(color)
                             .symbolSize(p.id == points.last?.id ? 90 : 30)
                     }
                     .chartYScale(domain: yDomain(points, pad: 0.25))
-                    .chartYAxisLabel("lb")
+                    // Labels kept inside the chart, so the last date isn't cut to "De…".
+                    .chartXAxis { AxisMarks(preset: .aligned, values: .automatic(desiredCount: 4)) }
+                    .chartYAxisLabel(Units.unit)
                     .frame(height: 240)
                     .padding(.vertical, 8)
                 }
@@ -373,9 +434,9 @@ struct LiftDetailView: View {
                                 let d = p.weight - older.weight
                                 Text("\(d > 0 ? "+" : "−")\(formatWeight(abs(d)))")
                                     .font(.caption.bold())
-                                    .foregroundStyle(isImprovement(d, for: exercise) ? Color.green : Color.red)
+                                    .foregroundStyle((d < 0) == LiftPoint.lessIsBetter(points) ? Color.green : Color.red)
                             }
-                            Text("\(formatWeight(p.weight)) lb")
+                            Text(p.text)
                                 .monospacedDigit()
                                 .bold()
                         }
@@ -390,16 +451,15 @@ struct LiftDetailView: View {
     private var newestFirst: [LiftPoint] { Array(points.reversed()) }
 
     private var statsGrid: some View {
-        let start = points.first?.weight ?? 0
-        let now = points.last?.weight ?? 0
-        let best = (exercise.isAssisted ? points.map(\.weight).min() : points.map(\.weight).max()) ?? 0
-        let change = now - start
+        let less = LiftPoint.lessIsBetter(points)
+        let best = points.max { less ? $0.weight > $1.weight : $0.weight < $1.weight }
+        let change = (points.last?.weight ?? 0) - (points.first?.weight ?? 0)
         return LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
-            stat("Started", "\(formatWeight(start)) lb")
-            stat("Now", "\(formatWeight(now)) lb")
-            stat("Best", "\(formatWeight(best)) lb")
-            stat("Change", change == 0 ? "0 lb" : "\(change > 0 ? "+" : "−")\(formatWeight(abs(change))) lb",
-                 tint: change == 0 ? .primary : (isImprovement(change, for: exercise) ? .green : .red))
+            stat("Started", points.first?.text ?? "–")
+            stat("Now", points.last?.text ?? "–")
+            stat("Best", best?.text ?? "–")
+            stat("Change", change == 0 ? "0 \(Units.unit)" : "\(change > 0 ? "+" : "−")\(formatWeight(abs(change))) \(Units.unit)",
+                 tint: change == 0 ? .primary : ((change < 0) == LiftPoint.lessIsBetter(points) ? .green : .red))
         }
         .padding(.vertical, 4)
     }
@@ -407,7 +467,7 @@ struct LiftDetailView: View {
     private func stat(_ label: String, _ value: String, tint: Color = .primary) -> some View {
         VStack(alignment: .leading, spacing: 2) {
             Text(label).font(.caption).foregroundStyle(.secondary)
-            Text(value).font(.title3.bold().monospacedDigit()).foregroundStyle(tint)
+            Text(value).font(.title3.bold().monospacedDigit()).foregroundStyle(tint).lineLimit(1).minimumScaleFactor(0.7)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
     }
@@ -415,8 +475,149 @@ struct LiftDetailView: View {
 
 /// Y range with some breathing room so a flat line isn't stuck to an edge.
 func yDomain(_ points: [LiftPoint], pad: Double) -> ClosedRange<Double> {
-    let ws = points.map(\.weight)
+    let ws = points.map { Units.show($0.weight) }
     let lo = ws.min() ?? 0, hi = ws.max() ?? 0
     let span = max(hi - lo, max(10, hi * 0.1))
-    return max(0, lo - span * pad)...(hi + span * pad)
+    let bottom = lo - span * pad
+    // Only charts with help below zero go under it.
+    return (lo < 0 ? bottom : max(0, bottom))...(hi + span * pad)
+}
+
+
+// MARK: - Strength (estimated 1-rep max)
+
+/// One clean line per lift: the best estimated 1-rep max each day it was trained, with a switch between your
+/// most-trained lifts and the change over the range.
+struct StrengthSection: View {
+    let person: UUID
+    let sets: [SetEntry]
+    @State private var pickedID: String?
+    @State private var months = 3
+
+    private struct Point: Identifiable {
+        let day: Date
+        let value: Double
+        var id: Date { day }
+    }
+
+    /// Weighted lifts you've logged most often (up to 5).
+    private var lifts: [Exercise] {
+        let counts = Dictionary(grouping: sets.filter { $0.weight > 0 }, by: \.exerciseID).mapValues(\.count)
+        // Ties go by id, so the lift shown first doesn't change from one redraw to the next.
+        return counts.sorted { ($0.value, $1.key) > ($1.value, $0.key) }
+            .compactMap { Program.exercise($0.key)?.done(by: person) }
+            .filter { !$0.isTimed && !$0.isAssisted }
+            .prefix(5).map { $0 }
+    }
+
+    /// The same exercise can be on two days of the program, each with its own weights: then with the day behind it.
+    private func title(_ ex: Exercise, among all: [Exercise]) -> String {
+        guard all.contains(where: { $0.name == ex.name && $0.id != ex.id }),
+              let day = Program.days.first(where: { $0.exercises.contains { $0.id == ex.id } }) else { return ex.name }
+        return "\(ex.name) · \(day.short)"
+    }
+
+    private func points(_ ex: Exercise) -> [Point] {
+        let cal = Calendar.current
+        let start = cal.date(byAdding: .month, value: -months, to: .now) ?? .distantPast
+        let mine = sets.filter {
+            $0.exerciseID == ex.id && $0.weight > 0 && $0.date >= start && $0.load(in: ex) == ex.load
+        }
+        let byDay = Dictionary(grouping: mine) { cal.startOfDay(for: $0.date) }
+        return byDay.map { day, list in
+            Point(day: day, value: Units.show(list.map { estimatedMax(weight: $0.weight, reps: $0.reps) }.max() ?? 0))
+        }
+        .sorted { $0.day < $1.day }
+    }
+
+    var body: some View {
+        let all = lifts
+        if let ex = all.first(where: { $0.id == pickedID }) ?? all.first {
+            let pts = points(ex)
+            Section {
+                VStack(alignment: .leading, spacing: 12) {
+                    // The range stays here even when a range has no sets, so you can always switch back.
+                    HStack {
+                        // The lift's name on one line with a chevron; tapping lists your top lifts.
+                        Menu {
+                            Picker("Lift", selection: Binding(get: { ex.id }, set: { pickedID = $0 })) {
+                                ForEach(all, id: \.id) { Text(title($0, among: all)).tag($0.id) }
+                            }
+                        } label: {
+                            HStack(spacing: 5) {
+                                Text(ex.name).font(.headline).lineLimit(1).minimumScaleFactor(0.75)
+                                Image(systemName: "chevron.up.chevron.down").font(.caption.weight(.bold))
+                            }
+                        }
+                        .accessibilityLabel("Lift: \(ex.name)")
+                        Spacer(minLength: 8)
+                        Picker("Range", selection: $months) {
+                            Text("1M").tag(1); Text("3M").tag(3); Text("1Y").tag(12)
+                        }
+                        .pickerStyle(.segmented)
+                        .frame(width: 132)
+                    }
+                    if let last = pts.last {
+                        let change = last.value - (pts.first?.value ?? last.value)
+                        HStack(alignment: .firstTextBaseline, spacing: 6) {
+                            Text(formatShown(last.value)).font(.system(size: 30, weight: .bold, design: .rounded).monospacedDigit())
+                                .contentTransition(.numericText(value: last.value))
+                            Text(Units.unit).font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+                            if abs(change) >= 0.5 {
+                                Text("\(change > 0 ? "+" : "−")\(formatShown(abs(change)))")
+                                    .font(.subheadline.weight(.bold))
+                                    .foregroundStyle(change > 0 ? .green : .red)
+                            }
+                        }
+                    }
+                    if pts.count >= 2 {
+                        Chart(pts) { p in
+                            AreaMark(x: .value("Day", p.day), yStart: .value(Units.unit, yDomain(pts).lowerBound),
+                                     yEnd: .value(Units.unit, p.value))
+                                .interpolationMethod(.monotone)
+                                .foregroundStyle(LinearGradient(colors: [Color.accentColor.opacity(0.3), .clear],
+                                                                startPoint: .top, endPoint: .bottom))
+                            LineMark(x: .value("Day", p.day), y: .value(Units.unit, p.value))
+                                .interpolationMethod(.monotone)
+                                .lineStyle(StrokeStyle(lineWidth: 3, lineCap: .round))
+                            if p.id == pts.last?.id {
+                                PointMark(x: .value("Day", p.day), y: .value(Units.unit, p.value)).symbolSize(70)
+                            }
+                        }
+                        .chartYScale(domain: yDomain(pts))
+                        // Labels kept inside the chart, so the last date isn't cut to one letter.
+                        .chartXAxis {
+                            AxisMarks(preset: .aligned, values: .automatic(desiredCount: 4)) { _ in
+                                AxisGridLine()
+                                AxisValueLabel(format: .dateTime.month(.abbreviated).day())
+                            }
+                        }
+                        .frame(height: 160)
+                        .animation(Design.spring, value: months)
+                        .animation(Design.spring, value: ex.id)
+                    } else {
+                        Text(pts.isEmpty ? "No \(ex.name) in this range yet. Try a longer range."
+                                         : "Log \(ex.name) on a couple of days to see your strength line.")
+                            .font(.subheadline).foregroundStyle(.secondary)
+                    }
+                }
+                .padding(.vertical, 6)
+            } header: {
+                Text("Strength")
+            } footer: {
+                Text("Estimated 1-rep max: what your best set that day says you could lift once.")
+            }
+        }
+    }
+
+    private func yDomain(_ pts: [Point]) -> ClosedRange<Double> {
+        let v = pts.map(\.value)
+        let lo = v.min() ?? 0, hi = v.max() ?? 1
+        let pad = max(2, (hi - lo) * 0.2)
+        return (lo - pad)...(hi + pad)
+    }
+
+    private func formatShown(_ v: Double) -> String {
+        v.rounded() == v ? "\(Int(v))" : String(format: "%.1f", v)
+    }
 }

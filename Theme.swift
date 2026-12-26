@@ -81,10 +81,41 @@ struct Theme: Identifiable, Equatable {
 enum ThemeSettings {
     static let key = "themeID"
     static let matchIconKey = "themeMatchIcon"
+    static let iconRefused = "Couldn't change the icon. If it keeps happening, restart your iPhone and try again."
 
-    static func setIcon(_ name: String?) {
-        guard UIApplication.shared.supportsAlternateIcons, UIApplication.shared.alternateIconName != name else { return }
-        UIApplication.shared.setAlternateIconName(name) { _ in }
+    /// The icon picked last: an older one that iOS refused doesn't come back over it.
+    @MainActor private static var wanted = 0
+
+    /// Changes the app's icon; false when iOS won't.
+    @MainActor static func setIcon(_ name: String?) async -> Bool {
+        let app = UIApplication.shared
+        wanted += 1
+        let mine = wanted
+        guard app.alternateIconName != name else { return true }
+        guard app.supportsAlternateIcons else { return false }
+        let done = await keepTrying {
+            guard mine == wanted else { return }
+            try await app.setAlternateIconName(name)
+        }
+        if done { NotificationCenter.default.post(name: .appIconChanged, object: nil) }
+        return done
+    }
+
+    /// iOS sometimes refuses at first ("Resource temporarily unavailable") and does it a moment later. iOS 26.1 to 26.3 can
+    /// also get stuck and refuse everything until the iPhone is restarted.
+    @MainActor static func keepTrying(waits: [Double] = [0.5, 1, 2, 3, 4, 5], _ change: @MainActor () async throws -> Void) async -> Bool {
+        for wait in waits + [0] {
+            do {
+                try await change()
+                return true
+            } catch {
+                #if DEBUG
+                print("PROBE the icon wasn't changed: \(error)")
+                #endif
+                if wait > 0 { try? await Task.sleep(for: .seconds(wait)) }
+            }
+        }
+        return false
     }
 }
 
@@ -97,18 +128,35 @@ extension Color {
 /// Puts the theme's gradient behind a List, Form or ScrollView.
 struct ThemedBackground: ViewModifier {
     var fallback: Color? = nil
+
+    // One way to build the page, whatever the theme: with an `if` around `content`, picking a theme would make a new page,
+    // scrolled back to the top and without what was open on it.
+    func body(content: Content) -> some View {
+        content
+            // Pages opened from Home get their own background, so its glass cards (made for the sky) don't carry over.
+            .environment(\.glassCards, false)
+            .scrollContentBackground(.hidden)
+            .background { ThemeBackdrop() }
+    }
+}
+
+/// The theme's own gradient, or a soft wash of its accent color at the top fading into the canvas.
+struct ThemeBackdrop: View {
     @AppStorage(ThemeSettings.key) private var themeID = Theme.classic.id
 
-    func body(content: Content) -> some View {
+    var body: some View {
         let theme = Theme.named(themeID)
         if let bg = theme.background {
-            content
-                .scrollContentBackground(.hidden)
-                .background(LinearGradient(colors: bg, startPoint: .top, endPoint: .bottom).ignoresSafeArea())
-        } else if let fallback {
-            content.background(fallback)
+            LinearGradient(colors: bg, startPoint: .top, endPoint: .bottom).ignoresSafeArea()
         } else {
-            content
+            let accent = theme.accent == .primary ? Color.gray : theme.accent
+            ZStack(alignment: .top) {
+                Design.canvas
+                LinearGradient(colors: [accent.opacity(theme.id == "mono" ? 0.08 : 0.22), accent.opacity(0)],
+                               startPoint: .top, endPoint: .bottom)
+                    .frame(height: 360)
+            }
+            .ignoresSafeArea()
         }
     }
 }
@@ -139,6 +187,7 @@ struct ThemeSection: View {
                     }
                 }
             }
+            AppIconRow()
         } header: {
             Text("Look")
         }
@@ -148,22 +197,26 @@ struct ThemeSection: View {
 struct ThemePickerView: View {
     @AppStorage(ThemeSettings.key) private var themeID = Theme.classic.id
     @AppStorage(ThemeSettings.matchIconKey) private var matchIcon = true
-
-    private let icons: [String?] = [nil] + Theme.all.compactMap(\.icon).reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }
+    @State private var iconFailed = false
 
     var body: some View {
         List {
             Section {
                 Toggle("Change the app icon to match", isOn: $matchIcon)
+                AppIconRow()
+                if iconFailed {
+                    Text(ThemeSettings.iconRefused).font(.caption).foregroundStyle(.red)
+                }
             } footer: {
-                Text("iPhone shows a quick message each time the icon changes.")
+                Text("iPhone shows a quick message each time the icon changes. Pick any icon on its own under App icon.")
             }
             ForEach(ThemeCategory.allCases) { cat in
                 Section(cat.rawValue) {
                     ForEach(Theme.all.filter { $0.category == cat }) { t in
                         Button {
                             themeID = t.id
-                            if matchIcon { ThemeSettings.setIcon(t.icon) }
+                            iconFailed = false
+                            if matchIcon { Task { iconFailed = await !ThemeSettings.setIcon(t.icon) } }
                         } label: {
                             HStack(spacing: 12) {
                                 ZStack {
@@ -182,24 +235,6 @@ struct ThemePickerView: View {
                             }
                         }
                     }
-                }
-            }
-            Section("App icon only") {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 12) {
-                        ForEach(icons, id: \.self) { icon in
-                            Button {
-                                ThemeSettings.setIcon(icon)
-                            } label: {
-                                Image("Preview-" + (icon.map { String($0.dropFirst("AppIcon-".count)) } ?? "Default"))
-                                    .resizable()
-                                    .frame(width: 60, height: 60)
-                                    .clipShape(RoundedRectangle(cornerRadius: 14))
-                            }
-                            .buttonStyle(.plain)
-                        }
-                    }
-                    .padding(.vertical, 4)
                 }
             }
         }

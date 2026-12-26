@@ -9,17 +9,35 @@ struct SettingsView: View {
     @Query private var entries: [WeightEntry]
     @AppStorage("activePersonID") private var activePersonID = ""
     @AppStorage("trainingDays") private var trainingDaysRaw = "2,3,4,5,6"
+    @AppStorage(PlanLibrary.currentKey) private var planID = PlanLibrary.split5.id
     @State private var newName = ""
     @State private var todayWeight = ""
     @State private var personToDelete: Person?
+    @Environment(\.dismiss) private var dismiss
+    /// Opened from the profile picture: shows a Done button.
+    var inSheet = false
+
+    init(inSheet: Bool = false) {
+        self.inSheet = inSheet
+    }
 
     private var person: Person? {
         people.first { $0.id.uuidString == activePersonID } ?? people.first
     }
 
+    /// The plan you're on, "Custom plan" once the program has been edited (the same as on the Training page).
+    private var planName: String {
+        _ = planID   // redraws after a switch
+        return PlanLibrary.currentName
+    }
+
     var body: some View {
         NavigationStack {
             Form {
+                if let p = person {
+                    Section { ProfileHero(person: p, sessions: sessions, bodyWeights: bodyWeights) }
+                }
+
                 Section {
                     ForEach(people) { p in
                         PersonRow(person: p, isActive: p.id.uuidString == activePersonID) {
@@ -42,48 +60,45 @@ struct SettingsView: View {
                     Text("Tap a name to switch who you're logging for. Each person keeps their own weights and calendar.")
                 }
 
-                if let p = person {
-                    FriendsSection(person: p).id(p.id)
-
-                    BodyWeightSection(person: p, entries: bodyWeights.filter { $0.personID == p.id })
-                }
-
                 Section {
-                    WeekdayPicker(raw: $trainingDaysRaw)
-                } header: {
-                    Text("Training days")
-                } footer: {
-                    Text("A training day with no workout logged shows as missed on the calendar.")
-                }
-
-                Section {
-                    NavigationLink {
-                        ProgramEditorView()
-                    } label: {
-                        Label("Edit program", systemImage: "list.bullet.rectangle")
+                    NavigationLink { AppSettingsView() } label: {
+                        ProfileMenuRow(title: "Settings", subtitle: "Claude key, reminders, look, backups",
+                                       systemImage: "gearshape.fill", tint: .gray)
                     }
-                } footer: {
-                    Text("Change days, exercises, sets, reps and rest times.")
+                    NavigationLink { TrainingSettingsView() } label: {
+                        ProfileMenuRow(title: "Training", subtitle: "Days and program",
+                                       systemImage: "dumbbell.fill", tint: .orange,
+                                       value: planName)
+                    }
+                    if let p = person {
+                        NavigationLink { FriendsPage(person: p) } label: {
+                            ProfileMenuRow(title: "Friends", subtitle: "Share progress and cheer each other on",
+                                           systemImage: "person.2.fill", tint: .blue)
+                        }
+                    }
                 }
-
-                ReminderSection()
-
-                CalendarSyncSection()
-
-                ThemeSection()
-
-                BackupSection()
             }
+            .labelStyle(BadgeLabelStyle())
+            .cleanSections()
             .scrollDismissesKeyboard(.immediately)
-            .navigationTitle("People")
+            .navigationTitle("Profile")
+            .toolbar {
+                if inSheet {
+                    ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+                }
+            }
             .themedBackground()
             .confirmationDialog(
-                "Delete \(personToDelete?.name ?? "")?",
+                "Delete \(personToDelete?.givenName ?? "this person")?",
                 isPresented: Binding(get: { personToDelete != nil }, set: { if !$0 { personToDelete = nil } }),
                 titleVisibility: .visible
             ) {
                 Button("Delete person and their history", role: .destructive) {
                     if let p = personToDelete { delete(p) }
+                }
+            } message: {
+                if let p = personToDelete, FriendsIdentity.cachedMe(p.id) != nil {
+                    Text("What they share with friends is deleted too.")
                 }
             }
         }
@@ -97,11 +112,94 @@ struct SettingsView: View {
     }
 
     private func delete(_ p: Person) {
-        sessions.filter { $0.personID == p.id }.forEach { context.delete($0) }
-        entries.filter { $0.personID == p.id }.forEach { context.delete($0) }
-        bodyWeights.filter { $0.personID == p.id }.forEach { context.delete($0) }
+        // On disk first: deleting in bulk, below, only finds what's there.
+        try? context.save()
+        // A workout they had going: its rest timer and the one on the Lock Screen go with it.
+        if sessions.contains(where: { $0.personID == p.id && !$0.isFinished }) {
+            UserDefaults.standard.set(0.0, forKey: "restEnd")
+            RestNotifier.cancel()
+            LiveWorkout.end()
+        }
+        sessions.of(p).forEach { context.delete($0) }
+        entries.of(p).forEach { context.delete($0) }
+        bodyWeights.of(p).forEach { context.delete($0) }
+        // Sets, meals and water too: "their history" is all of it.
+        let id = p.id
+        try? context.delete(model: SetEntry.self, where: #Predicate { $0.personID == id })
+        try? context.delete(model: FoodEntry.self, where: #Predicate { $0.personID == id })
+        try? context.delete(model: WaterEntry.self, where: #Predicate { $0.personID == id })
+        SavedMealStore.forget(id)
+        ExerciseNotes.shared.forget(id)
+        LoadKinds.shared.forget(id)
         context.delete(p)
         personToDelete = nil
+        let others = people.filter { $0.id != id }
+        Task { await FriendsSync.leave(id, stillHere: others) }
+    }
+}
+
+/// Top of the People tab: who you're logging for, with this week at a glance.
+struct ProfileHero: View {
+    let person: Person
+    let sessions: [Session]
+    let bodyWeights: [BodyWeight]
+    @AppStorage(ThemeSettings.key) private var themeID = Theme.classic.id
+
+    private var initials: String {
+        let parts = person.name.split(separator: " ").prefix(2)
+        let s = parts.compactMap { $0.first }.map(String.init).joined()
+        return s.isEmpty ? "?" : s.uppercased()
+    }
+
+    @State private var appeared = false
+
+    var body: some View {
+        let accent = Theme.named(themeID).accent == .primary ? Color.blue : Theme.named(themeID).accent
+        let cal = Calendar.current
+        let mine = sessions.filter { $0.personID == person.id && $0.endedAt != nil }
+        let week = mine.filter { cal.isDate($0.startedAt, equalTo: .now, toGranularity: .weekOfYear) }.count
+        let total = mine.count
+        let weight = bodyWeights.last { $0.personID == person.id }?.weight
+        let goal = person.goalWeight.map { " · Goal \(formatWeight($0)) \(Units.unit)" } ?? ""
+        VStack(spacing: 14) {
+            Text(initials)
+                .font(.system(size: 30, weight: .bold, design: .rounded))
+                .foregroundStyle(.white)
+                .frame(width: 78, height: 78)
+                .background(LinearGradient(colors: [accent, accent.opacity(0.65)], startPoint: .topLeading, endPoint: .bottomTrailing),
+                            in: Circle())
+                .overlay(Circle().strokeBorder(.white.opacity(0.22), lineWidth: 2))
+                .shadow(color: accent.opacity(0.4), radius: 12, y: 6)
+                .scaleEffect(appeared ? 1 : 0.7)
+                .opacity(appeared ? 1 : 0)
+            VStack(spacing: 3) {
+                Text(person.name.isEmpty ? "You" : person.name).font(.title2.bold()).lineLimit(1)
+                Text("Logging for this person" + goal).font(.caption).foregroundStyle(.secondary)
+            }
+            HStack(spacing: 10) {
+                heroStat(appeared ? "\(week)" : "0", "This week", "flame.fill", .orange)
+                heroStat(appeared ? "\(total)" : "0", "Workouts", "figure.strengthtraining.traditional", .green)
+                heroStat(weight.map { "\(formatWeight($0))" } ?? "–", Units.unit, "scalemass.fill", .pink)
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 8)
+        .onAppear {
+            guard !appeared else { return }
+            withAnimation(.spring(response: 0.55, dampingFraction: 0.72).delay(0.05)) { appeared = true }
+        }
+    }
+
+    private func heroStat(_ value: String, _ label: String, _ symbol: String, _ tint: Color) -> some View {
+        VStack(spacing: 6) {
+            IconBadge(systemName: symbol, tint: tint, size: 28)
+            Text(value).font(.headline.monospacedDigit()).lineLimit(1).minimumScaleFactor(0.7)
+                .contentTransition(.numericText())
+            Text(label).font(.caption2.weight(.semibold)).foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, 12)
+        .background(Design.tileFill, in: RoundedRectangle(cornerRadius: Design.tileCorner, style: .continuous))
     }
 }
 
@@ -109,6 +207,9 @@ struct PersonRow: View {
     @Bindable var person: Person
     let isActive: Bool
     let onSelect: () -> Void
+    /// The name before it was changed: one left empty goes back to it.
+    @State private var savedName = ""
+    @FocusState private var typing: Bool
 
     var body: some View {
         HStack {
@@ -118,8 +219,21 @@ struct PersonRow: View {
                     .foregroundStyle(isActive ? Color.accentColor : Color.secondary)
             }
             .buttonStyle(.borderless)
+            .accessibilityLabel("Log for \(person.name)")
+            .accessibilityAddTraits(isActive ? .isSelected : [])
             TextField("Name", text: $person.name)
+                .focused($typing)
+                .onChange(of: typing) { _, now in
+                    if now { savedName = person.name } else { keepAName() }
+                }
+                .onDisappear(perform: keepAName)
         }
+    }
+
+    private func keepAName() {
+        guard person.modelContext != nil, !person.isDeleted,
+              person.name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        person.name = savedName.isEmpty ? Person.noName : savedName
     }
 }
 
@@ -138,7 +252,7 @@ struct BodyWeightSection: View {
                 Text("Latest")
                 Spacer()
                 if let last = entries.last {
-                    Text("\(formatWeight(last.weight)) lb · \(last.date.formatted(.dateTime.month(.abbreviated).day()))")
+                    Text("\(formatWeight(last.weight)) \(Units.unit) · \(last.date.formatted(.dateTime.month(.abbreviated).day()))")
                         .foregroundStyle(.secondary)
                 } else {
                     Text("Not logged").foregroundStyle(.secondary)
@@ -147,7 +261,7 @@ struct BodyWeightSection: View {
             HStack {
                 Text("Goal")
                 Spacer()
-                TextField("lb", text: $goalInput)
+                TextField(Units.unit, text: $goalInput)
                     .keyboardType(.decimalPad)
                     .multilineTextAlignment(.trailing)
                     .frame(width: 80)
@@ -161,31 +275,32 @@ struct BodyWeightSection: View {
             if let goal = person.goalWeight, let last = entries.last {
                 let diff = goal - last.weight
                 Text(abs(diff) < 0.5 ? "Goal reached 🎉"
-                     : diff > 0 ? "\(formatWeight(diff)) lb to gain" : "\(formatWeight(-diff)) lb to lose")
+                     : diff > 0 ? "\(formatWeight(diff)) \(Units.unit) to gain" : "\(formatWeight(-diff)) \(Units.unit) to lose")
                     .foregroundStyle(abs(diff) < 0.5 ? Color.green : Color.secondary)
             }
             HStack {
-                TextField("Today's weight (lb)", text: $input)
+                TextField("Today's weight (\(Units.unit))", text: $input)
                     .keyboardType(.decimalPad)
                     .focused($focused, equals: .today)
                 Button("Log") { log(); focused = nil; hideKeyboard() }
-                    .disabled(Double(input) == nil)
+                    .disabled(Units.parseAboveZero(input) == nil)
             }
         } header: {
-            Text("\(person.name)'s body weight")
+            Text(person.whose("body weight"))
         } footer: {
             Text("Set the goal above your weight to gain, or below it to lose. Progress and food targets follow it.")
         }
-        .onAppear { goalInput = formatWeight(person.goalWeight) }
+        // (Each row says when it comes up again: not while the goal is being typed.)
+        .onAppear { if focused != .goal { goalInput = formatWeight(person.goalWeight) } }
         .onChange(of: person.id) { _, _ in goalInput = formatWeight(person.goalWeight) }
     }
 
     private func saveGoal() {
-        person.goalWeight = Double(goalInput)
+        person.goalWeight = Units.parseAboveZero(goalInput)
     }
 
     private func log() {
-        guard let v = Double(input) else { return }
+        guard let v = Units.parseAboveZero(input) else { return }
         if let existing = entries.last(where: { Calendar.current.isDateInToday($0.date) }) {
             existing.weight = v
         } else {
@@ -259,6 +374,11 @@ struct ReminderSection: View {
                 DatePicker("Remind me at", selection: time, displayedComponents: .hourAndMinute)
             }
             Toggle("Smart nudge", isOn: $smartOn)
+                .alert("Notifications are off", isPresented: $showDenied) {
+                    Button("OK", role: .cancel) {}
+                } message: {
+                    Text("To get reminders, turn on notifications for Gym Log in the iPhone Settings app under Notifications.")
+                }
         } header: {
             Text("Reminders")
         } footer: {
@@ -282,11 +402,6 @@ struct ReminderSection: View {
                     showDenied = true
                 }
             }
-        }
-        .alert("Notifications are off", isPresented: $showDenied) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text("To get reminders, turn on notifications for Gym Log in the iPhone Settings app under Notifications.")
         }
     }
 }

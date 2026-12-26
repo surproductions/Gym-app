@@ -1,3 +1,4 @@
+import Charts
 import SwiftUI
 import SwiftData
 import PhotosUI
@@ -20,6 +21,9 @@ struct FoodView: View {
     @AppStorage(HealthSettings.onKey) private var healthOn = false
     @AppStorage(HealthSettings.eatBackKey) private var eatBack = false
     @AppStorage("savedMealsNonce") private var savedMealsNonce = 0
+    @AppStorage(SectionPrefs.key) private var sectionPrefs = ""
+
+    private func on(_ s: AppSection) -> Bool { SectionPrefs.isOn(s, in: sectionPrefs) }
 
     private var person: Person? {
         people.first { $0.id.uuidString == activePersonID } ?? people.first
@@ -27,10 +31,23 @@ struct FoodView: View {
 
     private var mine: [FoodEntry] {
         guard let p = person else { return [] }
-        return foods.filter { $0.personID == p.id }
+        return foods.of(p)
     }
 
-    private var today: [FoodEntry] { mine.filter { Calendar.current.isDateInToday($0.date) } }
+    /// Today's entries, newest first. Foods are sorted newest first, so this stops at the first one from before
+    /// today instead of reading the whole history (the Food tab asks for this several times per redraw).
+    private var today: [FoodEntry] {
+        guard let p = person else { return [] }
+        let cal = Calendar.current
+        let start = cal.startOfDay(for: .now)
+        let end = cal.day(1, from: start)
+        var out: [FoodEntry] = []
+        for e in foods {
+            if e.date < start { break }
+            if e.date < end && e.personID == p.id { out.append(e) }
+        }
+        return out
+    }
 
     private var latestBodyWeight: Double? {
         guard let p = person else { return nil }
@@ -43,12 +60,13 @@ struct FoodView: View {
     }
 
     var calorieTarget: Double {
-        let base = person?.calorieTarget ?? FoodTargets.suggestedCalories(bodyWeight: latestBodyWeight, goal: person?.goalWeight)
+        let base = person?.calorieTarget ?? FoodTargets.suggestedCalories(person: person, bodyWeight: latestBodyWeight, goal: person?.goalWeight)
         return base + (healthOn && eatBack ? health.activeKcalToday.rounded() : 0)
     }
-    var proteinTarget: Double { person?.proteinTarget ?? FoodTargets.suggestedProtein(goal: person?.goalWeight, bodyWeight: latestBodyWeight) }
+    var proteinTarget: Double { person?.proteinTarget ?? FoodTargets.suggestedProtein(person: person, goal: person?.goalWeight, bodyWeight: latestBodyWeight) }
 
     var body: some View {
+        let _ = DayClock.shared.day   // redraws on a new day
         NavigationStack {
             List {
                 if people.count > 1 {
@@ -56,17 +74,30 @@ struct FoodView: View {
                 }
 
                 if let p = person {
-                    Section("Today's goals") {
-                        GoalsCard(person: p, water: allWater.filter { $0.personID == p.id }, foods: mine,
-                                  sessions: sessions.filter { $0.personID == p.id }, bodyWeight: latestBodyWeight,
-                                  calorieTarget: calorieTarget, proteinTarget: proteinTarget)
+                    let myWater = allWater.of(p)
+                    let mySessions = sessions.of(p)
+                    if on(.foodGoals) {
+                        Section {
+                            GoalsCard(person: p, water: myWater, foods: mine, sessions: mySessions, bodyWeight: latestBodyWeight,
+                                      calorieTarget: calorieTarget, proteinTarget: proteinTarget)
+                        }
                     }
-                    Section { WaterCard(person: p, water: allWater.filter { $0.personID == p.id }, bodyWeight: latestBodyWeight) }
+                    if on(.foodWater) {
+                        Section { WaterCard(person: p, water: myWater, bodyWeight: latestBodyWeight) }
+                    }
                 }
 
-                Section { todayCard }
+                if on(.foodCalories) {
+                    Section { todayCard }
+                }
 
-                ActivitySection(bodyWeight: latestBodyWeight)
+                if let p = person, on(.foodBalance) {
+                    Section { CalorieBalanceLoader(person: p, plain: true).id(p.id) }
+                }
+
+                if on(.foodActivity) {
+                    ActivitySection(bodyWeight: latestBodyWeight)
+                }
 
                 if let p = person, isGaining {
                     let kcalLeft = calorieTarget - today.reduce(0) { $0 + $1.calories }
@@ -77,28 +108,32 @@ struct FoodView: View {
                 }
 
                 Section {
+                    // The title stays exactly centered (the camera icon is balanced on the other side).
                     Button {
                         showLog = true
                     } label: {
-                        Label("Log a meal", systemImage: "camera.fill")
-                            .font(.headline)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 6)
+                        CenteredLabel("Log a meal", systemImage: "camera.fill")
                     }
-                    .buttonStyle(.borderedProminent)
+                    .buttonStyle(PrimaryButtonStyle())
                     .listRowBackground(Color.clear)
                     .listRowInsets(EdgeInsets())
                 }
 
-                if let p = person {
+                if let p = person, on(.foodQuickAdd) {
                     QuickAddSection(person: p).id(p.id)
                 }
 
                 Section("Today") {
                     if today.isEmpty {
-                        Text("Nothing logged yet today. Snap a photo of your next meal to get an estimate.")
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
+                        HStack(spacing: 14) {
+                            IconBadge(systemName: "fork.knife", tint: .orange, size: 44)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("Nothing logged yet").font(.subheadline.weight(.semibold))
+                                Text("Snap a photo or two of your next meal to get an estimate.")
+                                    .font(.caption).foregroundStyle(.secondary)
+                            }
+                        }
+                        .padding(.vertical, 6)
                     }
                     ForEach(today) { e in
                         MealRow(entry: e)
@@ -115,22 +150,11 @@ struct FoodView: View {
                     .onDelete { idx in idx.map { today[$0] }.forEach { context.delete($0) } }
                 }
 
-                if !pastDays.isEmpty {
-                    Section("Last 7 days") {
-                        ForEach(pastDays, id: \.day) { d in
-                            HStack {
-                                Text(d.day.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day()))
-                                Spacer()
-                                Text("\(Int(d.kcal)) kcal · \(Int(d.protein)) g protein")
-                                    .font(.subheadline.monospacedDigit())
-                                    .foregroundStyle(.secondary)
-                                Image(systemName: d.kcal >= calorieTarget * 0.95 ? "checkmark.circle.fill" : "circle")
-                                    .foregroundStyle(d.kcal >= calorieTarget * 0.95 ? Color.green : Color.secondary)
-                            }
-                        }
-                    }
+                if !pastDays.isEmpty, on(.foodWeekChart) {
+                    Section("Last 7 days") { weekChart }
                 }
             }
+            .cleanSections()
             .navigationTitle("Food & Water")
             .themedBackground()
             .toolbar {
@@ -138,6 +162,7 @@ struct FoodView: View {
                     Button { showSettings = true } label: { Image(systemName: "gearshape") }
                         .accessibilityLabel("Food settings")
                 }
+                ToolbarItem(placement: .topBarTrailing) { ProfileButton() }
             }
             .sheet(isPresented: $showLog) {
                 if let p = person { MealLogSheet(person: p) }
@@ -145,57 +170,142 @@ struct FoodView: View {
             .sheet(isPresented: $showSettings) {
                 if let p = person {
                     FoodSettingsSheet(person: p, suggestedWaterOz: Goals.waterGoal(person: nil, bodyWeight: latestBodyWeight),
-                                      suggestedCalories: FoodTargets.suggestedCalories(bodyWeight: latestBodyWeight, goal: p.goalWeight),
-                                      suggestedProtein: FoodTargets.suggestedProtein(goal: p.goalWeight, bodyWeight: latestBodyWeight))
+                                      suggestedCalories: FoodTargets.suggestedCalories(person: p, bodyWeight: latestBodyWeight, goal: p.goalWeight),
+                                      suggestedProtein: FoodTargets.suggestedProtein(person: p, goal: p.goalWeight, bodyWeight: latestBodyWeight))
                 }
             }
         }
     }
 
+    /// Today at a glance: a calorie ring with what's left, and protein, carbs and fat beside it.
     private var todayCard: some View {
         let kcal = today.reduce(0) { $0 + $1.calories }
         let protein = today.reduce(0) { $0 + $1.protein }
         let carbs = today.reduce(0) { $0 + $1.carbs }
         let fat = today.reduce(0) { $0 + $1.fat }
-        return VStack(alignment: .leading, spacing: 12) {
-            HStack(alignment: .firstTextBaseline) {
-                VStack(alignment: .leading, spacing: 2) {
-                    Text("CALORIES").font(.caption).foregroundStyle(.secondary)
-                    Text("\(Int(kcal))").font(.system(size: 36, weight: .bold, design: .rounded).monospacedDigit())
-                    + Text(" / \(Int(calorieTarget))").font(.headline).foregroundColor(.secondary)
+        let left = calorieTarget - kcal
+        let burned = healthOn ? health.activeKcalToday.rounded() : nil
+        return VStack(alignment: .leading, spacing: 16) {
+            HStack(spacing: 18) {
+                ZStack {
+                    ScoreRing(progress: kcal / max(1, calorieTarget), tint: left >= 0 ? .orange : .red, lineWidth: 13)
+                    VStack(spacing: 0) {
+                        Text("\(Int(abs(left)).formatted())")
+                            .font(.system(size: 30, weight: .bold, design: .rounded).monospacedDigit())
+                            .contentTransition(.numericText(value: left))
+                            .animation(.snappy, value: left)
+                            .lineLimit(1)
+                            .minimumScaleFactor(0.6)
+                        Text(left >= 0 ? "KCAL LEFT" : "KCAL OVER")
+                            .font(.caption2.weight(.heavy))
+                            .foregroundStyle(.secondary)
+                    }
+                    .padding(.horizontal, 16)
                 }
-                Spacer()
-                let left = calorieTarget - kcal
-                Text(left > 0 ? "\(Int(left)) to go" : "Target hit ✓")
-                    .font(.headline)
-                    .foregroundStyle(left > 0 ? Color.secondary : Color.green)
-            }
-            ProgressView(value: min(kcal, calorieTarget), total: max(1, calorieTarget)).tint(.orange)
+                .frame(width: 132, height: 132)
+                .staggeredAppear(0)
 
-            HStack(spacing: 16) {
-                macro("Protein", protein, target: proteinTarget, color: .red)
-                macro("Carbs", carbs, target: nil, color: .blue)
-                macro("Fat", fat, target: nil, color: .yellow)
+                VStack(alignment: .leading, spacing: 10) {
+                    calorieStat("Eaten", kcal, systemImage: "fork.knife", color: .orange)
+                    if let burned { calorieStat("Burned", burned, systemImage: "flame.fill", color: .pink) }
+                    calorieStat("Goal", calorieTarget, systemImage: "target", color: .secondary)
+                }
+                .staggeredAppear(1)
+            }
+            HStack(spacing: 12) {
+                macroLine("Protein", "\(Int(protein))/\(Int(proteinTarget)) g",
+                          progress: protein / max(1, proteinTarget), color: .red, index: 2)
+                // Carbs and fat: the bar shows their share of today's calories.
+                macroLine("Carbs", "\(Int(carbs)) g", progress: kcal > 0 ? carbs * 4 / kcal : 0, color: .blue, index: 3)
+                macroLine("Fat", "\(Int(fat)) g", progress: kcal > 0 ? fat * 9 / kcal : 0, color: .yellow, index: 4)
+            }
+            // When burned calories are added, say so, so the goal never looks different from the one you set.
+            if healthOn && eatBack && health.activeKcalToday.rounded() > 0 {
+                let base = calorieTarget - health.activeKcalToday.rounded()
+                Label {
+                    Text("Goal \(Int(base)) + \(Int(health.activeKcalToday.rounded())) burned today")
+                        + Text(" · turn off in Activity below").foregroundColor(.secondary)
+                } icon: {
+                    Image(systemName: "flame.fill").foregroundStyle(.orange)
+                }
+                .font(.caption)
             }
         }
-        .padding(.vertical, 4)
+        .padding(.vertical, 8)
+        .accessibilityElement(children: .combine)
     }
 
-    private func macro(_ label: String, _ value: Double, target: Double?, color: Color) -> some View {
+    private func calorieStat(_ label: String, _ value: Double, systemImage: String, color: Color) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: systemImage).font(.caption.weight(.bold)).foregroundStyle(color).frame(width: 16)
+            Text(label).font(.subheadline).foregroundStyle(.secondary)
+            Spacer(minLength: 6)
+            Text("\(Int(value).formatted())")
+                .font(.headline.monospacedDigit())
+                .contentTransition(.numericText(value: value))
+                .animation(.snappy, value: value)
+        }
+    }
+
+    private func macroLine(_ label: String, _ value: String, progress: Double, color: Color, index: Int) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(label.uppercased()).font(.caption2).foregroundStyle(.secondary)
-            Text(target.map { "\(Int(value)) / \(Int($0)) g" } ?? "\(Int(value)) g")
-                .font(.subheadline.bold().monospacedDigit())
-            if let target {
-                ProgressView(value: min(value, target), total: max(1, target)).tint(color)
+            HStack(spacing: 5) {
+                Circle().fill(color).frame(width: 7, height: 7)
+                Text(label).font(.caption.weight(.semibold)).foregroundStyle(.secondary)
             }
+            Text(value)
+                .font(.subheadline.weight(.bold).monospacedDigit())
+                .lineLimit(1)
+                .minimumScaleFactor(0.7)
+            ProgressCapsule(value: progress, tint: color, height: 6)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+        .staggeredAppear(index)
+    }
+
+    /// Calories for the last 7 days against the target line.
+    private var weekChart: some View {
+        let days = pastDays
+        let losing = Goals.isLosing(goal: person?.goalWeight, bodyWeight: latestBodyWeight)
+        let onTarget = days.filter { Goals.caloriesMet($0.kcal, target: calorieTarget, losing: losing) }.count
+        let count = Double(max(1, days.count))
+        let avgKcal = Int(days.reduce(0.0) { $0 + $1.kcal } / count)
+        let avgProtein = Int(days.reduce(0.0) { $0 + $1.protein } / count)
+        return VStack(alignment: .leading, spacing: 12) {
+            CardHeader(title: "Calories", systemImage: "chart.bar.fill", tint: .green,
+                       trailing: "\(onTarget) of \(days.count) days on target")
+            Chart {
+                ForEach(days, id: \.day) { d in
+                    BarMark(x: .value("Day", d.day, unit: .day), y: .value("kcal", d.kcal), width: .ratio(0.55))
+                        .foregroundStyle(Goals.caloriesMet(d.kcal, target: calorieTarget, losing: losing) ? Color.green : Color.orange)
+                        .cornerRadius(6)
+                }
+                RuleMark(y: .value("Target", calorieTarget))
+                    .lineStyle(StrokeStyle(lineWidth: 1, dash: [4, 4]))
+                    .foregroundStyle(Color.secondary)
+            }
+            .chartXAxis {
+                AxisMarks(values: .stride(by: .day)) { _ in
+                    AxisValueLabel(format: .dateTime.weekday(.narrow))
+                }
+            }
+            .chartYAxis {
+                AxisMarks(position: .leading, values: .automatic(desiredCount: 3)) { _ in
+                    AxisGridLine().foregroundStyle(Color.secondary.opacity(0.2))
+                    AxisValueLabel()
+                }
+            }
+            .frame(height: 150)
+            Text("Average \(avgKcal) kcal · \(avgProtein) g protein a day")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+        .padding(.vertical, 8)
     }
 
     private var pastDays: [(day: Date, kcal: Double, protein: Double)] {
         let cal = Calendar.current
-        let start = cal.date(byAdding: .day, value: -7, to: cal.startOfDay(for: .now)) ?? .now
+        let start = cal.day(-7, from: .now)
         let older = mine.filter { !cal.isDateInToday($0.date) && $0.date >= start }
         let grouped = Dictionary(grouping: older) { cal.startOfDay(for: $0.date) }
         return grouped.map { (day: $0.key, kcal: $0.value.reduce(0) { $0 + $1.calories },
@@ -207,7 +317,9 @@ struct FoodView: View {
 enum FoodTargets {
     /// Rough surplus for slow lean gain: about 17 kcal per lb of body weight (≈ 2,300 at 137 lb), at least 2,500.
     /// Gaining: about 17 kcal per lb (at least 2,500). Losing: about 12 kcal per lb (at least 1,600). Maintaining: 15.
-    static func suggestedCalories(bodyWeight: Double?, goal: Double?) -> Double {
+    /// When setup gave height and age, the calculated target (TargetMath) is used instead.
+    static func suggestedCalories(person: Person? = nil, bodyWeight: Double?, goal: Double?) -> Double {
+        if let c = person?.calculatedCalories(bodyWeight: bodyWeight) { return c }
         let bw = bodyWeight ?? 140
         let perLb: Double
         if let goal, goal < bw - 1 { perLb = 12 } else if let goal, goal > bw + 1 { perLb = 17 } else { perLb = 15 }
@@ -215,8 +327,9 @@ enum FoodTargets {
         return perLb == 17 ? max(2500, raw) : max(1600, raw)
     }
 
-    static func suggestedProtein(goal: Double?, bodyWeight: Double?) -> Double {
-        ((goal ?? bodyWeight ?? 150) * 0.8 / 5).rounded() * 5
+    static func suggestedProtein(person: Person? = nil, goal: Double?, bodyWeight: Double?) -> Double {
+        if let person, person.height != nil, let bw = bodyWeight { return TargetMath.protein(weightLb: bw, goalLb: goal) }
+        return ((goal ?? bodyWeight ?? 150) * 0.8 / 5).rounded() * 5
     }
 }
 
@@ -247,13 +360,22 @@ struct MealRow: View {
 
 // MARK: - Logging a meal
 
+/// A photo of the meal being logged.
+struct MealPhoto: Identifiable {
+    /// More would only make the estimate slower.
+    static let most = 6
+    let id = UUID()
+    let image: UIImage
+}
+
 struct MealLogSheet: View {
     let person: Person
+    @State var photos: [MealPhoto] = []
     @Environment(\.modelContext) private var context
     @Environment(\.dismiss) private var dismiss
 
-    @State private var image: UIImage?
-    @State private var pickerItem: PhotosPickerItem?
+    @State private var picked: [PhotosPickerItem] = []
+    @State private var addingPhotos = false
     @State private var showCamera = false
     @State private var showBarcode = false
     @State private var lookingUp = false
@@ -270,18 +392,13 @@ struct MealLogSheet: View {
     @State private var mCarbs = ""
     @State private var mFat = ""
 
-    private var hasKey: Bool { !(Keychain.get(Keychain.claudeAccount) ?? "").isEmpty }
+    private var hasKey: Bool { Keychain.claudeKey != nil }
 
     var body: some View {
         NavigationStack {
             Form {
                 Section {
-                    if let image {
-                        Image(uiImage: image).resizable().scaledToFit()
-                            .frame(maxHeight: 220)
-                            .frame(maxWidth: .infinity)
-                            .clipShape(RoundedRectangle(cornerRadius: 12))
-                    }
+                    if !photos.isEmpty { MealPhotoStrip(photos: $photos) }
                     HStack {
                         if UIImagePickerController.isSourceTypeAvailable(.camera) {
                             Button {
@@ -291,11 +408,13 @@ struct MealLogSheet: View {
                             }
                             .buttonStyle(.bordered)
                         }
-                        PhotosPicker(selection: $pickerItem, matching: .images) {
-                            Label("Choose photo", systemImage: "photo")
+                        PhotosPicker(selection: $picked, maxSelectionCount: max(1, MealPhoto.most - photos.count),
+                                     selectionBehavior: .ordered, matching: .images) {
+                            Label(addingPhotos ? "Adding…" : "Add photos", systemImage: "photo.on.rectangle")
                         }
                         .buttonStyle(.bordered)
                     }
+                    .disabled(addingPhotos || photos.count >= MealPhoto.most)
                     if BarcodeScanner.isAvailable {
                         Button {
                             showBarcode = true
@@ -309,7 +428,7 @@ struct MealLogSheet: View {
                         .disabled(lookingUp)
                     }
                 } footer: {
-                    Text("Scan packaged food for exact label numbers, or use a photo so Claude can judge portion sizes.")
+                    Text("Scan packaged food for exact label numbers, or add up to \(MealPhoto.most) photos so Claude can judge portion sizes: each dish, or the same one from another side.")
                 }
 
                 Section("What's in it?") {
@@ -324,20 +443,25 @@ struct MealLogSheet: View {
                         } label: {
                             HStack {
                                 if estimating { ProgressView().padding(.trailing, 6) }
-                                Text(estimating ? "Estimating…" : (items.isEmpty ? "Estimate with Claude" : "Estimate again"))
+                                Text(estimating ? "Estimating…" : (items.allSatisfy(\.isScanned) ? "Estimate with Claude" : "Estimate again"))
                                     .bold()
                             }
                             .frame(maxWidth: .infinity)
+                            // The line under it goes all the way across instead of starting at the centered text.
+                            .alignmentGuide(.listRowSeparatorLeading) { _ in 0 }
                         }
-                        .disabled(estimating || (image == nil && details.trimmingCharacters(in: .whitespaces).isEmpty))
+                        .disabled(estimating || addingPhotos || (photos.isEmpty && details.trimmingCharacters(in: .whitespaces).isEmpty))
                         if !hasKey {
-                            Text("Add your Claude API key with the gear on the Food tab to use photo estimates.")
+                            Text("Add your Claude API key in Profile → Settings to use photo estimates.")
                                 .font(.caption).foregroundStyle(.secondary)
                         }
                         if let error {
                             Text(error).font(.caption).foregroundStyle(.red)
                         }
                     }
+                } else if let error {
+                    // A photo or barcode can fail here too.
+                    Section { Text(error).font(.caption).foregroundStyle(.red) }
                 }
 
                 if !items.isEmpty && !manual { resultSections }
@@ -369,14 +493,13 @@ struct MealLogSheet: View {
                 .ignoresSafeArea()
             }
             .fullScreenCover(isPresented: $showCamera) {
-                CameraPicker(image: $image, isPresented: $showCamera).ignoresSafeArea()
+                CameraPicker(isPresented: $showCamera) { add($0) }.ignoresSafeArea()
             }
-            .onChange(of: pickerItem) { _, item in
-                Task {
-                    if let data = try? await item?.loadTransferable(type: Data.self), let img = UIImage(data: data) {
-                        image = img
-                    }
-                }
+            .onChange(of: picked) { _, items in
+                guard !items.isEmpty else { return }
+                // Empty again, so the next pick adds to these instead of starting over.
+                picked = []
+                Task { await load(items) }
             }
         }
     }
@@ -451,31 +574,62 @@ struct MealLogSheet: View {
         }
     }
 
-    private var canSave: Bool {
-        manual ? Double(mKcal) != nil : !items.isEmpty
+    private func add(_ image: UIImage) {
+        guard photos.count < MealPhoto.most else { return }
+        let small = NutritionService.resized(image, maxSide: NutritionService.photoSide)
+        withAnimation(Design.spring) { photos.append(MealPhoto(image: small)) }
     }
+
+    /// Adds the photos picked, in the order they were picked. One that can't be read doesn't stop the others.
+    private func load(_ items: [PhotosPickerItem]) async {
+        addingPhotos = true
+        error = nil
+        defer { addingPhotos = false }
+        var missed = 0
+        for item in items {
+            let data = try? await item.loadTransferable(type: Data.self)
+            // Made smaller right away and off the main thread: six full-size photos would take a lot of memory.
+            let image = await Task.detached(priority: .userInitiated) { () -> UIImage? in
+                guard let data, let full = UIImage(data: data) else { return nil }
+                return NutritionService.resized(full, maxSide: NutritionService.photoSide)
+            }.value
+            if let image { add(image) } else { missed += 1 }
+        }
+        if missed > 0 { error = missed == 1 ? "One photo couldn't be opened." : "\(missed) photos couldn't be opened." }
+    }
+
+    private var canSave: Bool {
+        manual ? typed(mKcal) != nil : !items.isEmpty
+    }
+
+    private func typed(_ text: String) -> Double? { Typed.number(text).map { max(0, $0) } }
 
     private func estimate() async {
         estimating = true
         error = nil
         defer { estimating = false }
         do {
-            let e = try await NutritionService.estimate(image: image, description: details)
-            items = e.items
+            // What was scanned has exact numbers, so it stays, and Claude only looks at the rest.
+            let scanned = items.filter(\.isScanned)
+            let e = try await NutritionService.estimate(images: photos.map(\.image), description: details,
+                                                        scanned: scanned.map(\.name))
+            // Taken again: another barcode can have been scanned, or one removed, in the meantime.
+            items = items.filter(\.isScanned) + e.items
             notes = e.notes
-            if mealName.isEmpty { mealName = e.name }
+            if mealName.isEmpty || scanned.contains(where: { $0.name == mealName }) { mealName = e.name }
         } catch {
             self.error = error.localizedDescription
         }
     }
 
     private func save() {
-        let thumb = image.flatMap { NutritionService.resized($0, maxSide: 400).jpegData(compressionQuality: 0.6) }
+        // The first photo stands for the meal in the list.
+        let thumb = photos.first.flatMap { NutritionService.resized($0.image, maxSide: 400).jpegData(compressionQuality: 0.6) }
         let entry: FoodEntry
         if manual {
             entry = FoodEntry(personID: person.id, name: mealName.isEmpty ? "Meal" : mealName,
-                              calories: Double(mKcal) ?? 0, protein: Double(mProtein) ?? 0,
-                              carbs: Double(mCarbs) ?? 0, fat: Double(mFat) ?? 0, photo: thumb)
+                              calories: typed(mKcal) ?? 0, protein: typed(mProtein) ?? 0,
+                              carbs: typed(mCarbs) ?? 0, fat: typed(mFat) ?? 0, photo: thumb)
         } else {
             let json = (try? JSONEncoder().encode(items)).flatMap { String(data: $0, encoding: .utf8) } ?? "[]"
             entry = FoodEntry(personID: person.id, name: mealName.isEmpty ? "Meal" : mealName,
@@ -490,10 +644,59 @@ struct MealLogSheet: View {
     }
 }
 
+/// The meal's photos side by side, each with a button to take it out again. A single one is shown larger.
+struct MealPhotoStrip: View {
+    @Binding var photos: [MealPhoto]
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if photos.count == 1, let only = photos.first {
+                photo(only, 1)
+                    .frame(maxWidth: .infinity)
+            } else {
+                ScrollView(.horizontal) {
+                    HStack(spacing: 10) {
+                        ForEach(Array(photos.enumerated()), id: \.element.id) { index, p in photo(p, index + 1) }
+                    }
+                }
+                .scrollIndicators(.hidden)
+                Text("\(photos.count) of \(MealPhoto.most) photos").font(.caption).foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private func photo(_ p: MealPhoto, _ number: Int) -> some View {
+        let single = photos.count == 1
+        return Group {
+            if single {
+                Image(uiImage: p.image).resizable().scaledToFit().frame(maxHeight: 220)
+            } else {
+                Image(uiImage: p.image).resizable().scaledToFill().frame(width: 120, height: 120)
+            }
+        }
+        .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .accessibilityLabel(single ? "Photo of the meal" : "Photo \(number) of the meal")
+        .overlay(alignment: .topTrailing) {
+            Button {
+                withAnimation(Design.spring) { photos.removeAll { $0.id == p.id } }
+            } label: {
+                Image(systemName: "xmark.circle.fill")
+                    .font(.title2)
+                    .symbolRenderingMode(.palette)
+                    .foregroundStyle(.white, .black.opacity(0.55))
+                    .padding(6)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.borderless)
+            .accessibilityLabel(single ? "Remove photo" : "Remove photo \(number)")
+        }
+    }
+}
+
 /// Wraps the system camera.
 struct CameraPicker: UIViewControllerRepresentable {
-    @Binding var image: UIImage?
     @Binding var isPresented: Bool
+    let onPhoto: (UIImage) -> Void
 
     func makeUIViewController(context: Context) -> UIImagePickerController {
         let picker = UIImagePickerController()
@@ -512,7 +715,7 @@ struct CameraPicker: UIViewControllerRepresentable {
 
         func imagePickerController(_ picker: UIImagePickerController,
                                    didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey: Any]) {
-            parent.image = info[.originalImage] as? UIImage
+            if let image = info[.originalImage] as? UIImage { parent.onPhoto(image) }
             parent.isPresented = false
         }
 
@@ -545,30 +748,13 @@ struct FoodSettingsSheet: View {
                 HealthSettingsSection()
 
                 Section {
-                    if hasKey {
-                        Label("API key saved on this phone", systemImage: "checkmark.seal.fill").foregroundStyle(.green)
-                        Button("Remove key", role: .destructive) {
-                            Keychain.set(nil, for: Keychain.claudeAccount)
-                            hasKey = false
-                        }
-                    } else {
-                        SecureField("Paste your Claude API key", text: $apiKey)
-                            .textInputAutocapitalization(.never)
-                            .autocorrectionDisabled()
-                        Button("Save key") {
-                            Keychain.set(apiKey.trimmingCharacters(in: .whitespacesAndNewlines), for: Keychain.claudeAccount)
-                            apiKey = ""
-                            hasKey = true
-                        }
-                        .disabled(apiKey.trimmingCharacters(in: .whitespaces).isEmpty)
+                    NavigationLink {
+                        AppSettingsView()
+                    } label: {
+                        LabeledContent("Claude key", value: hasKey ? "Saved" : "Not set")
                     }
-                    Picker("Model", selection: $model) {
-                        ForEach(NutritionSettings.models, id: \.id) { Text($0.label).tag($0.id) }
-                    }
-                } header: {
-                    Text("Claude")
                 } footer: {
-                    Text("Create a key at console.anthropic.com → API Keys. It's stored in this phone's Keychain and only sent to Anthropic. Each estimate costs about a cent or less.")
+                    Text("Meal photo estimates use Claude. The key and model are in Profile → Settings, shared by everything that uses Claude.")
                 }
 
                 Section {
@@ -588,9 +774,9 @@ struct FoodSettingsSheet: View {
                     numberRow("Calories", $calories, placeholder: "\(Int(suggestedCalories))")
                     numberRow("Protein (g)", $protein, placeholder: "\(Int(suggestedProtein))")
                 } header: {
-                    Text("\(person.name)'s daily targets")
+                    Text(person.whose("daily targets"))
                 } footer: {
-                    Text("Leave blank to use the suggested target for your goal (\(Int(suggestedCalories)) kcal and \(Int(suggestedProtein)) g protein, based on your body weight and goal). If the scale isn’t moving the right way after 2 weeks, adjust by about 250 kcal.")
+                    Text("Leave blank to use the suggested target for your goal (\(Int(suggestedCalories)) kcal and \(Int(suggestedProtein)) g protein, based on your body weight, goal, and the height, age and training days from setup). If the scale isn’t moving the right way after 2 weeks, adjust by about 250 kcal.")
                 }
             }
             .scrollDismissesKeyboard(.immediately)
@@ -599,14 +785,15 @@ struct FoodSettingsSheet: View {
             .toolbar {
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Done") {
-                        person.calorieTarget = Double(calories)
-                        person.proteinTarget = Double(protein)
+                        // Blank or 0 goes back to the suggested target.
+                        person.calorieTarget = Typed.number(calories).flatMap { $0 > 0 ? $0 : nil }
+                        person.proteinTarget = Typed.number(protein).flatMap { $0 > 0 ? $0 : nil }
                         dismiss()
                     }
                 }
             }
             .onAppear {
-                hasKey = !(Keychain.get(Keychain.claudeAccount) ?? "").isEmpty
+                hasKey = Keychain.claudeKey != nil
                 calories = person.calorieTarget.map { "\(Int($0))" } ?? ""
                 protein = person.proteinTarget.map { "\(Int($0))" } ?? ""
             }

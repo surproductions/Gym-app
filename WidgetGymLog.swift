@@ -16,14 +16,20 @@ struct GymProvider: TimelineProvider {
     }
 
     func getTimeline(in context: Context, completion: @escaping (Timeline<GymEntry>) -> Void) {
-        let cal = Calendar.current
-        let now = Date.now
-        let tomorrow = cal.startOfDay(for: cal.date(byAdding: .day, value: 1, to: now) ?? now)
-        // Refresh at midnight so "done today" rolls over to the next workout.
-        let snap = WidgetSnapshot.load()
-        completion(Timeline(entries: [GymEntry(date: now, snap: snap), GymEntry(date: tomorrow, snap: snap)],
-                            policy: .after(tomorrow)))
+        let snap = WidgetSnapshot.load(), dates = Self.dates(from: .now)
+        completion(Timeline(entries: dates.map { GymEntry(date: $0, snap: snap) }, policy: .after(dates[1])))
     }
+
+    /// Now, and at midnight, so "done today" rolls over to the next workout.
+    static func dates(from now: Date) -> [Date] {
+        let cal = Calendar.current
+        return [now, cal.day(1, from: now)]
+    }
+}
+
+extension View {
+    /// Widgets don't grow with their text and can't be scrolled: anything bigger than this would only be cut off.
+    func widgetText() -> some View { dynamicTypeSize(...DynamicTypeSize.xxLarge) }
 }
 
 /// What the widget should show for the entry's date.
@@ -33,7 +39,6 @@ struct WidgetDisplay {
     let color: Color
     let statusText: String
     let statusIcon: String
-    let nextShort: String?
     let weekDone: Int
     let weekTarget: Int
 
@@ -50,16 +55,15 @@ struct WidgetDisplay {
             case .inProgress: statusText = "In progress"; statusIcon = "timer"
             case .none: statusText = "Up next"; statusIcon = "arrow.right.circle"
             }
-            nextShort = s.status == .inProgress ? nil : s.nextShort
         } else {
-            short = s.nextShort
-            title = s.nextTitle
-            color = DayPalette.color(s.nextColor)
-            statusText = "Up next · \(s.nextCount) exercises"
+            let next = s.next(on: date)
+            short = next.short
+            title = next.title
+            color = DayPalette.color(next.color)
+            statusText = "Up next" + (next.count == 0 ? "" : " · \(next.count) exercise\(next.count == 1 ? "" : "s")")
             statusIcon = "arrow.right.circle"
-            nextShort = nil
         }
-        let sameWeek = cal.isDate(s.weekStart, equalTo: date, toGranularity: .weekOfYear)
+        let sameWeek = cal.isDate(s.statusDay, equalTo: date, toGranularity: .weekOfYear)
         weekDone = sameWeek ? s.weekDone : 0
         weekTarget = s.weekTarget
     }
@@ -84,6 +88,7 @@ struct GymWidgetView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             }
         }
+        .widgetText()
         .containerBackground(for: .widget) {
             LinearGradient(colors: [Color(red: 0.13, green: 0.16, blue: 0.20),
                                     Color(red: 0.05, green: 0.06, blue: 0.08)],
@@ -106,6 +111,7 @@ struct GymWidgetView: View {
                 .font(.caption2.weight(.semibold))
                 .foregroundStyle(.white.opacity(0.85))
                 .lineLimit(1)
+                .minimumScaleFactor(0.55)
             Spacer(minLength: 0)
             weekDots(d)
         }
@@ -132,8 +138,9 @@ struct GymWidgetView: View {
                     .font(.caption)
                     .foregroundStyle(.white.opacity(0.7))
                     .lineLimit(1)
+                    .minimumScaleFactor(0.7)
                 Spacer(minLength: 0)
-                WaterRow(water: WidgetWater(entry.snap))
+                WaterRow(water: WidgetWater(entry.snap, at: entry.date))
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         }
@@ -147,6 +154,7 @@ struct GymWidgetView: View {
                     .frame(width: 10, height: 10)
             }
         }
+        .accessibilityElement()
         .accessibilityLabel("\(d.weekDone) of \(d.weekTarget) workouts this week")
     }
 }
@@ -161,15 +169,5 @@ struct GymLogWidget: Widget {
         .configurationDisplayName("Gym Log")
         .description("Today's workout and how many days you've been this week.")
         .supportedFamilies([.systemSmall, .systemMedium])
-    }
-}
-
-@main
-struct GymLogWidgetBundle: WidgetBundle {
-    var body: some Widget {
-        GymLogWidget()
-        WaterWidget()
-        WorkoutWidget()
-        WorkoutLiveActivity()
     }
 }

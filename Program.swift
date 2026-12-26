@@ -14,70 +14,49 @@ struct Exercise: Identifiable, Codable, Hashable {
     var rest: Int
     /// how much to add when it's time to go up
     var step: Double
-    /// Machine-assisted moves (assisted pull-up/dip): less weight = stronger. nil = guess from the name.
+    /// With `weighted`, says what the weight means (see `load`). true = a machine or band helps, so less weight is
+    /// harder; nil = nobody has picked, so the name decides.
     var assisted: Bool? = nil
     /// Muscle groups this works, for weekly volume. nil = use the built-in guess.
     var muscles: [String]? = nil
 
     var scheme: String { "\(sets) × \(reps)" }
 
-    var isAssisted: Bool { assisted ?? name.lowercased().contains("assisted") }
-
     var muscleGroups: [Muscle] {
         if let muscles { return muscles.compactMap(Muscle.init(rawValue:)) }
-        return Muscle.guess(id: id, name: name)
+        let guess = Muscle.guess(id: id, name: name)
+        // A custom exercise the name doesn't give away: use the muscles Claude listed with its animation.
+        if guess.isEmpty, let fromAI = AIMoves.shared.muscles(named: name) { return fromAI }
+        return guess
     }
 
-    /// Time-based holds (plank, carries) log seconds instead of reps.
-    var isTimed: Bool { reps.range(of: #"\d\s*s\b"#, options: .regularExpression) != nil }
+    /// Time-based holds (plank, carries) log seconds instead of reps: a number with an "s" after it ("45 s", "30–60s").
+    /// It's asked for every set in the history when records are worked out, so it just reads through the letters;
+    /// with a regular expression, ticking off the last exercise held the app up.
+    var isTimed: Bool {
+        var found = 0   // 1 after a number (and spaces), 2 after the "s" that follows it
+        for c in reps.unicodeScalars {
+            let digit = c.isASCII ? ("0"..."9").contains(c) : c.properties.numericType == .decimal
+            if found == 2 {
+                // "45 sets" isn't a time: the "s" has to end the word.
+                if !digit && c != "_" && !c.properties.isAlphabetic { return true }
+                found = 0
+            }
+            if digit { found = 1 } else if found == 1, c == "s" { found = 2 } else if found == 1, c.properties.isWhitespace { continue } else { found = 0 }
+        }
+        return found == 2
+    }
 
     /// Highest rep number in the target ("6–8" → 8, "10 / leg" → 10). nil for timed or "max" targets.
     var repTop: Int? {
         if isTimed { return nil }
-        return reps.split(whereSeparator: { !$0.isNumber }).compactMap { Int($0) }.max()
+        return reps.split(whereSeparator: { !$0.isNumber }).compactMap { Typed.whole(String($0), digits: 4) }.max()
     }
 
     static func custom(name: String) -> Exercise {
+        // Weighted unless the name says it's a bodyweight move; the program editor can change it.
         Exercise(id: "x-" + UUID().uuidString.prefix(8).lowercased(), name: name, sets: 3, reps: "8–12",
-                 weighted: true, rest: 90, step: 5)
-    }
-}
-
-enum Muscle: String, CaseIterable, Codable, Identifiable {
-    case chest = "Chest", back = "Back", shoulders = "Shoulders", biceps = "Biceps", triceps = "Triceps"
-    case quads = "Quads", hamstrings = "Hamstrings", glutes = "Glutes", core = "Core", forearms = "Forearms"
-    var id: String { rawValue }
-
-    /// Built-in program exercises, then keywords for anything custom.
-    static func guess(id: String, name: String) -> [Muscle] {
-        let known: [String: [Muscle]] = [
-            "bench": [.chest, .triceps, .shoulders], "ohp": [.shoulders, .triceps], "incdb": [.chest, .shoulders],
-            "pushdown": [.triceps], "hang": [.core], "pullup": [.back, .biceps], "row": [.back, .biceps],
-            "facepull": [.shoulders, .back], "curl": [.biceps], "plank": [.core], "squat": [.quads, .glutes],
-            "rdl": [.hamstrings, .glutes], "lunge": [.quads, .glutes], "abwheel": [.core], "sideplank": [.core],
-            "dips": [.triceps, .chest], "chin": [.back, .biceps], "dbohp": [.shoulders, .triceps],
-            "dbrow": [.back, .biceps], "lateral": [.shoulders], "carry": [.forearms, .core],
-            "seatedpress": [.shoulders, .triceps], "cablelat": [.shoulders], "ezcurl": [.biceps],
-            "cgpush": [.triceps, .chest], "inclinecurl": [.biceps], "ohext": [.triceps],
-            "legraise5": [.core], "crunch5": [.core],
-        ]
-        if let m = known[id] { return m }
-        let n = name.lowercased()
-        let rules: [(String, [Muscle])] = [
-            ("bench", [.chest, .triceps]), ("chest", [.chest]), ("fly", [.chest]), ("push-up", [.chest, .triceps]),
-            ("pushup", [.chest, .triceps]), ("dip", [.triceps, .chest]), ("pull", [.back, .biceps]),
-            ("chin", [.back, .biceps]), ("row", [.back, .biceps]), ("lat", [.back]), ("shoulder", [.shoulders]),
-            ("press", [.shoulders, .triceps]), ("raise", [.shoulders]), ("rear delt", [.shoulders]),
-            ("curl", [.biceps]), ("tricep", [.triceps]), ("extension", [.triceps]), ("skull", [.triceps]),
-            ("squat", [.quads, .glutes]), ("leg press", [.quads, .glutes]), ("lunge", [.quads, .glutes]),
-            ("split", [.quads, .glutes]), ("step-up", [.quads, .glutes]), ("deadlift", [.hamstrings, .glutes, .back]),
-            ("rdl", [.hamstrings, .glutes]), ("leg curl", [.hamstrings]), ("hip thrust", [.glutes]),
-            ("glute", [.glutes]), ("calf", [.quads]), ("plank", [.core]), ("crunch", [.core]), ("ab", [.core]),
-            ("leg raise", [.core]), ("l-sit", [.core]), ("hollow", [.core]), ("carry", [.forearms, .core]),
-        ]
-        var out: [Muscle] = []
-        for (key, ms) in rules where n.contains(key) { for m in ms where !out.contains(m) { out.append(m) } }
-        return out
+                 weighted: LoadKind.guess(name) != .added, rest: 90, step: 5)
     }
 }
 
@@ -96,9 +75,48 @@ final class ProgramStore {
     private static let key = "programV1"
     private static let extrasKey = "programExtrasV1"
 
-    var days: [WorkoutDay] { didSet { save() } }
+    var days: [WorkoutDay] { didSet { keepRemoved(from: oldValue); save() } }
     /// Exercises used as swaps that aren't in the program, kept so their history and charts stay.
     var extras: [Exercise] { didSet { save() } }
+
+    /// Days and exercises that were in the program before (another plan, deleted, reset): past workouts keep their
+    /// name, and what was logged on those exercises stays in Progress.
+    struct Past: Codable, Equatable {
+        var days: [WorkoutDay] = []
+        var exercises: [Exercise] = []
+    }
+    private static let pastKey = "programPastV1"
+    private(set) var past = Past()
+
+    private func keepRemoved(from old: [WorkoutDay]) {
+        let dayIDs = Set(days.map(\.id)), exerciseIDs = Set(days.flatMap(\.exercises).map(\.id))
+        var new = past
+        for d in old where !dayIDs.contains(d.id) {
+            new.days.removeAll { $0.id == d.id }
+            new.days.append(d)
+        }
+        for e in old.flatMap(\.exercises) where !exerciseIDs.contains(e.id) {
+            new.exercises.removeAll { $0.id == e.id }
+            new.exercises.append(e)
+        }
+        setPast(new)
+    }
+
+    /// Adds what a backup kept, without replacing anything this phone knows.
+    func mergePast(_ other: Past) {
+        var new = past
+        new.days += other.days.filter { d in !(days + past.days).contains { $0.id == d.id } }
+        new.exercises += other.exercises.filter { e in
+            !(days.flatMap(\.exercises) + extras + past.exercises).contains { $0.id == e.id }
+        }
+        setPast(new)
+    }
+
+    func setPast(_ new: Past) {
+        guard new != past else { return }
+        past = new
+        if let data = try? JSONEncoder().encode(new) { UserDefaults.standard.set(data, forKey: Self.pastKey) }
+    }
 
     private init() {
         let d = UserDefaults.standard
@@ -116,6 +134,9 @@ final class ProgramStore {
             extras = saved
         } else {
             extras = []
+        }
+        if let data = d.data(forKey: Self.pastKey), let saved = try? JSONDecoder().decode(Past.self, from: data) {
+            past = saved
         }
 
         // One-time move to the 5-day, Monday–Friday split.
@@ -137,16 +158,63 @@ final class ProgramStore {
 
     func resetToDefault() { days = ProgramStore.defaultDays }
 
+    /// The same exercise can be on several days: they all change together.
+    func setLoad(_ kind: LoadKind, exercise id: String) {
+        var new = days
+        for d in new.indices {
+            for e in new[d].exercises.indices where new[d].exercises[e].id == id { new[d].exercises[e].load = kind }
+        }
+        if new != days { days = new }
+        for i in extras.indices where extras[i].id == id && extras[i].load != kind { extras[i].load = kind }
+    }
+
+    /// Its name, muscles and weight jumps are about the exercise, not the day: an edit counts on every day it's on.
+    /// Sets, reps and rest are each day's own.
+    func matchOtherDays(_ ex: Exercise) {
+        var new = days
+        for d in new.indices {
+            for e in new[d].exercises.indices where new[d].exercises[e].id == ex.id {
+                new[d].exercises[e].name = ex.name
+                new[d].exercises[e].muscles = ex.muscles
+                new[d].exercises[e].step = ex.step
+            }
+        }
+        if new != days { days = new }
+    }
+
+    /// Swaps an exercise for another from now on, on every day it's on (a 6-day split has some on two). A day that has
+    /// the other one already keeps both as they are.
+    func replace(_ slot: Exercise, with choice: Exercise) {
+        guard choice.id != slot.id else { return }
+        var new = days
+        for d in new.indices where !new[d].exercises.contains(where: { $0.id == choice.id }) {
+            for e in new[d].exercises.indices where new[d].exercises[e].id == slot.id {
+                var updated = choice
+                updated.sets = new[d].exercises[e].sets
+                new[d].exercises[e] = updated
+            }
+        }
+        guard new != days else { return }
+        days = new
+        extras.removeAll { $0.id == choice.id }
+        // Keep the old exercise's history visible.
+        if !new.contains(where: { $0.exercises.contains { $0.id == slot.id } }), !extras.contains(where: { $0.id == slot.id }) {
+            extras.append(slot)
+        }
+    }
+
     /// Finds an existing exercise by name (program or extras) or creates a new extra for it.
     func exerciseNamed(_ name: String, like template: Exercise) -> Exercise {
         let trimmed = name.trimmingCharacters(in: .whitespaces)
-        if let e = (days.flatMap(\.exercises) + extras).first(where: { $0.name.lowercased() == trimmed.lowercased() }) {
+        if let e = (days.flatMap(\.exercises) + extras + past.exercises)
+            .first(where: { $0.name.lowercased() == trimmed.lowercased() }) {
             return e
         }
         var e = Exercise.custom(name: trimmed)
         e.sets = template.sets
         e.reps = template.reps
-        e.weighted = template.weighted
+        // The name says what the weight means when it can; otherwise it's like the exercise it stands in for.
+        if LoadKind.guess(trimmed) == nil { e.weighted = template.weighted }
         e.rest = template.rest
         e.step = template.step
         extras.append(e)
@@ -234,23 +302,53 @@ final class ProgramStore {
 enum Program {
     static var days: [WorkoutDay] { ProgramStore.shared.days }
 
-    /// Every exercise the app knows, including swaps no longer in the program.
+    /// Every exercise the app knows, including swaps and ones no longer in the program.
     static var allExercises: [Exercise] {
+        let store = ProgramStore.shared
+        var seen = Set<String>()
+        return (store.days.flatMap(\.exercises) + store.extras + store.past.exercises + builtIn)
+            .filter { seen.insert($0.id).inserted }
+    }
+
+    /// The ones in use: the program's, swaps and the travel versions.
+    static var usedExercises: [Exercise] {
         var seen = Set<String>()
         return (ProgramStore.shared.days.flatMap(\.exercises) + ProgramStore.shared.extras + TravelCatalog.all)
             .filter { seen.insert($0.id).inserted }
     }
 
+    /// The ones that come with the app: every plan's and the travel versions.
+    private static let builtIn: [Exercise] = PlanLibrary.all.flatMap(\.days).flatMap(\.exercises) + TravelCatalog.all
+    private static let builtInByID = Dictionary(builtIn.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+
     static func day(_ id: String) -> WorkoutDay {
         days.first { $0.id == id } ?? days.first ?? ProgramStore.defaultDays[0]
     }
 
-    static func index(of id: String) -> Int {
-        days.firstIndex { $0.id == id } ?? 0
+    /// The day a workout was, also when that day isn't in the program any more (`day` gives the first one then, and
+    /// every workout from before a plan switch had that day's name).
+    static func day(of s: Session) -> WorkoutDay {
+        if let known = pastDay(s.dayID) { return known }
+        return s.isFinished ? WorkoutDay(id: s.dayID, short: "Workout", title: "Workout", exercises: []) : day(s.dayID)
     }
 
+    /// A day by id: this program's, one it had before or another plan's. nil when nothing has it.
+    static func pastDay(_ id: String) -> WorkoutDay? {
+        days.first { $0.id == id } ?? ProgramStore.shared.past.days.first { $0.id == id }
+            ?? PlanLibrary.all.lazy.flatMap(\.days).first { $0.id == id }
+    }
+
+    /// Its place in the program, for its number and colour (in its own plan, for a day from another one).
+    static func index(of id: String) -> Int {
+        days.firstIndex { $0.id == id }
+            ?? PlanLibrary.all.lazy.compactMap { $0.days.firstIndex { $0.id == id } }.first ?? 0
+    }
+
+    /// The same exercise `allExercises` has, without making the whole list: it's asked for once per logged set.
     static func exercise(_ id: String) -> Exercise? {
-        allExercises.first { $0.id == id }
+        let store = ProgramStore.shared
+        for d in store.days { if let e = d.exercises.first(where: { $0.id == id }) { return e } }
+        return store.extras.first { $0.id == id } ?? store.past.exercises.first { $0.id == id } ?? builtInByID[id]
     }
 }
 
@@ -266,7 +364,57 @@ extension Calendar {
     }
 }
 
+/// Weights are always stored in pounds; this shows and reads them in the unit picked in Settings.
+enum Units {
+    static let key = "useKilograms"
+    static let lbPerKg = 2.2046226218
+
+    static var isKg: Bool { UserDefaults.standard.bool(forKey: key) }
+    /// "lb" or "kg".
+    static var unit: String { isKg ? "kg" : "lb" }
+    /// A stored pound value in the display unit.
+    static func show(_ lb: Double) -> Double { isKg ? lb / lbPerKg : lb }
+    /// A value typed in the display unit, back to pounds for storage.
+    static func toLb(_ shown: Double) -> Double { isKg ? shown * lbPerKg : shown }
+    /// The −/+ step on weight controls, in the display unit.
+    static func stepShown(forLbStep lb: Double) -> Double {
+        isKg ? kgStep(lb) : (lb < 5 ? lb : 5)
+    }
+    /// The step auto-progression adds, in pounds (2.5 kg rather than 5 lb when using kilograms).
+    static func progressionStepLb(_ lb: Double) -> Double {
+        isKg ? toLb(kgStep(lb)) : lb
+    }
+    /// 2.5 lb → 1.25 kg, 5 lb → 2.5 kg, 10 lb → 5 kg.
+    private static func kgStep(_ lb: Double) -> Double { lb < 5 ? 1.25 : (lb < 10 ? 2.5 : 5) }
+    /// Text typed in the display unit, as pounds (nil if it isn't a number).
+    static func parse(_ text: String) -> Double? { Typed.number(text).map(toLb) }
+    /// The same for something that can't be 0, like body weight or a goal.
+    static func parseAboveZero(_ text: String) -> Double? { parse(text).flatMap { $0 > 0 ? $0 : nil } }
+
+    // Distances are kept in miles. Kilograms in Settings means kilometers too, like centimeters for height.
+    static let kmPerMile = 1.609344
+    static var distance: String { isKg ? "km" : "mi" }
+    static func showDistance(_ miles: Double) -> Double { isKg ? miles * kmPerMile : miles }
+    static func toMiles(_ shown: Double) -> Double { isKg ? shown / kmPerMile : shown }
+}
+
+/// A stored (pound) weight as text in the display unit: "135" or "61.2". Quarters keep both decimals ("11.25"), since
+/// that's how small plates add up: rounded, each tap of + would drift a little further off.
 func formatWeight(_ value: Double?) -> String {
+    guard let lb = value else { return "" }
+    let shown = Units.show(lb), quarter = (shown * 4).rounded() / 4
+    return formatNumber(abs(shown - quarter) < 0.005 ? quarter : (shown * 10).rounded() / 10)
+}
+
+/// A number with only the decimals it needs, two at most: "5", "2.5", "1.25".
+func formatNumber(_ v: Double) -> String {
+    let hundredths = Int((v * 100).rounded())
+    if hundredths % 100 == 0 { return String(hundredths / 100) }
+    return String(format: hundredths % 10 == 0 ? "%.1f" : "%.2f", Double(hundredths) / 100)
+}
+
+/// A weight in pounds, whatever the display unit (for text sent to Claude and spreadsheet exports, which say "lb").
+func formatPounds(_ value: Double?) -> String {
     guard let v = value else { return "" }
     return v == v.rounded() ? String(Int(v)) : String(format: "%.1f", v)
 }
@@ -295,6 +443,21 @@ func hideKeyboard() {
     UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
 }
 
+/// The day a goal weight is reached at the pace of `trend`, counted from the last weigh-in (the trend's own "now").
+/// The same everywhere it's shown. nil when it's moving away from the goal, years off, or already behind us (the last
+/// weigh-in is too old to say).
+func goalDate(_ goal: Double?, trend: (slope: Double, current: Double)?, from last: Date?, now: Date = .now) -> Date? {
+    guard let goal, let trend, let last else { return nil }
+    // Works for gaining (goal above, trending up) and losing (goal below, trending down).
+    let gaining = goal > trend.current
+    guard gaining ? trend.slope > 0.005 : trend.slope < -0.005 else { return nil }
+    let days = (goal - trend.current) / trend.slope, cal = Calendar.current
+    // Whole days on the calendar: counted in seconds, a date past the clocks going back came out a day early.
+    guard days < 3 * 365,
+          let date = cal.date(byAdding: .day, value: Int(days.rounded()), to: cal.startOfDay(for: last)) else { return nil }
+    return date >= cal.startOfDay(for: now) ? date : nil
+}
+
 /// Pounds per day from a least-squares line through recent points; also returns the fitted value at the last date.
 func weightTrend(_ points: [(date: Date, weight: Double)], days: Int = 56) -> (slope: Double, current: Double)? {
     guard let lastDate = points.last?.date,
@@ -313,15 +476,14 @@ func weightTrend(_ points: [(date: Date, weight: Double)], days: Int = 56) -> (s
     return (slope, my + slope * (lastX - mx))
 }
 
-/// How good a set is, for PRs. Assisted moves: less assistance wins, then more reps.
-/// Timed or bodyweight: more added weight, then more reps/seconds. Weighted: estimated one-rep max.
+/// How good a set is, for PRs. Bodyweight moves are on one scale from the most help, through none, to the most added
+/// weight, then more reps/seconds. Timed: more weight, then more seconds. Anything else: estimated one-rep max.
 func setScore(weight: Double, reps: Int, exercise ex: Exercise) -> Double {
-    if ex.isAssisted { return (1000 - weight) * 1000 + Double(reps) }
+    switch ex.load {
+    case .assisted: return (1000 - weight) * 1000 + Double(reps)
+    case .added: return (1000 + weight) * 1000 + Double(reps)
+    case .weight: break
+    }
     if ex.isTimed || weight <= 0 { return weight * 1000 + Double(reps) }
     return estimatedMax(weight: weight, reps: reps)
-}
-
-/// For assisted moves a drop in weight is progress.
-func isImprovement(_ change: Double, for ex: Exercise) -> Bool {
-    ex.isAssisted ? change < 0 : change > 0
 }

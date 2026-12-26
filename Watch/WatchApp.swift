@@ -6,6 +6,7 @@ import WatchKit
 struct GymLogWatchApp: App {
     @StateObject private var model = WatchModel.shared
     @StateObject private var heart = HeartTracker.shared
+    @Environment(\.scenePhase) private var scenePhase
 
     var body: some Scene {
         WindowGroup {
@@ -15,6 +16,7 @@ struct GymLogWatchApp: App {
             .environmentObject(model)
             .environmentObject(heart)
         }
+        .onChange(of: scenePhase) { _, phase in if phase == .active { model.refresh() } }
     }
 }
 
@@ -34,6 +36,12 @@ final class WatchModel: NSObject, ObservableObject, WCSessionDelegate {
         if let data = UserDefaults.standard.data(forKey: cacheKey) {
             ctx = try? JSONDecoder().decode(WatchContext.self, from: data)
         }
+        #if DEBUG
+        if FileLink.folder != nil {
+            FileLink.listen(as: "watch") { if let data = $0[WatchKeys.context] as? Data { self.apply(data) } }
+            return
+        }
+        #endif
         if WCSession.isSupported() {
             WCSession.default.delegate = self
             WCSession.default.activate()
@@ -41,7 +49,8 @@ final class WatchModel: NSObject, ObservableObject, WCSessionDelegate {
     }
 
     private func apply(_ data: Data) {
-        guard let c = try? JSONDecoder().decode(WatchContext.self, from: data) else { return }
+        guard let c = try? JSONDecoder().decode(WatchContext.self, from: data) else { return watchLog("can't read \(data.count) bytes") }
+        watchLog("got \(c.dayTitle)")
         UserDefaults.standard.set(data, forKey: cacheKey)
         DispatchQueue.main.async {
             let wasGoing = self.ctx?.inProgress ?? false
@@ -51,10 +60,48 @@ final class WatchModel: NSObject, ObservableObject, WCSessionDelegate {
         }
     }
 
+    private var lastAsked = Date.distantPast
+
+    /// On opening the app: a new day starts clean, and the iPhone is asked for what's current. It may not have been
+    /// opened since yesterday, and then this still showed yesterday's workout, all ticked off.
+    func refresh(tries: Int = 3) {
+        if let today = ctx?.onNewDay() {
+            ctx = today
+            if !today.inProgress && HeartTracker.shared.running { HeartTracker.shared.stop() }
+        }
+        #if DEBUG
+        if FileLink.folder != nil { return FileLink.send([WatchKeys.action: WatchKeys.refresh], to: "phone") }
+        #endif
+        let s = WCSession.default
+        watchLog("asking: activated \(s.activationState == .activated), reachable \(s.isReachable), companion \(s.isCompanionAppInstalled)")
+        guard s.activationState == .activated, s.isReachable, Date.now.timeIntervalSince(lastAsked) > 5 else { return }
+        lastAsked = .now
+        s.sendMessage([WatchKeys.action: WatchKeys.refresh], replyHandler: { reply in
+            if let data = reply[WatchKeys.context] as? Data { self.apply(data) }
+        }, errorHandler: { error in
+            watchLog("no answer: \(error)")
+            // The iPhone app may still have been starting up for it.
+            guard tries > 1 else { return }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 6) { self.refresh(tries: tries - 1) }
+        })
+    }
+
+    /// Logged before the link to the iPhone was up (the first moment after opening the app): sent as soon as it is.
+    private var waiting: [[String: Any]] = []
+
     /// Sends right away when the iPhone is reachable, otherwise queues it.
     func send(_ message: [String: Any]) {
         let s = WCSession.default
-        guard s.activationState == .activated else { return }
+        // When it was done and a name of its own: the iPhone may get it much later, or twice.
+        let message = message.merging([WatchKeys.date: Date.now.timeIntervalSince1970,
+                                       WatchKeys.id: UUID().uuidString]) { mine, _ in mine }
+        #if DEBUG
+        if FileLink.folder != nil { return FileLink.send(message, to: "phone") }
+        #endif
+        guard s.activationState == .activated else {
+            waiting.append(message)
+            return
+        }
         if s.isReachable {
             s.sendMessage(message, replyHandler: { _ in }, errorHandler: { _ in s.transferUserInfo(message) })
         } else {
@@ -66,27 +113,42 @@ final class WatchModel: NSObject, ObservableObject, WCSessionDelegate {
         send([WatchKeys.action: WatchKeys.logSet, WatchKeys.slotID: ex.id, WatchKeys.exerciseID: ex.exerciseID,
               WatchKeys.weight: weight, WatchKeys.reps: reps])
         // Show it right away; the iPhone sends the real numbers back.
+        var finished = false
+        var nextName: String?
         if var c = ctx, let i = c.exercises.firstIndex(where: { $0.id == ex.id }) {
             c.exercises[i].setsDone += 1
             c.exercises[i].weight = weight
             c.exercises[i].lastReps = reps
             if c.exercises[i].setsDone >= c.exercises[i].targetSets { c.exercises[i].done = true }
+            finished = c.exercises[i].done
+            if finished {
+                // The next unfinished exercise after this one (wrapping around).
+                let order = Array(c.exercises[(i + 1)...]) + Array(c.exercises[..<i])
+                nextName = order.first { !$0.done }?.name
+            }
             c.inProgress = true
+            c.updated = .now
             ctx = c
         }
         WKInterfaceDevice.current().play(.success)
-        startRest(seconds: ex.rest, label: ex.name)
+        if !finished {
+            startRest(seconds: ex.rest, label: ex.name)
+        } else if let nextName {
+            // That was the last set: the rest leads into the next exercise.
+            startRest(seconds: ex.rest, label: "Up next: \(nextName)")
+        }
         if !HeartTracker.shared.running { HeartTracker.shared.start() }
     }
 
     func addWater(_ oz: Double) {
         send([WatchKeys.action: WatchKeys.addWater, WatchKeys.ounces: oz])
         ctx?.waterOz += oz
+        ctx?.updated = .now
         WKInterfaceDevice.current().play(.click)
     }
 
     func toggleDone(_ ex: WatchExercise) {
-        send([WatchKeys.action: WatchKeys.toggleDone, WatchKeys.slotID: ex.id])
+        send([WatchKeys.action: WatchKeys.toggleDone, WatchKeys.slotID: ex.id, WatchKeys.done: !ex.done])
         if var c = ctx, let i = c.exercises.firstIndex(where: { $0.id == ex.id }) {
             c.exercises[i].done.toggle()
             ctx = c
@@ -109,6 +171,16 @@ final class WatchModel: NSObject, ObservableObject, WCSessionDelegate {
 
     func session(_ session: WCSession, activationDidCompleteWith activationState: WCSessionActivationState, error: Error?) {
         if let data = session.receivedApplicationContext[WatchKeys.context] as? Data { apply(data) }
+        DispatchQueue.main.async {
+            let waiting = self.waiting
+            self.waiting = []
+            waiting.forEach(self.send)
+            self.refresh()
+        }
+    }
+
+    func sessionReachabilityDidChange(_ session: WCSession) {
+        if session.isReachable { DispatchQueue.main.async { self.refresh() } }
     }
 
     func session(_ session: WCSession, didReceiveApplicationContext applicationContext: [String: Any]) {
@@ -141,7 +213,8 @@ struct HomeView: View {
                                     .foregroundStyle(ex.done ? palette[c.colorIndex % palette.count] : .secondary)
                                 VStack(alignment: .leading, spacing: 1) {
                                     Text(ex.name).font(.footnote.weight(.semibold)).lineLimit(2)
-                                    Text("\(ex.setsDone)/\(ex.targetSets) sets" + (ex.weight.map { " · \(fmt($0)) lb" } ?? ""))
+                                    Text("\(ex.setsDone)/\(ex.targetSets) sets"
+                                         + (ex.weight.map { " · \(fmt(WatchUnits.show($0, kg: c.inKg ?? false))) \(WatchUnits.unit(c.inKg ?? false))" } ?? ""))
                                         .font(.caption2).foregroundStyle(.secondary)
                                 }
                             }
@@ -182,6 +255,8 @@ struct HeartRow: View {
                 }
                 Button("End tracking", role: .destructive) { heart.stop() }
                     .font(.caption2)
+                    .buttonStyle(.bordered)   // otherwise a tap anywhere on the row ends it
+                    .controlSize(.small)
             }
         } else {
             VStack(alignment: .leading, spacing: 4) {
@@ -213,10 +288,18 @@ struct WaterRowWatch: View {
             .font(.footnote.bold())
             ProgressView(value: min(1, ctx.waterOz / max(1, ctx.waterGoalOz))).tint(.cyan)
             HStack {
-                Button(ctx.inML ? "+250" : "+8 oz") { model.addWater(ctx.inML ? 250 / 29.5735 : 8) }
-                Button(ctx.inML ? "+500" : "+16 oz") { model.addWater(ctx.inML ? 500 / 29.5735 : 16) }
+                Button { model.addWater(ctx.inML ? 250 / 29.5735 : 8) } label: {
+                    Text(ctx.inML ? "+250" : "+8 oz").frame(maxWidth: .infinity)
+                }
+                Button { model.addWater(ctx.inML ? 500 / 29.5735 : 16) } label: {
+                    Text(ctx.inML ? "+500" : "+16 oz").frame(maxWidth: .infinity)
+                }
             }
             .font(.caption2.bold())
+            .lineLimit(1).minimumScaleFactor(0.7)
+            // With a style of their own: otherwise they're only words, and a tap anywhere on the row counts for both.
+            .buttonStyle(.bordered)
+            .controlSize(.small)
             .tint(.cyan)
         }
     }
@@ -229,7 +312,8 @@ struct RestRow: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
             Text("REST").font(.caption2).foregroundStyle(.secondary)
-            Text(timerInterval: Date.now...end, countsDown: true)
+            // The rest can be over by the time the Watch wakes up and draws this.
+            Text(timerInterval: Date.now...max(end, .now), countsDown: true)
                 .font(.title2.bold().monospacedDigit())
                 .foregroundStyle(.orange)
             Text(label).font(.caption2).foregroundStyle(.secondary).lineLimit(1)
@@ -243,8 +327,19 @@ struct ExerciseScreen: View {
     @State private var weight: Double = 0
     @State private var reps: Int = 8
     @State private var loaded = false
+    /// Who the crown belongs to. Without this it scrolls the page until the weight is tapped, whatever it says there.
+    @FocusState private var crownOnWeight: Bool
 
     private var ex: WatchExercise? { model.ctx?.exercises.first { $0.id == exerciseID } }
+    /// The iPhone shows weights in kilograms: so does this screen (the crown moves 1.25 kg instead of 2.5 lb).
+    private var kg: Bool { model.ctx?.inKg ?? false }
+    private var step: Double { kg ? 1.25 : 2.5 }
+    /// Room to go up from what's lifted now: a leg press can be past the usual 600 lb, and the crown would have pulled it
+    /// back down to that.
+    private var most: Double {
+        let usual: Double = kg ? 300 : 600, now = WatchUnits.show(ex?.weight ?? 0, kg: kg)
+        return now * 1.5 > usual ? (now * 1.5 / step).rounded(.up) * step : usual
+    }
 
     var body: some View {
         if let ex {
@@ -253,52 +348,115 @@ struct ExerciseScreen: View {
                     Text(ex.name).font(.footnote.bold()).multilineTextAlignment(.center)
                     Text("\(ex.scheme) · set \(min(ex.setsDone + 1, max(ex.targetSets, ex.setsDone + 1)))")
                         .font(.caption2).foregroundStyle(.secondary)
+                    if let muscles = ex.muscles, !muscles.isEmpty {
+                        // Same warm red the iPhone uses to highlight worked muscles.
+                        Text(muscles.joined(separator: " · "))
+                            .font(.caption2.weight(.semibold))
+                            .foregroundStyle(Color(red: 1.0, green: 0.33, blue: 0.24))
+                            .multilineTextAlignment(.center)
+                            .accessibilityLabel("Works " + muscles.joined(separator: ", "))
+                    }
 
                     // Weight: turn the Digital Crown
                     VStack(spacing: 0) {
                         Text("\(fmt(weight))")
                             .font(.system(size: 34, weight: .bold, design: .rounded).monospacedDigit())
-                        Text(ex.assisted ? "lb assist · turn crown" : "lb · turn crown")
+                            .accessibilityIdentifier("weight")
+                        Text("\(WatchUnits.unit(kg))" + (ex.assisted ? " assist · turn crown" : " · turn crown"))
                             .font(.caption2).foregroundStyle(.secondary)
                     }
                     .focusable(true)
-                    .digitalCrownRotation($weight, from: 0, through: 600, by: 2.5, sensitivity: .medium,
+                    .focused($crownOnWeight)
+                    .digitalCrownRotation($weight, from: 0, through: most, by: step, sensitivity: .medium,
                                           isContinuous: false, isHapticFeedbackEnabled: true)
 
-                    HStack {
-                        Button { reps = max(1, reps - (ex.timed ? 5 : 1)) } label: { Image(systemName: "minus") }
+                    // Same-size − and + on either side of the value, evenly spaced.
+                    HStack(spacing: 6) {
+                        Button { reps = max(1, reps - (ex.timed ? 5 : 1)) } label: {
+                            Image(systemName: "minus").font(.body.bold()).frame(maxWidth: .infinity)
+                        }
+                        .frame(width: 44)
+                        .accessibilityLabel(ex.timed ? "Shorter" : "Fewer reps")
                         Text(ex.timed ? "\(reps)s" : "\(reps)")
                             .font(.title3.bold().monospacedDigit())
-                            .frame(minWidth: 44)
-                        Button { reps += ex.timed ? 5 : 1 } label: { Image(systemName: "plus") }
+                            .frame(maxWidth: .infinity)
+                        Button { reps += ex.timed ? 5 : 1 } label: {
+                            Image(systemName: "plus").font(.body.bold()).frame(maxWidth: .infinity)
+                        }
+                        .frame(width: 44)
+                        .accessibilityLabel(ex.timed ? "Longer" : "More reps")
                     }
 
                     Button {
-                        model.logSet(ex, weight: weight, reps: reps)
+                        model.logSet(ex, weight: WatchUnits.toLb(weight, kg: kg), reps: reps)
                     } label: {
-                        Label("Log set", systemImage: "checkmark")
-                            .frame(maxWidth: .infinity)
+                        // With what it logs: by now the weight can be scrolled out of sight, and the crown still changes it.
+                        VStack(spacing: 0) {
+                            Label("Log set", systemImage: "checkmark")
+                            Text(what(ex)).font(.caption2.monospacedDigit()).opacity(0.8).lineLimit(1).minimumScaleFactor(0.7)
+                        }
+                        .frame(maxWidth: .infinity)
                     }
                     .tint(.green)
+                    .accessibilityLabel("Log set")
+                    .accessibilityValue(what(ex))
+
+                    // Finished: go straight to the next exercise (the rest timer already names it).
+                    if ex.done, let next = nextExercise(after: ex) {
+                        NavigationLink(value: next) {
+                            Label("Next: \(next.name)", systemImage: "arrow.right.circle.fill")
+                                .font(.footnote.weight(.semibold))
+                                .lineLimit(2)
+                                .frame(maxWidth: .infinity)
+                        }
+                        .tint(.blue)
+                    }
 
                     Button(ex.done ? "Mark not done" : "Mark done") { model.toggleDone(ex) }
                         .font(.caption2)
                 }
             }
+            .defaultFocus($crownOnWeight, true)
             .onAppear {
+                crownOnWeight = true
                 guard !loaded else { return }
                 loaded = true
-                weight = ex.weight ?? 0
+                // In kilograms, to a tenth like the iPhone shows it (135 lb is 61.2 kg), or a quarter (11.25).
+                let shown = WatchUnits.show(ex.weight ?? 0, kg: kg), quarter = (shown * 4).rounded() / 4
+                weight = abs(shown - quarter) < 0.005 ? quarter : (shown * 10).rounded() / 10
                 reps = ex.lastReps ?? ex.repTop ?? (ex.timed ? 30 : 8)
             }
         } else {
             Text("This exercise isn't in today's workout anymore.").font(.footnote)
         }
     }
+
+    /// "135 lb × 8", "8 reps" without a weight, "30 s".
+    private func what(_ ex: WatchExercise) -> String {
+        let count = ex.timed ? "\(reps) s" : "\(reps)"
+        guard weight > 0 else { return ex.timed ? count : count + (reps == 1 ? " rep" : " reps") }
+        return "\(fmt(weight)) \(WatchUnits.unit(kg)) × \(count)"
+    }
+
+    /// The next unfinished exercise after this one (wrapping around), if any.
+    private func nextExercise(after ex: WatchExercise) -> WatchExercise? {
+        guard let list = model.ctx?.exercises, let i = list.firstIndex(where: { $0.id == ex.id }) else { return nil }
+        return (Array(list[(i + 1)...]) + Array(list[..<i])).first { !$0.done }
+    }
 }
 
 private func fmt(_ v: Double) -> String {
-    v == v.rounded() ? String(Int(v)) : String(format: "%.1f", v)
+    let r = (v * 100).rounded() / 100
+    if r == r.rounded() { return String(Int(r)) }
+    return String(format: r * 10 == (r * 10).rounded() ? "%.1f" : "%.2f", r)
+}
+
+/// Weights come from the iPhone in pounds; these show and read them in the iPhone's unit.
+enum WatchUnits {
+    static let lbPerKg = 2.2046226218
+    static func show(_ lb: Double, kg: Bool) -> Double { kg ? lb / lbPerKg : lb }
+    static func toLb(_ shown: Double, kg: Bool) -> Double { kg ? shown * lbPerKg : shown }
+    static func unit(_ kg: Bool) -> String { kg ? "kg" : "lb" }
 }
 
 private func waterText(_ oz: Double, ml: Bool) -> String {

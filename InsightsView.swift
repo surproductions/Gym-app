@@ -27,7 +27,7 @@ struct VolumeSection: View {
         for s in weekSets { if let ex = Program.exercise(s.exerciseID) { add(ex, 1) } }
         // Workouts ticked off without set logs still count their planned sets.
         for session in sessions where session.isFinished && week.contains(session.startedAt) {
-            let day = Program.day(session.dayID)
+            let day = Program.day(of: session)
             for slot in day.exercises where session.completedIDs.contains(slot.id) {
                 let exID = session.swaps[slot.id] ?? slot.id
                 let logged = weekSets.contains { $0.exerciseID == exID && cal.isDate($0.date, inSameDayAs: session.startedAt) }
@@ -36,7 +36,7 @@ struct VolumeSection: View {
         }
         return Muscle.allCases.compactMap { m in
             let v = totals[m] ?? 0
-            return (m == .forearms && v == 0) ? nil : Row(muscle: m, sets: v)
+            return ((m == .forearms || m == .calves) && v == 0) ? nil : Row(muscle: m, sets: v)
         }
     }
 
@@ -69,7 +69,7 @@ struct VolumeSection: View {
         } header: {
             Text("Sets per muscle this week")
         } footer: {
-            Text("About 10–20 hard sets per muscle each week builds muscle well. Orange means under 10, green is in range, red is over 20. Set which muscles an exercise works in People → Edit program.")
+            Text("About 10–20 hard sets per muscle each week builds muscle well. Orange means under 10, green is in range, red is over 20. Set which muscles an exercise works in Profile → Training → Edit program.")
         }
     }
 
@@ -144,6 +144,23 @@ struct CheckInSection: View {
                 .frame(maxWidth: .infinity)
             }
             .disabled(loading)
+            // On this one row: on the whole section, every row of it tries to open the sheet, and none of them can.
+            .sheet(isPresented: $expanded) {
+                if let latest = reports.first {
+                    NavigationStack {
+                        ScrollView {
+                            MarkdownText(text: latest.text)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .padding()
+                        }
+                        .navigationTitle(latest.date.formatted(.dateTime.weekday(.wide).month(.abbreviated).day()))
+                        .navigationBarTitleDisplayMode(.inline)
+                        .toolbar {
+                            ToolbarItem(placement: .confirmationAction) { Button("Done") { expanded = false } }
+                        }
+                    }
+                }
+            }
 
             if let error {
                 Text(error).font(.caption).foregroundStyle(.red)
@@ -164,23 +181,7 @@ struct CheckInSection: View {
         } header: {
             Text("AI weekly check-in")
         } footer: {
-            Text("Uses the Claude API key from the Food tab's settings. Each check-in costs about a cent.")
-        }
-        .sheet(isPresented: $expanded) {
-            if let latest = reports.first {
-                NavigationStack {
-                    ScrollView {
-                        MarkdownText(text: latest.text)
-                            .frame(maxWidth: .infinity, alignment: .leading)
-                            .padding()
-                    }
-                    .navigationTitle(latest.date.formatted(.dateTime.weekday(.wide).month(.abbreviated).day()))
-                    .navigationBarTitleDisplayMode(.inline)
-                    .toolbar {
-                        ToolbarItem(placement: .confirmationAction) { Button("Done") { expanded = false } }
-                    }
-                }
-            }
+            Text("Uses the Claude API key from Profile → Settings. Each check-in costs a cent or two.")
         }
         .onAppear { reports = CheckInStore.load(person.id) }
         .onChange(of: person.id) { _, id in reports = CheckInStore.load(id) }
@@ -206,7 +207,8 @@ struct CheckInSection: View {
     private func prompt() -> String {
         let cal = Calendar.current
         let now = Date.now
-        let start = cal.date(byAdding: .day, value: -7, to: cal.startOfDay(for: now)) ?? now
+        // Today and the six days before, the same seven the training days and water are counted on.
+        let start = cal.day(-6, from: now)
         let df = DateFormatter()
         df.dateFormat = "EEE MMM d"
         var lines: [String] = []
@@ -214,9 +216,9 @@ struct CheckInSection: View {
         // Body weight
         let bw = bodyWeights.sorted { $0.date < $1.date }
         let trend = weightTrend(bw.map { (date: $0.date, weight: $0.weight) })
-        lines.append("PERSON: \(person.name). Goal body weight: \(person.goalWeight.map { formatWeight($0) + " lb" } ?? "not set").")
+        lines.append("PERSON: \(person.name). Goal body weight: \(person.goalWeight.map { formatPounds($0) + " lb" } ?? "not set").")
         if let last = bw.last {
-            lines.append("Current body weight: \(formatWeight(last.weight)) lb (logged \(df.string(from: last.date))).")
+            lines.append("Current body weight: \(formatPounds(last.weight)) lb (logged \(df.string(from: last.date))).")
         }
         if let t = trend { lines.append(String(format: "Weight trend: %+.2f lb per week.", t.slope * 7)) }
 
@@ -226,41 +228,42 @@ struct CheckInSection: View {
         let week = sessions.filter { $0.isFinished && $0.startedAt >= start }.sorted { $0.startedAt < $1.startedAt }
         lines.append("\nWORKOUTS (last 7 days, \(week.count) done, \(planned) planned training days; training weekdays: \(trainingDays.sorted()) where 1=Sun):")
         for s in week {
-            lines.append("- \(df.string(from: s.startedAt)): \(Program.day(s.dayID).title), \(s.completedIDs.count)/\(s.totalCount) exercises, \(Int(s.duration / 60)) min")
+            lines.append("- \(df.string(from: s.startedAt)): \(Program.day(of: s).title), \(s.completedIDs.count)/\(s.totalCount) exercises, \(Int(s.duration / 60)) min")
         }
 
         // Lifts
         lines.append("\nLIFTS this week (best set) vs best before:")
         let weekSets = sets.filter { $0.date >= start }
         for id in Set(weekSets.map(\.exerciseID)).sorted() {
-            guard let ex = Program.exercise(id) else { continue }
+            guard let ex = Program.exercise(id)?.done(by: person.id) else { continue }
             let mine = weekSets.filter { $0.exerciseID == id }
-            let list = mine.sorted { $0.date < $1.date }.map { "\(formatWeight($0.weight))x\($0.reps)" }.joined(separator: ", ")
+            let list = mine.sorted { $0.date < $1.date }.map { $0.poundsText(in: ex) }.joined(separator: ", ")
             let bestBefore = sets.filter { $0.exerciseID == id && $0.date < start }
-                .max { setScore(weight: $0.weight, reps: $0.reps, exercise: ex) < setScore(weight: $1.weight, reps: $1.reps, exercise: ex) }
-            let tag = ex.isAssisted ? " (assisted: lower weight = better)" : ""
-            lines.append("- \(ex.name)\(tag) [target \(ex.scheme)]: \(list); previous best \(bestBefore.map { "\(formatWeight($0.weight))x\($0.reps)" } ?? "none")")
+                .max { ($0.score(in: ex) ?? -1) < ($1.score(in: ex) ?? -1) }
+            let tag = ex.load == .weight ? "" : " (bodyweight move: \"assist\" is help, so lower = better; + is added weight, so higher = better)"
+            lines.append("- \(ex.name)\(tag) [target \(ex.scheme)]: \(list); previous best \(bestBefore.map { $0.poundsText(in: ex) } ?? "none")")
         }
         if weekSets.isEmpty {
             let w = weights.filter { $0.date >= start }
-            for e in w { if let ex = Program.exercise(e.exerciseID) { lines.append("- \(ex.name): \(formatWeight(e.weight)) lb") } }
+            for e in w { if let ex = Program.exercise(e.exerciseID) { lines.append("- \(ex.name): \(formatPounds(e.weight)) lb") } }
         }
 
         // Program and current working weights, so Claude can prescribe exact numbers
         lines.append("\nCURRENT PROGRAM (exercise [sets x reps, weight step] current working weight):")
         for day in ProgramStore.shared.days {
             lines.append("\(day.title):")
-            for ex in day.exercises {
-                let w = weights.filter { $0.exerciseID == ex.id }.max { $0.date < $1.date }?.weight
-                let wText = ex.weighted ? (w.map { formatWeight($0) + " lb" + (ex.isAssisted ? " assist" : "") } ?? "no weight logged") : "bodyweight"
-                lines.append("  - \(ex.name) [\(ex.scheme), step \(formatWeight(ex.step)) lb]: \(wText)")
+            for slot in day.exercises {
+                let ex = slot.done(by: person.id)
+                let w = weights.filter { $0.exerciseID == ex.id && $0.load(in: ex) == ex.load }.max { $0.date < $1.date }?.weight
+                let wText = w.map { poundsText($0, ex.load) } ?? (ex.load == .added ? "bodyweight" : "no weight logged")
+                lines.append("  - \(ex.name) [\(ex.scheme), step \(formatPounds(ex.step)) lb]: \(wText)")
             }
         }
 
         // Food and water
         let foodDays = Dictionary(grouping: foods.filter { $0.date >= start }) { cal.startOfDay(for: $0.date) }
-        let kcalTarget = person.calorieTarget ?? FoodTargets.suggestedCalories(bodyWeight: bw.last?.weight, goal: person.goalWeight)
-        let proteinTarget = person.proteinTarget ?? FoodTargets.suggestedProtein(goal: person.goalWeight, bodyWeight: bw.last?.weight)
+        let kcalTarget = person.calorieTarget ?? FoodTargets.suggestedCalories(person: person, bodyWeight: bw.last?.weight, goal: person.goalWeight)
+        let proteinTarget = person.proteinTarget ?? FoodTargets.suggestedProtein(person: person, goal: person.goalWeight, bodyWeight: bw.last?.weight)
         lines.append("\nFOOD: logged on \(foodDays.count)/7 days. Targets \(Int(kcalTarget)) kcal, \(Int(proteinTarget)) g protein.")
         for (day, items) in foodDays.sorted(by: { $0.key < $1.key }) {
             lines.append("- \(df.string(from: day)): \(Int(items.reduce(0) { $0 + $1.calories })) kcal, \(Int(items.reduce(0) { $0 + $1.protein })) g protein")
