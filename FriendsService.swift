@@ -548,7 +548,7 @@ enum FriendsSync {
 
     static let announceKey = "friendsAnnounceStart"
 
-    /// "Samad started Push day 💪" to every friend, once per workout (if turned on).
+    /// "Alex started Push day 💪" to every friend, once per workout (if turned on).
     @MainActor
     private static func announceStart(_ live: FriendSnapshot.Live?, secret: String, person: Person) async {
         guard let live, UserDefaults.standard.object(forKey: announceKey) as? Bool ?? true else { return }

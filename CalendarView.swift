@@ -295,7 +295,7 @@ struct CalendarView: View {
     }
 
     private var legend: some View {
-        HStack(spacing: 14) {
+        FlowLayout(spacing: 14) {   // Wraps with big text.
             legendItem(.green, "All done")
             legendItem(.yellow, "Partial")
             if healthApplies { legendItem(.blue, "Other") }

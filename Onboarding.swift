@@ -339,7 +339,7 @@ struct OnboardingView: View {
             .padding(.top, 18)
             HStack(spacing: 8) {
                 featurePill("dumbbell.fill", "Lifts", .orange)
-                featurePill("chart.line.uptrend.xyaxis", "Progress", .green)
+                featurePill("chart.line.uptrend.xyaxis", "Progress", .green).layoutPriority(1)   // The longest one.
                 featurePill("fork.knife", "Food", .pink)
                 featurePill("drop.fill", "Water", .cyan)
             }
@@ -364,7 +364,7 @@ struct OnboardingView: View {
             Image(systemName: symbol).font(.caption.weight(.bold)).foregroundStyle(tint)
             Text(title).font(.caption.weight(.semibold)).lineLimit(1).minimumScaleFactor(0.6)
         }
-        .padding(.horizontal, 10).padding(.vertical, 7)
+        .padding(.horizontal, 9).padding(.vertical, 7)
         .background(tint.opacity(0.13), in: Capsule())
     }
 

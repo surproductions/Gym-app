@@ -359,7 +359,7 @@ struct FriendPrivacyView: View {
             Section {
                 Toggle("Tell friends when I start a workout", isOn: $announce)
             } footer: {
-                Text("Friends get a notification like \"Samad is at the gym: Push day. Join in?\" Your live status shows in their app either way, if you share workouts.")
+                Text("Friends get a notification like \"Alex is at the gym: Push day. Join in?\" Your live status shows in their app either way, if you share workouts.")
             }
             Section {
                 Toggle("Workouts, lifts and PRs", isOn: $workouts)
@@ -379,7 +379,7 @@ struct FriendPrivacyView: View {
                 Text("Removes you from everyone's friend list and deletes what you've shared from the server. Your workouts on this phone stay.")
             }
         }
-        .navigationTitle("What friends can see")
+        .navigationTitle("What friends see")
         .onAppear {
             store.error = nil
             store.reload()

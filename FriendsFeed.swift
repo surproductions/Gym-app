@@ -286,14 +286,14 @@ struct RecapView: View {
                                 Text("\(r.workouts)\(r.planned > 0 ? "/\(r.planned)" : "") workouts").font(.subheadline.bold().monospacedDigit())
                             }
                         }
-                        HStack(spacing: 14) {
+                        FlowLayout(spacing: 14) {   // Wraps with big text.
                             if r.shares.food {
-                                stat("fork.knife", "\(r.foodDays)/7", .pink)
-                                stat("drop.fill", "\(r.waterDays)/7", .cyan)
+                                stat("fork.knife", "Food goal days", "\(r.foodDays)/7", .pink)
+                                stat("drop.fill", "Water goal days", "\(r.waterDays)/7", .cyan)
                             }
                             if r.shares.workouts {
-                                stat("figure.run", "\(r.cardioMinutes) min", .green)
-                                stat("trophy.fill", "\(r.prs) PR\(r.prs == 1 ? "" : "s")", .yellow)
+                                stat("figure.run", "Cardio", "\(r.cardioMinutes) min", .green)
+                                stat("trophy.fill", "Records", "\(r.prs) PR\(r.prs == 1 ? "" : "s")", .yellow)
                             }
                         }
                     }
@@ -311,8 +311,13 @@ struct RecapView: View {
         .task { await store.refresh() }
     }
 
-    private func stat(_ icon: String, _ text: String, _ color: Color) -> some View {
-        Label(text, systemImage: icon).font(.caption.monospacedDigit()).foregroundStyle(color)
-            .lineLimit(1).minimumScaleFactor(0.7)
+    private func stat(_ icon: String, _ name: String, _ text: String, _ color: Color) -> some View {
+        HStack(spacing: 4) {
+            Image(systemName: icon).foregroundStyle(color).accessibilityHidden(true)
+            Text(text).foregroundStyle(.secondary)   // Yellow on white can't be read this small.
+        }
+        .font(.caption.monospacedDigit())
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(name): \(text)")
     }
 }
