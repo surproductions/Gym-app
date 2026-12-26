@@ -294,6 +294,7 @@ struct OnboardingView: View {
             Text(title)
                 .font(.system(.title, design: .rounded).weight(.bold))
                 .multilineTextAlignment(.center)
+                .minimumScaleFactor(0.7)   // With no room for a second line (small iPhones), smaller beats cut off.
                 .staggeredAppear(1)
             Text(subtitle)
                 .font(.body)
@@ -804,6 +805,7 @@ struct OnboardingView: View {
             Text("Your first workout is waiting on the Workout tab.")
                 .font(.body).foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
+                .minimumScaleFactor(0.7)   // With no room for a second line (small iPhones), smaller beats cut off.
                 .padding(.top, 8)
                 .padding(.horizontal, 32)
                 .staggeredAppear(2)
