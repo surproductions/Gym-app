@@ -235,7 +235,7 @@ struct AppIconPickerView: View {
                 current = AppIconOption.currentID()
                 UINotificationFeedbackGenerator().notificationOccurred(.success)
             } else {
-                error = "Couldn't change the icon. Try again."
+                error = ThemeSettings.iconRefused
             }
         }
     }

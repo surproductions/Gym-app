@@ -81,6 +81,7 @@ struct Theme: Identifiable, Equatable {
 enum ThemeSettings {
     static let key = "themeID"
     static let matchIconKey = "themeMatchIcon"
+    static let iconRefused = "Couldn't change the icon. If it keeps happening, restart your iPhone and try again."
 
     /// The icon picked last: an older one that iOS refused doesn't come back over it.
     @MainActor private static var wanted = 0
@@ -100,7 +101,8 @@ enum ThemeSettings {
         return done
     }
 
-    /// iOS sometimes refuses at first ("Resource temporarily unavailable") and does it a moment later.
+    /// iOS sometimes refuses at first ("Resource temporarily unavailable") and does it a moment later. iOS 26.1 to 26.3 can
+    /// also get stuck and refuse everything until the iPhone is restarted.
     @MainActor static func keepTrying(waits: [Double] = [0.5, 1, 2, 3, 4, 5], _ change: @MainActor () async throws -> Void) async -> Bool {
         for wait in waits + [0] {
             do {
@@ -203,7 +205,7 @@ struct ThemePickerView: View {
                 Toggle("Change the app icon to match", isOn: $matchIcon)
                 AppIconRow()
                 if iconFailed {
-                    Text("Couldn't change the icon. You can try again under App icon.").font(.caption).foregroundStyle(.red)
+                    Text(ThemeSettings.iconRefused).font(.caption).foregroundStyle(.red)
                 }
             } footer: {
                 Text("iPhone shows a quick message each time the icon changes. Pick any icon on its own under App icon.")

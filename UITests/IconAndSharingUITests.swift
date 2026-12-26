@@ -17,6 +17,16 @@ final class IconAndSharingUITests: AppUITestCase {
         Gallery.shoot("No message about the icon")
     }
 
+    /// iOS 26.1 to 26.3 can get stuck and refuse every new icon until the iPhone is restarted. There, the app has to say so.
+    /// Anywhere else the icon has to change.
+    private func iOSRefused(_ app: XCUIApplication) -> Bool {
+        let v = ProcessInfo.processInfo.operatingSystemVersion
+        guard v.majorVersion == 26, (1...3).contains(v.minorVersion), text("Couldn't change the icon", in: app).exists else { return false }
+        Gallery.shoot("iOS refused the icon")
+        print("PROBE iOS \(v.majorVersion).\(v.minorVersion) refused the icon, and the app says so")
+        return true
+    }
+
     func testChangingTheAppIcon() {
         let app = launch([], tab: "Home")
         openProfile(["Settings", "Appearance", "App icon"], in: app)
@@ -30,8 +40,9 @@ final class IconAndSharingUITests: AppUITestCase {
         use.tap()
         iconMessage(app)
         // iOS sometimes refuses at first, and the app keeps trying for 15 seconds.
-        XCTAssertTrue(app.staticTexts["Your icon"].waitForExistence(timeout: 25), "The new icon isn't marked as the one in use")
-        XCTAssertFalse(text("Couldn't change", in: app).exists)
+        let changed = app.staticTexts["Your icon"].waitForExistence(timeout: 25)
+        XCTAssertTrue(changed || iOSRefused(app), "The new icon isn't marked as the one in use")
+        XCTAssertNotEqual(changed, text("Couldn't change", in: app).exists, "It has to say one or the other")
         app.navigationBars["App icon"].buttons.firstMatch.tap()
 
         // A theme brings its own icon along, and the list says so right away.
@@ -62,9 +73,10 @@ final class IconAndSharingUITests: AppUITestCase {
         XCTAssertTrue(page.exists, "Picking a theme closed the page")
         toTheTop()
         XCTAssertTrue(page.exists, "Scrolling back up closed the page")
-        for _ in 0..<20 where !icon().contains("Mono") { Thread.sleep(forTimeInterval: 1) }
+        for _ in 0..<25 where !icon().contains("Mono") && !text("Couldn't change", in: app).exists { Thread.sleep(forTimeInterval: 1) }
         Gallery.shoot("A theme with its icon")
-        XCTAssertTrue(icon().contains("Mono"), "The list still says “\(icon())”")
+        XCTAssertTrue(icon().contains("Mono") || iOSRefused(app), "The list still says “\(icon())”")
+        let before = icon()
 
         // With the switch off, a theme leaves the icon alone.
         flip("Change the app icon to match", in: app)
@@ -76,7 +88,7 @@ final class IconAndSharingUITests: AppUITestCase {
         XCTAssertFalse(app.alerts.firstMatch.exists || springboard.alerts.firstMatch.exists, "The icon changed anyway")
         XCTAssertTrue(page.exists, "Picking a theme closed the page")
         toTheTop()
-        XCTAssertTrue(icon().contains("Mono"), "The icon changed anyway: “\(icon())”")
+        XCTAssertEqual(icon(), before, "The icon changed anyway")
     }
 
     // MARK: Sharing
