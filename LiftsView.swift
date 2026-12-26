@@ -510,6 +510,13 @@ struct StrengthSection: View {
             .prefix(5).map { $0 }
     }
 
+    /// The same exercise can be on two days of the program, each with its own weights: then with the day behind it.
+    private func title(_ ex: Exercise, among all: [Exercise]) -> String {
+        guard all.contains(where: { $0.name == ex.name && $0.id != ex.id }),
+              let day = Program.days.first(where: { $0.exercises.contains { $0.id == ex.id } }) else { return ex.name }
+        return "\(ex.name) · \(day.short)"
+    }
+
     private func points(_ ex: Exercise) -> [Point] {
         let cal = Calendar.current
         let start = cal.date(byAdding: .month, value: -months, to: .now) ?? .distantPast
@@ -534,7 +541,7 @@ struct StrengthSection: View {
                         // The lift's name on one line with a chevron; tapping lists your top lifts.
                         Menu {
                             Picker("Lift", selection: Binding(get: { ex.id }, set: { pickedID = $0 })) {
-                                ForEach(all, id: \.id) { Text($0.name).tag($0.id) }
+                                ForEach(all, id: \.id) { Text(title($0, among: all)).tag($0.id) }
                             }
                         } label: {
                             HStack(spacing: 5) {

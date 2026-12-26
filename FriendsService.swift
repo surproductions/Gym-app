@@ -87,37 +87,48 @@ struct FriendSnapshot: Codable {
             if count(prev) >= planned { weeks += 1 } else { break }
         }
 
-        // Best set per exercise.
+        // Best set per exercise. The same exercise on two days of the program has two IDs but one name, and friends only see
+        // the name: together they're one record and one line.
         let mySets = sets.of(person)
-        var prs: [PR] = []
-        for (id, list) in Dictionary(grouping: mySets, by: \.exerciseID) {
+        var best: [String: (pr: PR, score: Double)] = [:]
+        // (In the order of the IDs: a dictionary's own order is another one every time, and one that differs counts as
+        // something new to send.)
+        for (id, list) in Dictionary(grouping: mySets, by: \.exerciseID).sorted(by: { $0.key < $1.key }) {
             guard let ex = Program.exercise(id)?.done(by: person.id),
-                  let best = list.lazy.map({ (set: $0, score: $0.score(in: ex) ?? -1) }).max(by: {
+                  let top = list.lazy.map({ (set: $0, score: $0.score(in: ex) ?? -1) }).max(by: {
                       // Done again just as well: the record stays from the first time. (The database gives the sets in any
                       // order, so without this another day could count as the record every time, and as news to send.)
                       ($0.score, $1.set.date, $0.set.weight) < ($1.score, $0.set.date, $1.set.weight)
-                  })?.set
+                  })
             else { continue }
-            prs.append(PR(exercise: ex.name, weight: best.weight, reps: best.reps, date: best.date,
-                          assisted: best.load(in: ex) == .assisted && best.weight > 0, timed: ex.isTimed))
+            if let other = best[ex.name], (other.score, top.set.date) >= (top.score, other.pr.date) { continue }
+            best[ex.name] = (PR(exercise: ex.name, weight: top.set.weight, reps: top.set.reps, date: top.set.date,
+                                assisted: top.set.load(in: ex) == .assisted && top.set.weight > 0, timed: ex.isTimed), top.score)
         }
-        // Always in the same order: one that differs counts as something new to send.
-        prs.sort { ($0.date, $1.exercise) > ($1.date, $0.exercise) }
+        let prs = best.values.map(\.pr).sorted { ($0.date, $1.exercise) > ($1.date, $0.exercise) }
 
         // Working weight over time for each lift.
         let myWeights = weights.filter { $0.personID == person.id && $0.date >= since(180) }
-        var lifts: [Lift] = []
-        for (id, list) in Dictionary(grouping: myWeights, by: \.exerciseID) {
+        var lines: [String: (ex: Exercise, entries: [WeightEntry])] = [:]
+        for (id, list) in Dictionary(grouping: myWeights, by: \.exerciseID).sorted(by: { $0.key < $1.key }) {
             guard let ex = Program.exercise(id)?.done(by: person.id) else { continue }
             // One kind of weight per line: help and added weight don't belong on the same chart.
             let same = list.filter { $0.load(in: ex) == ex.load }
-            guard same.count >= 2 else { continue }
-            lifts.append(Lift(exercise: ex.name, points: same.sorted { $0.date < $1.date }.map { Point(date: $0.date, value: $0.weight) }))
+            guard let other = lines[ex.name] else { lines[ex.name] = (ex, same); continue }
+            if other.ex.load == ex.load && other.ex.isTimed == ex.isTimed {
+                lines[ex.name] = (ex, other.entries + same)
+            } else if same.count > other.entries.count {
+                lines[ex.name] = (ex, same)
+            }
+        }
+        var lifts: [Lift] = lines.filter { $0.value.entries.count >= 2 }.map { name, line in
+            Lift(exercise: name, points: line.entries.sorted { ($0.date, $0.weight) < ($1.date, $1.weight) }
+                .map { Point(date: $0.date, value: $0.weight) })
         }
         lifts.sort { ($0.points.count, $1.exercise) > ($1.points.count, $0.exercise) }
 
         let body = bodies.filter { $0.personID == person.id && $0.date >= since(180) }
-            .sorted { $0.date < $1.date }.map { Point(date: $0.date, value: $0.weight) }
+            .sorted { ($0.date, $0.weight) < ($1.date, $1.weight) }.map { Point(date: $0.date, value: $0.weight) }
 
         /// The same in whatever order they come: added up another way, 0.1 + 0.2 + 0.3 differs in the 16th digit.
         func sum(_ list: [Double]) -> Double { list.sorted().reduce(0, +) }

@@ -327,6 +327,17 @@ final class FriendsTests: ScreenTestCase {
             ctx.insert(FoodEntry(personID: person.id, name: "Bite", calories: part, protein: part, carbs: 0, fat: 0, date: .now))
             ctx.insert(WaterEntry(personID: person.id, ounces: part, date: .now))
         }
+        // The same exercise on two days of the program: two IDs, one name.
+        let twins = Dictionary(grouping: Program.days.flatMap(\.exercises), by: \.name).values.first { Set($0.map(\.id)).count > 1 }
+        let twin = try XCTUnwrap(twins, "Nothing in the program is there twice any more")
+        for (n, one) in twin.enumerated() {
+            for days in [0.0, 14] {
+                ctx.insert(WeightEntry(personID: person.id, exerciseID: one.id, weight: 60,
+                                       date: first.addingTimeInterval((days + Double(n) * 3) * 86_400)))
+            }
+            ctx.insert(SetEntry(personID: person.id, exerciseID: one.id, setIndex: 0, weight: 6000 + Double(n), reps: 5,
+                                date: first.addingTimeInterval(Double(n) * 86_400)))
+        }
         let sessions = try ctx.fetch(FetchDescriptor<Session>()), sets = try ctx.fetch(FetchDescriptor<SetEntry>())
         let weights = try ctx.fetch(FetchDescriptor<WeightEntry>()), bodies = try ctx.fetch(FetchDescriptor<BodyWeight>())
         let foods = try ctx.fetch(FetchDescriptor<FoodEntry>()), water = try ctx.fetch(FetchDescriptor<WaterEntry>())
@@ -337,6 +348,8 @@ final class FriendsTests: ScreenTestCase {
             s.updated = .distantPast
             let record = try XCTUnwrap(s.prs?.first { $0.weight == 5000 })
             XCTAssertEqual(record.date.timeIntervalSince(first), 0, accuracy: 1, "The record moved to another day")
+            XCTAssertEqual(s.lifts?.filter { $0.exercise == twin[0].name }.count, 1, "A friend would see the exercise twice")
+            XCTAssertEqual(s.prs?.filter { $0.exercise == twin[0].name }.map(\.weight), [6000 + Double(twin.count - 1)])
             seen.insert(try FriendsAPI.encoder.encode(s))
         }
         XCTAssertEqual(seen.count, 1, "The same data makes \(seen.count) different updates")
