@@ -47,6 +47,8 @@ struct AppIconPickerView: View {
     @State private var selection: String?
     @State private var current: String
     @State private var error: String?
+    /// The icon being changed to: iOS can take a few seconds.
+    @State private var changing: String?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private let options = AppIconOption.all
@@ -195,7 +197,7 @@ struct AppIconPickerView: View {
                     Button {
                         apply(opt)
                     } label: {
-                        Text("Use this icon")
+                        Text(changing == opt.id ? "Changing…" : "Use this icon")
                             .font(.subheadline.weight(.bold))
                             .foregroundStyle(.black)
                             .padding(.horizontal, 22)
@@ -203,6 +205,7 @@ struct AppIconPickerView: View {
                             .background(Color.white, in: Capsule())
                     }
                     .buttonStyle(PressableStyle())
+                    .disabled(changing == opt.id)
                     .transition(.scale(scale: 0.8).combined(with: .opacity))
                 }
             }
@@ -222,8 +225,13 @@ struct AppIconPickerView: View {
             return
         }
         error = nil
+        changing = opt.id
         Task { @MainActor in
-            if await ThemeSettings.setIcon(opt.iconName) {
+            let done = await ThemeSettings.setIcon(opt.iconName)
+            // Another icon was picked while this one was on its way: that one has the say now.
+            guard changing == opt.id else { return }
+            changing = nil
+            if done {
                 current = AppIconOption.currentID()
                 UINotificationFeedbackGenerator().notificationOccurred(.success)
             } else {

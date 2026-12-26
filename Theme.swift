@@ -101,7 +101,7 @@ enum ThemeSettings {
     }
 
     /// iOS sometimes refuses at first ("Resource temporarily unavailable") and does it a moment later.
-    @MainActor static func keepTrying(waits: [Double] = [0.5, 1, 2], _ change: @MainActor () async throws -> Void) async -> Bool {
+    @MainActor static func keepTrying(waits: [Double] = [0.5, 1, 2, 3, 4, 5], _ change: @MainActor () async throws -> Void) async -> Bool {
         for wait in waits + [0] {
             do {
                 try await change()

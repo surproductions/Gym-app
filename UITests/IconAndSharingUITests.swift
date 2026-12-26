@@ -29,7 +29,8 @@ final class IconAndSharingUITests: AppUITestCase {
         Gallery.shoot("App icons")
         use.tap()
         iconMessage(app)
-        XCTAssertTrue(app.staticTexts["Your icon"].waitForExistence(timeout: 5), "The new icon isn't marked as the one in use")
+        // iOS sometimes refuses at first, and the app keeps trying for 15 seconds.
+        XCTAssertTrue(app.staticTexts["Your icon"].waitForExistence(timeout: 25), "The new icon isn't marked as the one in use")
         XCTAssertFalse(text("Couldn't change", in: app).exists)
         app.navigationBars["App icon"].buttons.firstMatch.tap()
 
@@ -61,6 +62,7 @@ final class IconAndSharingUITests: AppUITestCase {
         XCTAssertTrue(page.exists, "Picking a theme closed the page")
         toTheTop()
         XCTAssertTrue(page.exists, "Scrolling back up closed the page")
+        for _ in 0..<20 where !icon().contains("Mono") { Thread.sleep(forTimeInterval: 1) }
         Gallery.shoot("A theme with its icon")
         XCTAssertTrue(icon().contains("Mono"), "The list still says “\(icon())”")
 
