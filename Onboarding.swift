@@ -339,10 +339,11 @@ struct OnboardingView: View {
             .padding(.top, 18)
             HStack(spacing: 8) {
                 featurePill("dumbbell.fill", "Lifts", .orange)
-                featurePill("chart.line.uptrend.xyaxis", "Progress", .green).layoutPriority(1)   // The longest one.
+                featurePill("chart.line.uptrend.xyaxis", "Progress", .green)
                 featurePill("fork.knife", "Food", .pink)
                 featurePill("drop.fill", "Water", .cyan)
             }
+            .dynamicTypeSize(...DynamicTypeSize.xLarge)   // Four in a row: any bigger and one ends in dots.
             .padding(.horizontal, 16)
             .padding(.top, 22)
             .staggeredAppear(3)
