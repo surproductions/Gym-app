@@ -223,12 +223,11 @@ struct AppIconPickerView: View {
         }
         error = nil
         Task { @MainActor in
-            do {
-                try await UIApplication.shared.setAlternateIconName(opt.iconName)
-                current = opt.id
+            if await ThemeSettings.setIcon(opt.iconName) {
+                current = AppIconOption.currentID()
                 UINotificationFeedbackGenerator().notificationOccurred(.success)
-            } catch {
-                self.error = "Couldn't change the icon. Try again."
+            } else {
+                error = "Couldn't change the icon. Try again."
             }
         }
     }

@@ -422,6 +422,7 @@ struct FriendDetailView: View {
     @State private var liftIndex = 0
     @State private var confirmRemove = false
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.dynamicTypeSize) private var textSize
 
     private let cheers: [(String, String)] = [
         ("🔥", "Keep it up!"), ("💪", "Strong work!"), ("👏", "Proud of you"), ("🏋️", "Gym today?"),
@@ -490,7 +491,9 @@ struct FriendDetailView: View {
                         } label: {
                             VStack(spacing: 2) {
                                 Text(c.0).font(.title2)
-                                Text(c.1).font(.caption2).lineLimit(1).minimumScaleFactor(0.7)
+                                Text(c.1).font(.caption2).multilineTextAlignment(.center)
+                                    // Large text needs two lines; all four take them, so the buttons stay the same height.
+                                    .lineLimit(textSize > .xLarge ? 2 : 1, reservesSpace: true).minimumScaleFactor(0.7)
                             }
                             .foregroundStyle(.tint)
                             .frame(maxWidth: .infinity)

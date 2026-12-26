@@ -82,12 +82,38 @@ enum ThemeSettings {
     static let key = "themeID"
     static let matchIconKey = "themeMatchIcon"
 
-    static func setIcon(_ name: String?) {
-        guard UIApplication.shared.supportsAlternateIcons, UIApplication.shared.alternateIconName != name else { return }
-        UIApplication.shared.setAlternateIconName(name) { _ in
-            // iOS doesn't say on which queue this is.
-            DispatchQueue.main.async { NotificationCenter.default.post(name: .appIconChanged, object: nil) }
+    /// The icon picked last: an older one that iOS refused doesn't come back over it.
+    @MainActor private static var wanted = 0
+
+    /// Changes the app's icon; false when iOS won't.
+    @MainActor static func setIcon(_ name: String?) async -> Bool {
+        let app = UIApplication.shared
+        wanted += 1
+        let mine = wanted
+        guard app.alternateIconName != name else { return true }
+        guard app.supportsAlternateIcons else { return false }
+        let done = await keepTrying {
+            guard mine == wanted else { return }
+            try await app.setAlternateIconName(name)
         }
+        if done { NotificationCenter.default.post(name: .appIconChanged, object: nil) }
+        return done
+    }
+
+    /// iOS sometimes refuses at first ("Resource temporarily unavailable") and does it a moment later.
+    @MainActor static func keepTrying(waits: [Double] = [0.5, 1, 2], _ change: @MainActor () async throws -> Void) async -> Bool {
+        for wait in waits + [0] {
+            do {
+                try await change()
+                return true
+            } catch {
+                #if DEBUG
+                print("PROBE the icon wasn't changed: \(error)")
+                #endif
+                if wait > 0 { try? await Task.sleep(for: .seconds(wait)) }
+            }
+        }
+        return false
     }
 }
 
@@ -169,12 +195,16 @@ struct ThemeSection: View {
 struct ThemePickerView: View {
     @AppStorage(ThemeSettings.key) private var themeID = Theme.classic.id
     @AppStorage(ThemeSettings.matchIconKey) private var matchIcon = true
+    @State private var iconFailed = false
 
     var body: some View {
         List {
             Section {
                 Toggle("Change the app icon to match", isOn: $matchIcon)
                 AppIconRow()
+                if iconFailed {
+                    Text("Couldn't change the icon. You can try again under App icon.").font(.caption).foregroundStyle(.red)
+                }
             } footer: {
                 Text("iPhone shows a quick message each time the icon changes. Pick any icon on its own under App icon.")
             }
@@ -183,7 +213,8 @@ struct ThemePickerView: View {
                     ForEach(Theme.all.filter { $0.category == cat }) { t in
                         Button {
                             themeID = t.id
-                            if matchIcon { ThemeSettings.setIcon(t.icon) }
+                            iconFailed = false
+                            if matchIcon { Task { iconFailed = await !ThemeSettings.setIcon(t.icon) } }
                         } label: {
                             HStack(spacing: 12) {
                                 ZStack {
