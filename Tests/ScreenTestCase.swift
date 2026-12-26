@@ -31,6 +31,20 @@ class ScreenTestCase: XCTestCase {
         // Like the app at launch: the graphics driver loads in the background, before a screen needs it. The first
         // test to draw something would otherwise load it on the main thread.
         FigureArtist.warmUp()
+        loadIOS()
+    }
+
+    private static var loadedIOS = false
+
+    /// The first screens of a run make iOS load its own files and fonts. On a simulator that has just started, that once
+    /// took 18 seconds instead of none, and it counted as the first test's. The limits are for the app, so all the tabs
+    /// open once before anything is measured.
+    private func loadIOS() {
+        guard !Self.loadedIOS else { return }
+        Self.loadedIOS = true
+        openAllTabs()
+        print("PROBE first screens of the run: \(String(format: "%.2f", runMeasured(2).extra)) s over, not counted")
+        closeAll()
     }
 
     override func tearDown() async throws { closeAll() }
