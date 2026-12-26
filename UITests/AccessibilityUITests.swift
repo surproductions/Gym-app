@@ -28,7 +28,9 @@ final class AccessibilityUITests: XCTestCase {
         Thread.sleep(forTimeInterval: 1.5)
         try audit("A workout", app)
         open("Food", app)
-        app.buttons["Log a meal"].firstMatch.tap()
+        let meal = app.buttons["Log a meal"].firstMatch   // Further down the page.
+        for _ in 0..<5 where !(meal.exists && meal.isHittable) { app.swipeUp() }
+        meal.tap()
         Thread.sleep(forTimeInterval: 1.5)
         try audit("Log a meal", app)
     }
