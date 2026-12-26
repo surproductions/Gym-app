@@ -24,8 +24,16 @@ print(max(found, key=lambda r: [int(x) for x in r["version"].split(".")])["ident
 # make_sim NAME [DEVICE]: a new, empty iPhone; prints its id.
 make_sim() { xcrun simctl create "$1" "${2:-iPhone 17}" "$RUNTIME"; }
 
+# calm: waits (5 minutes at most) until the Mac has got over starting a simulator. "Ready" comes long before that: with hundreds
+# of things still waiting for their turn, opening the app can take longer than a test waits for it.
+calm() {
+  local since=$(up) load
+  while load=$(python3 -c 'import os; print(int(os.getloadavg()[0]))'); [ "$load" -gt 40 ] && [ $(($(up) - since)) -lt 300 ]; do sleep 10; done
+  echo "PROBE the simulator is ready, the Mac's load is $load after $(($(up) - since)) s more"
+}
+
 # start_sim ID: switches it on and waits until it's ready.
-start_sim() { limit 120 xcrun simctl boot "$1" >/dev/null 2>&1; limit 300 xcrun simctl bootstatus "$1" >/dev/null 2>&1 || echo "PROBE the simulator took too long to start"; }
+start_sim() { limit 120 xcrun simctl boot "$1" >/dev/null 2>&1; limit 300 xcrun simctl bootstatus "$1" >/dev/null 2>&1 || echo "PROBE the simulator took too long to start"; calm; }
 
 # build_tests [xcodebuild options]: the app and its tests, unless they're there already, built the same way.
 build_tests() {
@@ -94,7 +102,8 @@ run_tests() {
   grep -a -B4 -A40 -E "Fatal error|unexpected exit|Restarting after|EXC_|AddressSanitizer|ThreadSanitizer|runtime error" "$log" \
     | head -150 | sed "s|^|[$tag] |"
   # And where it crashed. (macOS takes a moment to write the report.)
-  if grep -aqE "Restarting after|unexpected exit|crashed" "$log"; then
+  # A UI test only sees that the app is gone, so look after any failure.
+  if [ $code -ne 0 ]; then
     sleep 15
     python3 Tools/probe/crashes.py "$label" "$began" || true
   fi
