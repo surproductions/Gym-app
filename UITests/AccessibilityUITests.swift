@@ -13,26 +13,38 @@ final class AccessibilityUITests: XCTestCase {
         app.launch()
         XCTAssertTrue(app.tabBars.buttons["Home"].waitForExistence(timeout: 20))
         for tab in ["Home", "Workout", "Progress", "Food", "Calendar"] {
-            app.tabBars.buttons[tab].tap()
+            open(tab, app)
             Thread.sleep(forTimeInterval: 1.5)
             try audit(tab, app)
             app.swipeUp()
             Thread.sleep(forTimeInterval: 1)
             try audit(tab + ", further down", app)
-            app.swipeDown()
-            app.swipeDown()
         }
-        app.tabBars.buttons["Workout"].tap()
+        open("Workout", app)
         app.buttons["Log set 1"].firstMatch.tap()
         // Asked for the rest alert. The audit can't look at the app behind the question.
         let question = XCUIApplication(bundleIdentifier: "com.apple.springboard").alerts.firstMatch
         if question.waitForExistence(timeout: 8) { question.buttons["Allow"].tap() }
         Thread.sleep(forTimeInterval: 1.5)
         try audit("A workout", app)
-        app.tabBars.buttons["Food"].tap()
+        open("Food", app)
         app.buttons["Log a meal"].firstMatch.tap()
         Thread.sleep(forTimeInterval: 1.5)
         try audit("Log a meal", app)
+    }
+
+    /// The tab bar shrinks to one button while scrolling down, so scroll back up first. Says so if that takes long: a page
+    /// that doesn't scroll back would be a mistake in the app.
+    private func open(_ tab: String, _ app: XCUIApplication) {
+        let button = app.tabBars.buttons[tab]
+        var swipes = 0
+        while !button.waitForExistence(timeout: 2), swipes < 6 {
+            app.swipeDown()
+            swipes += 1
+        }
+        if swipes > 2 { print("PROBE \(swipes) swipes to get back to the tabs, for \(tab)") }
+        if !button.exists { Gallery.shoot("No \(tab) tab after \(swipes) swipes") }
+        button.tap()
     }
 
     private func audit(_ screen: String, _ app: XCUIApplication) throws {
