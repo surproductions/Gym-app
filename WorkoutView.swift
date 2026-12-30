@@ -1244,13 +1244,13 @@ struct WorkoutView: View {
     }
 
     private func deleteSet(_ set: SetEntry, slot: Exercise?, ex: Exercise) {
-        let remaining = todaySets(for: ex).filter { $0.id != set.id }
+        let today = todaySets(for: ex), remaining = today.filter { $0.id != set.id }
+        let weight = SetEditing.weightAfterDeleting(set, today: today, exercise: ex, working: latestEntry(for: ex)?.weight)
         let wasLatest = allSets.last { $0.personID == set.personID }?.id == set.id
         context.delete(set)
         // The rest close up, so the next one isn't "set 4" after two.
         for (i, s) in remaining.enumerated() where s.setIndex != i + 1 { s.setIndex = i + 1 }
-        let alike = remaining.filter { $0.load(in: ex) == ex.load }
-        if let top = Progression.working(alike.map(\.weight), for: ex) { setWeight(top, for: ex) }
+        if let weight { setWeight(weight, for: ex) }
         // It was ticked off because its last set went in: without that set there's one to do again.
         if let slot, let s = activeSession, remaining.count == ex.sets - 1, s.completedIDs.contains(slot.id) {
             withAnimation(Design.spring) { s.completedIDs = s.completedIDs.filter { $0 != slot.id } }

@@ -59,12 +59,26 @@ enum SetEditing {
     /// another one was already put in for the next set.
     @MainActor
     static func apply(_ change: SetChange, to set: SetEntry, today: [SetEntry], exercise ex: Exercise, working: Double?) -> Double? {
-        func top() -> Double? { Progression.working(today.filter { $0.load(in: ex) == ex.load }.map(\.weight), for: ex) }
-        let before = top()
+        let before = top(today, ex)
         if set.weight != change.weight { set.weight = change.weight }
         if set.reps != change.reps { set.reps = change.reps }
         if set.effort != change.effort { set.effort = change.effort }
-        guard let before, let now = top(), now != before else { return nil }
+        return follow(from: before, to: top(today, ex), working: working)
+    }
+
+    /// The same for a set that's deleted: `today` still has it. With no set left the weight stays, to log it again.
+    @MainActor
+    static func weightAfterDeleting(_ set: SetEntry, today: [SetEntry], exercise ex: Exercise, working: Double?) -> Double? {
+        follow(from: top(today, ex), to: top(today.filter { $0.id != set.id }, ex), working: working)
+    }
+
+    @MainActor
+    private static func top(_ sets: [SetEntry], _ ex: Exercise) -> Double? {
+        Progression.working(sets.filter { $0.load(in: ex) == ex.load }.map(\.weight), for: ex)
+    }
+
+    private static func follow(from before: Double?, to now: Double?, working: Double?) -> Double? {
+        guard let before, let now, now != before else { return nil }
         if let working, !Progression.same(working, before) { return nil }
         return now
     }

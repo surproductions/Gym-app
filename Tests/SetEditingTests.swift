@@ -74,6 +74,18 @@ final class SetEditingTests: XCTestCase {
         XCTAssertNil(SetEditing.apply(SetChange(weight: 60, reps: 8, effort: nil), to: sets[0], today: sets, exercise: pull, working: 45))
     }
 
+    func testTheNextSetsWeightAfterDeletingOne() throws {
+        let ctx = try store(), ex = exercise()
+        let sets = log(ctx, ex, [(135, 8), (1350, 8)])   // a slip
+        XCTAssertEqual(SetEditing.weightAfterDeleting(sets[1], today: sets, exercise: ex, working: 1350), 135)
+        // A lighter set isn't what the next one goes by.
+        XCTAssertNil(SetEditing.weightAfterDeleting(sets[0], today: sets, exercise: ex, working: 1350))
+        // Another weight was already typed for the next set: that one stays.
+        XCTAssertNil(SetEditing.weightAfterDeleting(sets[1], today: sets, exercise: ex, working: 145))
+        // The only set: its weight stays, to log it again.
+        XCTAssertNil(SetEditing.weightAfterDeleting(sets[0], today: [sets[0]], exercise: ex, working: 135))
+    }
+
     /// A set from before the exercise was switched to added weight keeps its own kind, and doesn't move the new weight.
     func testASetOfAnotherKind() throws {
         let ctx = try store()
