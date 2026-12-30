@@ -104,6 +104,11 @@ final class SetEditingTests: XCTestCase {
         let hold = log(ctx, plank, [(0, 45)])[0]
         XCTAssertEqual(SetToEdit(hold, in: plank).change(weightText: "0", reps: 1200, effort: nil).reps, 900)
         XCTAssertEqual(SetToEdit.text(weight: 0, load: .weight, reps: 45, timed: true), "45 s")
+
+        // The stopwatch has no limit. A hold that's past the usual one isn't cut short by changing something else.
+        let long = SetToEdit(log(ctx, plank, [(0, 1140)])[0], in: plank)
+        XCTAssertEqual(long.change(weightText: "10", reps: 1140, effort: nil), SetChange(weight: 10, reps: 1140, effort: nil))
+        XCTAssertEqual(long.change(weightText: "0", reps: 60, effort: nil).reps, 60)
     }
 
     /// Going over the sets before finishing shows every one of them, also of an exercise that was swapped out.

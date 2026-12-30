@@ -27,7 +27,9 @@ struct SetToEdit: Identifiable, Equatable {
         effort = s.effort
     }
 
-    static func mostReps(_ ex: Exercise) -> Int { ex.isTimed ? 900 : 100 }
+    /// As far as it can be put up. A hold timed with the stopwatch (left running, say) can already be past the usual
+    /// limit: opening and saving it mustn't cut it short.
+    var mostReps: Int { max(reps, exercise.isTimed ? 900 : 100) }
 
     /// "135 lb × 8", "+25 lb × 6", "45 s".
     static func text(weight: Double, load: LoadKind, reps: Int, timed: Bool) -> String {
@@ -40,7 +42,7 @@ struct SetToEdit: Identifiable, Equatable {
     func change(weightText: String, reps typed: Int, effort: Int?) -> SetChange {
         let same = weightText.trimmingCharacters(in: .whitespaces) == formatWeight(weight)
         return SetChange(weight: same ? weight : max(0, Units.parse(weightText) ?? weight),
-                         reps: typed < 1 ? reps : min(Self.mostReps(exercise), typed), effort: effort)
+                         reps: typed < 1 ? reps : min(mostReps, typed), effort: effort)
     }
 }
 
@@ -154,9 +156,9 @@ struct EditSetSheet: View {
                         MetricStepperCard(label: timed ? "Seconds" : "Reps", minusLabel: timed ? "Shorter" : "Fewer reps",
                                           plusLabel: timed ? "Longer" : "More reps",
                                           onMinus: { reps = max(1, reps - repStep) },
-                                          onPlus: { reps = min(SetToEdit.mostReps(logged.exercise), reps + repStep) }) {
+                                          onPlus: { reps = min(logged.mostReps, reps + repStep) }) {
                             TextField("0", text: Binding(get: { reps > 0 ? "\(reps)" : "" },
-                                                         set: { reps = min(SetToEdit.mostReps(logged.exercise), Typed.whole($0) ?? 0) }))
+                                                         set: { reps = min(logged.mostReps, Typed.whole($0) ?? 0) }))
                                 .keyboardType(.numberPad)
                                 .modifier(BigNumber())
                                 .focused($focus, equals: .reps)
