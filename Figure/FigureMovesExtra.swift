@@ -147,9 +147,9 @@ extension FigMoves {
     /// A wide stance with the hands between the knees.
     static let sumoDeadlift: FigMove = .rep(out: 1.5, hold: 0.35, back: 1.4, rest: 0.45) { u in
         stand.with { p in
-            p.hips = mix3(Vec(0, 56, -21), Vec(0, 74, -19), Vec(0, 87.5, 0), u); p.lean = mix3(48, 43, 0, u); p.bend = 3 * (1 - u); p.chin = mix(-22, 0, u)
+            p.hips = mix3(Vec(0, 56, -21), Vec(0, 74, -18), Vec(0, 87.4, -3.8), u); p.lean = mix3(48, 43, 0, u); p.bend = 3 * (1 - u); p.chin = mix(-22, 0, u)
             p.legs.at = Vec(37, 0, -2.5); p.legs.toeOut = 38; p.legs.knee = Vec(0.3, 0, 0)
-            onBar(&p, 15, mix3(Vec(0, 21, 9.6), Vec(0, 46, 12), Vec(0, 69, 17), u), elbows: Vec(0.6, 0, -1), wrist: 3); p.arms.straight = 1
+            onBar(&p, 15, mix3(Vec(0, 21, 9.6), Vec(0, 46, 11), Vec(0, 69, 13.2), u), elbows: Vec(0.6, 0, -1), wrist: 3); p.arms.straight = 1
         }
     }
     .with { $0.barbell() }
@@ -257,18 +257,19 @@ extension FigMoves {
 
     static let bicycleCrunch: FigMove = .cycle(seconds: 2.2) { t in
         matted.with { p in
-            // One knee comes in while the opposite elbow turns toward it and the other leg reaches out.
+            // One knee comes in while the opposite elbow turns toward it and the other leg reaches out. Turning to the
+            // left brings the right elbow over, so it's the left knee that comes in.
             let c = cos(2 * .pi * t), w = c * (1.25 - 0.25 * c * c)
-            p.bend = 38; p.chin = 10; p.twist = 24 * w
+            p.bend = 44; p.chin = 10; p.twist = 32 * w
             p.legs.mode = .angles; p.legs.out = 2; p.legs.turn = 1; p.legs.point = 14
-            p.legR.hip = 58 + 44 * w; p.legR.bend = 62 + 48 * w; p.legL.hip = 58 - 44 * w; p.legL.bend = 62 - 48 * w
+            p.legL.hip = 65 + 51 * w; p.legL.bend = 64 + 50 * w; p.legR.hip = 65 - 51 * w; p.legR.bend = 64 - 50 * w
             handsByHead(&p)
         }
     }
     .with { $0.floorMat(from: -88, to: 92) }
     .seen(-60, swing: 18, pitch: 13)
 
-    static let sitUp: FigMove = .rep(out: 1.1, hold: 0.25, back: 1.4, rest: 0.25) { u in
+    static let sitUp: FigMove = .rep(out: 1.4, hold: 0.25, back: 1.4, rest: 0.25) { u in
         matted.with { p in
             // The spine rolls up piece by piece, then the hips fold.
             p.lean = mix(-90, -26, ramp(u, 0.25, 1)); p.bend = 44 * sin(.pi * 0.62 * u); p.chin = mix(-12, 8, u); p.hips.y = mix(8.6, 9.6, ramp(u, 0.25, 1))
@@ -280,7 +281,7 @@ extension FigMoves {
     .seen(-62, swing: 18, pitch: 11)
 
     /// Arms and straight legs meet over the hips.
-    static let vUp: FigMove = .rep(out: 1.0, hold: 0.25, back: 1.3, rest: 0.25) { u in
+    static let vUp: FigMove = .rep(out: 1.35, hold: 0.25, back: 1.6, rest: 0.25) { u in
         matted.with { p in
             p.lean = mix(-91, -46, u); p.bend = mix(0, 30, u); p.chin = mix(-10, 6, u); p.hips.y = mix(8.9, 9.6, u)
             p.legs.mode = .angles; p.legs.hip = mix(2, 82, u); p.legs.bend = mix(3, 8, u); p.legs.out = 1; p.legs.point = 30; p.legs.turn = 2

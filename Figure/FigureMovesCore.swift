@@ -29,7 +29,7 @@ extension FigMoves {
 
     static func hangingRaise(_ kind: HangRaise) -> FigMove {
         let bar: Float = 226
-        return FigMove.rep(out: kind == .toes ? 1.3 : 1.1, hold: 0.3, back: 1.6, rest: 0.35) { u in
+        return FigMove.rep(out: kind == .toes ? 1.8 : 1.35, hold: 0.3, back: kind == .toes ? 2 : 1.7, rest: 0.35) { u in
             FigPose().with { p in
                 // The legs come up first, then the hips curl under; the shoulders move back to keep the balance.
                 let curl = ramp(u, 0.25, 1), tuck: Float = kind == .toes ? 72 : (kind == .knees ? 34 : 26)
@@ -113,7 +113,7 @@ extension FigMoves {
 
     static let crunch: FigMove = .rep(out: 0.9, hold: 0.35, back: 1.2, rest: 0.25) { u in
         matted.with { p in
-            p.bend = 42 * u; p.chin = mix(-12, 12, u)
+            p.bend = 35 * u; p.chin = mix(-12, 12, u)
             p.legs.at = Vec(13, 0.9, 35); p.legs.toeOut = 6; p.legs.knee = Vec(0.1, 0.9, 0)
             handsByHead(&p)
         }
@@ -157,7 +157,7 @@ extension FigMoves {
     .seen(-62, swing: 16, pitch: 10)
 
     /// Feet locked under rollers on a bench that slopes down to the head.
-    static let declineSitUp: FigMove = .rep(out: 1.2, hold: 0.25, back: 1.5, rest: 0.25) { u in
+    static let declineSitUp: FigMove = .rep(out: 1.5, hold: 0.25, back: 1.5, rest: 0.25) { u in
         FigPose().with { p in
             p.hips = Vec(0, 60 + 0.56 * u, -4 - 0.21 * u); p.lean = mix(-110, -42, ramp(u, 0.12, 1)); p.bend = mix(0, 34, ramp(u, 0, 0.6)); p.chin = mix(-8, 8, u)
             p.legs.at = Vec(9, 36, 46); p.legs.tip = 16; p.legs.toeOut = 4; p.legs.knee = Vec(0.1, 1, 0)

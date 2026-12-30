@@ -56,13 +56,13 @@ enum FigMoves {
         .rep(out: 1.7, hold: 0.25, back: 1.3) { u in
             stand.with { p in
                 // The hips travel back, the shins stay upright and the bar slides down the legs.
-                p.hips = Vec(0, mix3(95.2, 93.6, 89, u), mix3(0, -13, -24, u))
+                p.hips = Vec(0, mix3(95.2, 93.6, 89, u), mix3(-3.5, -15, -26, u))
                 p.lean = 72 * u; p.bend = 3 * u; p.chin = -14 * u
                 p.legs.at = Vec(11.5, 0, -2.5)
                 if held == .barbell {
-                    onBar(&p, 27, Vec(0, mix3(79.5, 66.5, 41, u), mix3(16.8, 14.8, 14, u)), elbows: Vec(0.6, 0, -1), wrist: 3)
+                    onBar(&p, 27, Vec(0, mix3(79.5, 66.5, 41, u), mix3(13.3, 12.8, 12.4, u)), elbows: Vec(0.6, 0, -1), wrist: 3)
                 } else {
-                    onBar(&p, 21, Vec(0, mix3(81.5, 69.5, 44, u), mix3(24.8, 25, 21, u)), elbows: Vec(0.6, 0, -1), wrist: 3)
+                    onBar(&p, 21, Vec(0, mix3(81.5, 69.5, 44, u), mix3(21.3, 23, 19.5, u)), elbows: Vec(0.6, 0, -1), wrist: 3)
                     p.arms.axis = Vec(-1, 0, -0.45)
                 }
                 p.arms.straight = 1
@@ -96,10 +96,10 @@ enum FigMoves {
     static let deadlift: FigMove = .rep(out: 1.5, hold: 0.35, back: 1.4, rest: 0.45) { u in
         stand.with { p in
             // From the floor: the back angle holds while the knees open, then the hips drive through.
-            p.hips = mix3(Vec(0, 65.5, -29.4), Vec(0, 82, -25.5), Vec(0, 95.2, 0), u)
+            p.hips = mix3(Vec(0, 65.5, -29.4), Vec(0, 82, -24.5), Vec(0, 95.1, -3.8), u)
             p.lean = mix3(60, 54, 0, u); p.bend = 4 * (1 - u); p.chin = mix(-26, 0, u)
             p.legs.at = Vec(11, 0, -2.5); p.legs.toeOut = 12
-            onBar(&p, 25, mix3(Vec(0, 21, 10.6), Vec(0, 48.5, 11.9), Vec(0, 77, 17.2), u), elbows: Vec(0.6, 0, -1), wrist: 3)
+            onBar(&p, 25, mix3(Vec(0, 21, 10.6), Vec(0, 48.5, 11.6), Vec(0, 77, 13.4), u), elbows: Vec(0.6, 0, -1), wrist: 3)
             p.arms.straight = 1
         }
     }
@@ -107,7 +107,8 @@ enum FigMoves {
 
     static let goodMorning: FigMove = .rep(out: 1.7, hold: 0.25, back: 1.3) { u in
         stand.with { p in
-            p.hips = Vec(0, mix3(95.2, 93.4, 89, u), mix3(-1, -14, -27, u))
+            // The hips go back as far as the chest comes forward, so the bar stays over the feet.
+            p.hips = Vec(0, mix3(95.2, 93, 86.5, u), mix3(1, -17, -37, u))
             p.lean = 66 * u + 3; p.bend = 2 * u; p.chin = -16 * u
             p.legs.at = Vec(14, 0, -2.5); p.legs.toeOut = 12
             barOnBack(&p)
@@ -156,7 +157,7 @@ enum FigMoves {
                     p.lean = mix(-52, -89, u); p.bend = mix(3, 0, u)
                     let blades = Vec(0, 40 + 8.4, -37)
                     p.hips = blades - Quat(p.lean, about: Vec(1, 0, 0)) * Vec(0, 36, 0)
-                    p.legs.at = Vec(15, 0, 33)
+                    p.legs.at = Vec(15, 0, 40)
                 } else {
                     // The shoulder blades and the head stay on the mat; the spine rolls up from the hips.
                     p.lean = mix(-90, -128, u); p.bend = mix(0, 24, u); p.chin = mix(-13, 26, u)
@@ -210,7 +211,7 @@ enum FigMoves {
                 // Hips back and down together; the weight stays over the middle of the feet.
                 let lean: Float = load == .front ? 20 : (load == .goblet ? 26 : (load == .body ? 34 : 38))
                 let back: Float = load == .front ? -18 : (load == .goblet ? -20 : -23)
-                p.hips = Vec(0, mix(95, deep, u), mix3(-1, back * 0.7, back, u))
+                p.hips = Vec(0, mix(95, deep, u), mix3(load == .bar ? 2 : -1, back * 0.7, back, u))
                 p.lean = mix(load == .bar ? 5 : 1, lean, u); p.bend = (load == .front ? -3 : 2) * u; p.chin = -lean * 0.5 * u
                 p.legs.at = Vec(17, 0, -2.5); p.legs.toeOut = 20; p.legs.knee = Vec(0.12, 0, 0)
                 switch load {

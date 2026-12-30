@@ -252,7 +252,7 @@ extension FigMoves {
             FigPose().with { p in
                 // The drive takes a good third of the time.
                 let legs = ramp(t, 0.04, 0.3) * (1 - ramp(t, 0.62, 0.98)), swing = ramp(t, 0.18, 0.38) * (1 - ramp(t, 0.5, 0.72)), pull = ramp(t, 0.24, 0.42) * (1 - ramp(t, 0.44, 0.6))
-                p.hips = Vec(0, seatTop + 8.6, mix(18, -26, legs)); p.lean = mix(4, -19, swing); p.bend = mix(31, 5, swing); p.chin = mix(-16, 2, swing)
+                p.hips = Vec(0, seatTop + 8.6, mix(18, -26, legs)); p.lean = mix(9, -19, swing); p.bend = mix(30, 5, swing); p.chin = mix(-16, 2, swing)
                 p.legs.at = foot; p.legs.tip = tilt; p.legs.toeOut = 2; p.legs.knee = Vec(0.12, 1, 0); p.legs.heel = 16 * (1 - legs)
                 // Straight arms until the back has opened.
                 let s = p.hips + spine(p.lean, p.bend), far = Vec(0, 68, s.z + (64 * 64 - (s.y - 68) * (s.y - 68)).squareRoot()), near = trunk(p.hips, p.lean, up: 25, out: 20)

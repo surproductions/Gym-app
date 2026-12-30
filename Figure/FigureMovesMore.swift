@@ -21,23 +21,24 @@ extension FigMoves {
         let speed: Float = run ? 196 : 124, ground: Float = run ? 0.36 : 0.62, land: Float = run ? 20 : 29
         let off = land - speed * ground
         l.toeOut = run ? 3 : 6; l.knee = Vec(0, 0.15, 0)
+        // The heel keeps rising while the toes leave the floor: the leg swings on without a jerk.
+        l.heel = run ? 56 * ramp(t, 0.15, 0.44) * (1 - ramp(t, 0.42, 0.68)) : 56 * ramp(t, 0.31, 0.68) * (1 - ramp(t, 0.66, 0.86))
         if t < ground {
             // Heel first, then flat, then up on the toes.
             let toesUp = (run ? 7 : 17) * (1 - ramp(t, 0, run ? 0.07 : 0.10))
-            l.tip = -toesUp; l.heel = (run ? 52 : 46) * ramp(t, ground * (run ? 0.42 : 0.52), ground * 1.04)
+            l.tip = -toesUp
             l.at = Vec(l.at.x, 6.4 * sin(rad(toesUp)), land - speed * t)
         } else {
             let s = (t - ground) / (1 - ground), s2 = s * s, s3 = s2 * s, m = -speed * (1 - ground)
             // Leaves and meets the floor at the floor's own speed.
             let z0 = off * (2 * s3 - 3 * s2 + 1), z1 = land * (3 * s2 - 2 * s3)
             l.at.z = z0 + z1 + m * (s3 - 2 * s2 + s) * (run ? 0.55 : 0.6) + m * (s3 - s2) * (run ? 0.5 : 0.35)
-            l.heel = (run ? 50 : 44) * (1 - ramp(s, 0, 0.42))
             if run {
-                l.at.y = 43 * sin(.pi * pow(s, 0.86)) * (1 - 0.35 * ramp(s, 0.5, 1)) + 6.4 * sin(rad(7)) * ramp(s, 0.8, 1)
+                l.at.y = 43 * ramp(s, -0.02, 0.22) * sin(.pi * pow(s, 0.86)) * (1 - 0.35 * ramp(s, 0.5, 1)) + 6.4 * sin(rad(7)) * ramp(s, 0.8, 1)
                 l.tip = 62 * ramp(s, 0, 0.3) * (1 - ramp(s, 0.32, 0.86)) - 7 * ramp(s, 0.8, 1)
             } else {
-                l.at.y = 7.4 * sin(.pi * pow(s, 0.8)) * (1 - 0.3 * s) + 6.4 * sin(rad(17)) * ramp(s, 0.6, 1)
-                l.tip = 17 * ramp(s, 0.05, 0.35) * (1 - ramp(s, 0.3, 0.75)) - 17 * ramp(s, 0.6, 1)
+                l.at.y = 10 * ramp(s, -0.02, 0.3) * sin(.pi * pow(s, 0.72)) * (1 - 0.3 * s) + 6.4 * sin(rad(17)) * ramp(s, 0.6, 1)
+                l.tip = 6 * ramp(s, 0.05, 0.35) * (1 - ramp(s, 0.3, 0.75)) - 17 * ramp(s, 0.6, 1)
             }
         }
     }
@@ -54,7 +55,7 @@ extension FigMoves {
                 // t is 0 when the left heel lands. The body is highest over a straight leg when walking, and in the
                 // air when running.
                 let c = cos(2 * .pi * t), s2 = cos(4 * .pi * (t - (run ? 0.17 : 0.06)))
-                p.hips = Vec((run ? 1.2 : 2.0) * sin(2 * .pi * (t - 0.06)), run ? 89.2 - 2.9 * s2 : 91.6 - 1.5 * s2, 0)
+                p.hips = Vec((run ? 1.2 : 2.0) * sin(2 * .pi * (t - 0.06)), run ? 89.2 - 2.9 * s2 : 93.0 - 1.4 * s2, 0)
                 p.lean = run ? 9 : (carry == .none ? 2.5 : 3.5); p.chin = run ? -6 : -1
                 // Hips and shoulders turn against each other.
                 p.turn = -(run ? 7 : 5) * c; p.twist = (run ? 17 : (carry == .none ? 11 : 5)) * c

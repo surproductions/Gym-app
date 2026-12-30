@@ -136,6 +136,33 @@ final class FigureTests: XCTestCase {
         XCTAssertTrue(bent.isSubset(of: FigLibrary.ids), "No longer in the library: \(bent.subtracting(FigLibrary.ids))")
     }
 
+    /// Movements a picture can't show to be wrong: the elbow goes to the opposite knee, a heavy bar goes straight up and
+    /// down over the feet, and a walking leg lands and stands nearly straight and folds as it swings.
+    func testMovementsAreCoordinated() throws {
+        let body = try XCTUnwrap(FigureBody.current, "The figure's body isn't in the app")
+        func states(_ id: String) throws -> [FigState] {
+            let move = try XCTUnwrap(FigLibrary.move(id), id)
+            return (0..<40).map { move.state(body, at: Double(move.seconds) * Double($0) / 40) }
+        }
+        let left = Bone.side(0), right = Bone.side(1), elbow = Bone.foreArm1, knee = Bone.shin1
+        let bicycle = try states("bicycle crunch")
+        let across = bicycle.map { ($0.joint[right + elbow] - $0.joint[left + knee]).length }.min() ?? 999
+        let same = bicycle.map { ($0.joint[right + elbow] - $0.joint[right + knee]).length }.min() ?? 0
+        XCTAssertLessThan(across, same - 8, "The elbow goes to the knee on its own side")
+
+        for id in ["deadlift", "sumo deadlift", "trap bar deadlift", "romanian deadlift"] {
+            let z = try states(id).map { ($0.grip[0].z + $0.grip[1].z) / 2 }
+            XCTAssertLessThan((z.max() ?? 99) - (z.min() ?? 0), 6, "\(id): the bar swings forward or back")
+        }
+        let bar = try states("good morning").map { ($0.grip[0].z + $0.grip[1].z) / 2 }
+        XCTAssertLessThan(bar.max() ?? 99, 13, "good morning: the bar goes past the toes")
+
+        let bend = try states("walk").map { $0.flex[2] }
+        XCTAssertLessThan(bend[0], 28, "walk: lands on a bent knee")
+        XCTAssertLessThan(bend.min() ?? 99, 14, "walk: never stands on a straight leg")
+        XCTAssertGreaterThan(bend.max() ?? 0, 55, "walk: the knee hardly folds as the leg swings")
+    }
+
     // MARK: Pictures
 
     /// Every animation gives a picture with a person in it.
