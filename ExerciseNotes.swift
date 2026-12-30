@@ -125,8 +125,9 @@ struct EffortButtons: View {
                 } label: {
                     VStack(spacing: 2) {
                         Text(e.label).font(.subheadline.weight(.bold))
-                        Text(e.detail).font(.caption2).lineLimit(1).minimumScaleFactor(0.7)
+                        Text(e.detail).font(.caption2).lineLimit(1).minimumScaleFactor(0.6)
                     }
+                    .padding(.horizontal, 4)
                     .frame(maxWidth: .infinity).frame(height: 50)
                     .background(on ? e.color.opacity(0.25) : Design.tileFill, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
                     .foregroundStyle(on ? e.color : .primary)

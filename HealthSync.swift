@@ -384,7 +384,7 @@ struct LogCardioSheet: View {
                     MenuLabel("\(minutes) minutes", icon: "clock.fill", tint: .teal)
                 }
                 HStack {
-                    MenuLabel("Distance", icon: "ruler.fill", tint: .blue)
+                    MenuLabel("Distance", icon: "ruler.fill", tint: .blue).layoutPriority(1)
                     TextField("optional", text: $distanceText)
                         .keyboardType(.decimalPad)
                         .multilineTextAlignment(.trailing)

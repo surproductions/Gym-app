@@ -863,6 +863,8 @@ struct MenuLabel: View {
                 }
             }
         }
+        // Inside a menu's button longer names would be centered.
+        .multilineTextAlignment(.leading)
         .padding(.vertical, subtitle == nil ? 0 : 2)
     }
 }
