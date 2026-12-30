@@ -111,6 +111,33 @@ extension Effort {
     }
 }
 
+/// Easy, Good, Hard and Max side by side; tapping the picked one again takes it back.
+struct EffortButtons: View {
+    @Binding var effort: Int?
+
+    var body: some View {
+        HStack(spacing: 8) {
+            ForEach(Effort.allCases.reversed()) { e in
+                let on = effort == e.rawValue
+                Button {
+                    effort = on ? nil : e.rawValue
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                } label: {
+                    VStack(spacing: 2) {
+                        Text(e.label).font(.subheadline.weight(.bold))
+                        Text(e.detail).font(.caption2).lineLimit(1).minimumScaleFactor(0.7)
+                    }
+                    .frame(maxWidth: .infinity).frame(height: 50)
+                    .background(on ? e.color.opacity(0.25) : Design.tileFill, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    .foregroundStyle(on ? e.color : .primary)
+                }
+                .buttonStyle(PressableStyle(scale: 0.95))
+                .accessibilityAddTraits(on ? .isSelected : [])
+            }
+        }
+    }
+}
+
 /// "How hard was that?" right after a set: four quick buttons.
 struct EffortPicker: View {
     @Bindable var entry: SetEntry
@@ -118,24 +145,7 @@ struct EffortPicker: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text("How hard was set \(entry.setIndex)?").font(.subheadline.weight(.semibold))
-            HStack(spacing: 8) {
-                ForEach(Effort.allCases.reversed()) { e in
-                    let on = entry.effort == e.rawValue
-                    Button {
-                        entry.effort = on ? nil : e.rawValue
-                        UIImpactFeedbackGenerator(style: .light).impactOccurred()
-                    } label: {
-                        VStack(spacing: 2) {
-                            Text(e.label).font(.subheadline.weight(.bold))
-                            Text(e.detail).font(.caption2).lineLimit(1).minimumScaleFactor(0.7)
-                        }
-                        .frame(maxWidth: .infinity).frame(height: 50)
-                        .background(on ? e.color.opacity(0.25) : Design.tileFill, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
-                        .foregroundStyle(on ? e.color : .primary)
-                    }
-                    .buttonStyle(PressableStyle(scale: 0.95))
-                }
-            }
+            EffortButtons(effort: $entry.effort)
         }
     }
 }

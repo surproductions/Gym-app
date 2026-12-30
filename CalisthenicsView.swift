@@ -169,8 +169,7 @@ struct CalisthenicsView: View {
                 }
             }
         }
-        .navigationTitle("Calisthenics")
-        .themedBackground()
+        .menuPage("Calisthenics")
         .onAppear(perform: load)
         .onChange(of: activePersonID) { _, _ in load() }
     }
@@ -286,7 +285,7 @@ struct CaliTrackView: View {
                 }
             }
         }
-        .navigationTitle(track.name)
+        .menuPage(track.name)
         .onAppear(perform: resetReps)
         .onChange(of: progress.level) { _, _ in resetReps() }
     }

@@ -309,9 +309,7 @@ struct BodyWeightLogSheet: View {
                 .padding()
             }
             .scrollDismissesKeyboard(.immediately)
-            .background(Design.canvas.ignoresSafeArea())
-            // Opened from Home too: solid cards here, not Home's glass ones.
-            .environment(\.glassCards, false)
+            .themedBackground()
             .navigationTitle("Body weight")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }

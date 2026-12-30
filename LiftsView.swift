@@ -444,8 +444,7 @@ struct LiftDetailView: View {
                 }
             }
         }
-        .navigationTitle(exercise.name)
-        .navigationBarTitleDisplayMode(.inline)
+        .menuPage(exercise.name)
     }
 
     private var newestFirst: [LiftPoint] { Array(points.reversed()) }
@@ -551,11 +550,9 @@ struct StrengthSection: View {
                         }
                         .accessibilityLabel("Lift: \(ex.name)")
                         Spacer(minLength: 8)
-                        Picker("Range", selection: $months) {
-                            Text("1M").tag(1); Text("3M").tag(3); Text("1Y").tag(12)
-                        }
-                        .pickerStyle(.segmented)
-                        .frame(width: 132)
+                        SegmentedPills(options: [PillOption(value: 1, label: "1M"), PillOption(value: 3, label: "3M"),
+                                                 PillOption(value: 12, label: "1Y")], selection: $months, label: "Range")
+                            .frame(width: 144)
                     }
                     if let last = pts.last {
                         let change = last.value - (pts.first?.value ?? last.value)

@@ -45,7 +45,7 @@ struct ProgramEditorView: View {
                 Button("Reset to the original 5-day program", role: .destructive) { confirmReset = true }
             }
         }
-        .navigationTitle("Edit program")
+        .menuPage("Edit program")
         .toolbar { EditButton() }
         .confirmationDialog("Reset your program?", isPresented: $confirmReset, titleVisibility: .visible) {
             Button("Reset program", role: .destructive) { store.resetToDefault() }
@@ -97,7 +97,7 @@ struct DayEditorView: View {
                 Text("Tap an exercise to change its sets, reps, rest time, weight jumps, and whether its weight is lifted, added to your body or help from a machine or band.")
             }
         }
-        .navigationTitle(day.title.isEmpty ? "Day" : day.title)
+        .menuPage(day.title.isEmpty ? "Day" : day.title)
         .onAppear {
             savedTitle = day.title
             savedShort = day.short
@@ -109,7 +109,6 @@ struct DayEditorView: View {
                 day.short = savedShort.isEmpty ? String(day.title.prefix(8)) : savedShort
             }
         }
-        .navigationBarTitleDisplayMode(.inline)
         .toolbar { EditButton() }
     }
 
@@ -215,7 +214,7 @@ struct ExerciseEditorView: View {
                 }
             }
         }
-        .navigationTitle(exercise.name.isEmpty ? "Exercise" : exercise.name)
+        .menuPage(exercise.name.isEmpty ? "Exercise" : exercise.name)
         .onAppear {
             savedName = exercise.name
             savedReps = exercise.reps
@@ -225,6 +224,5 @@ struct ExerciseEditorView: View {
             if exercise.reps.trimmingCharacters(in: .whitespaces).isEmpty { exercise.reps = savedReps }
             ProgramStore.shared.matchOtherDays(exercise)
         }
-        .navigationBarTitleDisplayMode(.inline)
     }
 }

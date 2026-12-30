@@ -202,7 +202,7 @@ struct ThemePickerView: View {
     var body: some View {
         List {
             Section {
-                Toggle("Change the app icon to match", isOn: $matchIcon)
+                Toggle(isOn: $matchIcon) { MenuLabel("Change the app icon to match", icon: "app.fill", tint: .purple) }
                 AppIconRow()
                 if iconFailed {
                     Text(ThemeSettings.iconRefused).font(.caption).foregroundStyle(.red)
@@ -238,7 +238,6 @@ struct ThemePickerView: View {
                 }
             }
         }
-        .navigationTitle("Theme")
-        .themedBackground()
+        .menuPage("Theme")
     }
 }

@@ -331,7 +331,10 @@ struct ContentView: View {
         func dates(_ all: [Date]) -> Double { all.reduce(0) { $0 + $1.timeIntervalSince1970 } }
         let w = entries.reduce(0.0) { $0 + $1.weight } + dates(entries.map(\.date))
         let b = bodies.reduce(0.0) { $0 + $1.weight } + dates(bodies.map(\.date))
-        let setSum: Double = loggedSets.reduce(0) { $0 + $1.weight * Double($1.reps) } + dates(loggedSets.map(\.date))
+        // Each number on its own: a set that's corrected can weigh the same in the end (10 × 12 to 12 × 10).
+        var sets = Hasher()
+        for s in loggedSets { sets.combine(s.weight); sets.combine(s.reps); sets.combine(s.effort); sets.combine(s.date) }
+        let setSum = sets.finalize()
         let names = people.map(\.name).joined()
         let waterSum: Double = water.reduce(0) { $0 + $1.ounces } + dates(water.map(\.date))
         // A meal corrected afterwards counts too, not only a new one.
@@ -561,12 +564,8 @@ struct PersonPicker: View {
 
     var body: some View {
         if people.count > 1 {
-            Picker("Who's lifting", selection: $activePersonID) {
-                ForEach(people) { p in
-                    Text(p.name).tag(p.id.uuidString)
-                }
-            }
-            .pickerStyle(.segmented)
+            SegmentedPills(options: people.map { PillOption(value: $0.id.uuidString, label: $0.name) }, selection: $activePersonID,
+                           label: "Who's lifting")
         }
     }
 }

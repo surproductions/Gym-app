@@ -416,11 +416,8 @@ struct OnboardingView: View {
                 VStack(spacing: 0) {
                     header("scalemass.fill", "Your weight", "Used for your progress chart, water goal and food targets.")
                     VStack(spacing: 18) {
-                        Picker("Units", selection: $useKg) {
-                            Text("Pounds (lb)").tag(false)
-                            Text("Kilograms (kg)").tag(true)
-                        }
-                        .pickerStyle(.segmented)
+                        SegmentedPills(options: [PillOption(value: false, label: "Pounds (lb)"),
+                                                 PillOption(value: true, label: "Kilograms (kg)")], selection: $useKg, label: "Units")
 
                         VStack(spacing: 10) {
                             Text("TODAY").font(.caption.weight(.heavy)).foregroundStyle(.secondary)
@@ -433,10 +430,8 @@ struct OnboardingView: View {
 
                         VStack(spacing: 12) {
                             Text("YOUR GOAL").font(.caption.weight(.heavy)).foregroundStyle(.secondary)
-                            Picker("Goal", selection: $goalKind) {
-                                ForEach(GoalKind.allCases) { Text($0.rawValue).tag($0) }
-                            }
-                            .pickerStyle(.segmented)
+                            SegmentedPills(options: GoalKind.allCases.map { PillOption(value: $0, label: $0.rawValue) },
+                                           selection: $goalKind, label: "Goal")
                             .padding(.horizontal, 16)
                             if goalKind != .maintain {
                                 WeightInput(value: Binding(get: { goal }, set: { goal = $0; pickedGoal = true }),
@@ -526,10 +521,8 @@ struct OnboardingView: View {
 
                 VStack(spacing: 12) {
                     Text("SEX").font(.caption.weight(.heavy)).foregroundStyle(.secondary)
-                    Picker("Sex", selection: $sex) {
-                        ForEach(TargetMath.Sex.allCases) { Text($0.label).tag($0) }
-                    }
-                    .pickerStyle(.segmented)
+                    SegmentedPills(options: TargetMath.Sex.allCases.map { PillOption(value: $0, label: $0.label) },
+                                   selection: $sex, label: "Sex")
                     Text("Only used to estimate calories. \"Rather not say\" uses an average.")
                         .font(.caption).foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
@@ -670,10 +663,8 @@ struct OnboardingView: View {
                 }
             }
             Text("LIFTING EXPERIENCE").font(.caption.weight(.heavy)).foregroundStyle(.secondary)
-            Picker("Experience", selection: $experience) {
-                ForEach(TargetMath.Experience.allCases) { Text($0.label).tag($0) }
-            }
-            .pickerStyle(.segmented)
+            SegmentedPills(options: TargetMath.Experience.allCases.map { PillOption(value: $0, label: $0.label) },
+                           selection: $experience, label: "Experience")
         }
         .padding(16)
         .background(Design.raised, in: RoundedRectangle(cornerRadius: Design.cardCorner, style: .continuous))

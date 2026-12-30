@@ -129,8 +129,7 @@ struct DatabaseProblemView: View {
                     tries += 1
                     AppDatabase.shared.retry()
                 }
-                .buttonStyle(.borderedProminent)
-                .controlSize(.large)
+                .buttonStyle(PrimaryButtonStyle())
                 Button("Start fresh", role: .destructive) { confirming = true }
                     .padding(.top, 4)
                 Text(problem)

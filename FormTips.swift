@@ -132,10 +132,10 @@ struct FormTipsSheet: View {
                 }
                 if let tip = FormTips.builtIn[exercise.id] {
                     Section("Do this") {
-                        ForEach(tip.cues, id: \.self) { Label($0, systemImage: "checkmark.circle").foregroundStyle(.primary) }
+                        ForEach(tip.cues, id: \.self) { Label($0, systemImage: "checkmark").foregroundStyle(.primary).tint(.green) }
                     }
                     Section("Avoid") {
-                        ForEach(tip.mistakes, id: \.self) { Label($0, systemImage: "xmark.octagon").foregroundStyle(.primary) }
+                        ForEach(tip.mistakes, id: \.self) { Label($0, systemImage: "xmark").foregroundStyle(.primary).tint(.red) }
                     }
                 } else if let aiText {
                     Section { MarkdownText(text: aiText) }
@@ -162,8 +162,7 @@ struct FormTipsSheet: View {
                     Text("If something hurts (not just burns), stop and swap the exercise.")
                 }
             }
-            .navigationTitle(exercise.name)
-            .navigationBarTitleDisplayMode(.inline)
+            .menuPage(exercise.name)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
             .onAppear { aiText = UserDefaults.standard.string(forKey: FormTips.cacheKey(exercise)) }
         }

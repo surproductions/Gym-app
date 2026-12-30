@@ -78,16 +78,12 @@ struct SettingsView: View {
                     }
                 }
             }
-            .labelStyle(BadgeLabelStyle())
-            .cleanSections()
-            .scrollDismissesKeyboard(.immediately)
-            .navigationTitle("Profile")
+            .menuPage("Profile")
             .toolbar {
                 if inSheet {
                     ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
                 }
             }
-            .themedBackground()
             .confirmationDialog(
                 "Delete \(personToDelete?.givenName ?? "this person")?",
                 isPresented: Binding(get: { personToDelete != nil }, set: { if !$0 { personToDelete = nil } }),
@@ -269,7 +265,7 @@ struct BodyWeightSection: View {
                     .onChange(of: goalInput) { _, _ in saveGoal() }
                 if focused == .goal {
                     Button("Done") { focused = nil; hideKeyboard() }
-                        .buttonStyle(.borderedProminent)
+                        .buttonStyle(ChipButtonStyle(filled: true))
                 }
             }
             if let goal = person.goalWeight, let last = entries.last {
@@ -369,11 +365,11 @@ struct ReminderSection: View {
 
     var body: some View {
         Section {
-            Toggle("Workout reminders", isOn: $remindersOn)
+            Toggle(isOn: $remindersOn) { MenuLabel("Workout reminders", "On your training days", icon: "bell.fill", tint: .orange) }
             if remindersOn {
                 DatePicker("Remind me at", selection: time, displayedComponents: .hourAndMinute)
             }
-            Toggle("Smart nudge", isOn: $smartOn)
+            Toggle(isOn: $smartOn) { MenuLabel("Smart nudge", "If you haven't started an hour after your usual time", icon: "figure.run", tint: .green) }
                 .alert("Notifications are off", isPresented: $showDenied) {
                     Button("OK", role: .cancel) {}
                 } message: {
@@ -382,7 +378,7 @@ struct ReminderSection: View {
         } header: {
             Text("Reminders")
         } footer: {
-            Text("On your training days you'll get a reminder with a bit of motivation. It's skipped if you've already been that day.\n\nSmart nudge: if you haven't started an hour after your usual time, you get a nudge. Rest days are skipped. "
+            Text("No reminder on rest days, or once you've been. "
                  + (usualText.map { "You usually start around \($0)." } ?? "It learns your usual time after 3 workouts."))
         }
         .onChange(of: smartOn) { _, on in

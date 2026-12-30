@@ -49,6 +49,9 @@ struct WorkoutView: View {
     @AppStorage("exerciseFullScreen") private var exerciseFullScreen = true
     @State private var focus: FocusTarget?
     @State private var showAllDone = false
+    /// A logged set that's being changed, and the list of all of them.
+    @State private var editing: SetToEdit?
+    @State private var showSets = false
     @AppStorage(WorkoutNudges.requestKey) private var nudgeRequest = ""
     /// Exercises opened or folded by hand. The rest follow one rule: only the exercise you're on is open, so the
     /// list stays short and the next one opens by itself when you tick one off.
@@ -128,8 +131,7 @@ struct WorkoutView: View {
                                     .font(.subheadline)
                                 Spacer()
                                 Button("Full workout") { setShortOnTime(nil) }
-                                    .font(.caption.bold())
-                                    .buttonStyle(.bordered)
+                                    .buttonStyle(ChipButtonStyle())
                             }
                         }
                     }
@@ -164,6 +166,10 @@ struct WorkoutView: View {
                             onRest: { rest(after: slot, session: activeSession, finished: false, manual: true) },
                             onLogSet: { w, r in logSet(slot: slot, ex: ex, weight: w, reps: r) },
                             onDeleteSet: { deleteSet($0, slot: slot, ex: ex) },
+                            onEditSet: { s in
+                                focusedField = nil
+                                editing = SetToEdit(s, in: ex)
+                            },
                             onSwap: { swapSlot = slot },
                             onTips: { tipsFor = ex },
                             onStart: exerciseFullScreen ? { focus = FocusTarget(slotID: slot.id) } : nil,
@@ -218,10 +224,13 @@ struct WorkoutView: View {
                         Text("Finishing saves today to your calendar: all done counts as a full day, anything less as partial.")
                     }
                     Section {
+                        Button { showSets = true } label: {
+                            Label("Edit today's sets", systemImage: "pencil").labelStyle(BadgeLabelStyle())
+                        }
                         Button {
                             withAnimation(Design.spring) { markAllDone(s) }
                         } label: {
-                            Label("Mark all exercises done", systemImage: "checkmark.circle")
+                            Label("Mark all exercises done", systemImage: "checkmark.circle").labelStyle(BadgeLabelStyle())
                         }
                         // The pop-up is attached to this button, so it opens right next to it.
                         Button("Discard this workout", role: .destructive) {
@@ -279,7 +288,7 @@ struct WorkoutView: View {
                             } label: {
                                 Label("Done", systemImage: "keyboard.chevron.compact.down").font(.subheadline.bold())
                             }
-                            .buttonStyle(.borderedProminent)
+                            .buttonStyle(ChipButtonStyle(filled: true))
                             .padding(.horizontal)
                         }
                     }
@@ -302,7 +311,9 @@ struct WorkoutView: View {
                 WorkoutOptionsSheet(session: activeSession)
             }
             .modifier(WorkoutMoments(showRest: $showRestSheet, summary: $summary, tint: day.color, dayID: selectedDayID,
-                                     onAddRest: { addRest(30) }, onSkipRest: { stopRest() }, onNewDay: pickNextDay))
+                                     onAddRest: { addRest(30) }, onSkipRest: { stopRest() }, onNewDay: pickNextDay,
+                                     editing: $editing, showSets: $showSets, review: { todaysSets },
+                                     onSaveSet: saveSet, onDeleteSet: deleteEdited))
             .fullScreenCover(item: $focus) { t in focusScreen(t) }
             .sheet(isPresented: $showAllDone) { allDoneSheet }
             #if DEBUG
@@ -824,13 +835,12 @@ struct WorkoutView: View {
                 Spacer(minLength: 8)
                 if remaining > 0 {
                     Button("+30s") { addRest(30) }
-                        .buttonStyle(.bordered)
+                        .buttonStyle(ChipButtonStyle())
                     Button("Skip") { stopRest() }
-                        .buttonStyle(.bordered)
+                        .buttonStyle(ChipButtonStyle())
                 } else {
                     Button("OK") { stopRest() }
-                        .buttonStyle(.borderedProminent)
-                        .tint(.green)
+                        .buttonStyle(ChipButtonStyle(filled: true, tint: .green))
                 }
             }
             .padding(12)
@@ -866,12 +876,8 @@ struct WorkoutView: View {
             // the rest would announce the set you just did.
             let done = todaySets(for: ex)
             let pending = justLogged.map { j in !done.contains { $0 === j } } ?? false
-            let next = done.count + (pending ? 1 : 0) + 1
-            let reps = justLogged?.reps ?? done.last?.reps ?? ex.repTop
-            let w = justLogged.map(\.weight) ?? autoTarget(for: ex)?.weight ?? latestEntry(for: ex)?.weight
-            var detail = "Set \(next)"
-            if let w, w > 0 { detail += " · \(loadText(w, ex.load))" + (reps.map { " × \($0)\(ex.isTimed ? " s" : "")" } ?? "") }
-            else if let reps { detail += " · \(reps)\(ex.isTimed ? " s" : " reps")" }
+            let detail = nextSetText(ex, after: done.count + (pending ? 1 : 0), weight: justLogged?.weight,
+                                     reps: justLogged?.reps ?? done.last?.reps)
             beginRest(seconds: ex.rest, label: ex.name, kind: "set", alert: "Next set: \(ex.name) · \(detail)", detail: detail)
             return
         }
@@ -885,6 +891,16 @@ struct WorkoutView: View {
             beginRest(seconds: ex.rest, label: "All exercises done", kind: "done",
                       alert: "That was your last exercise. Finish your workout in Gym Log.")
         }
+    }
+
+    /// "Set 3 · 160 lb × 8": the set after this many, at the last one's numbers (or today's plan).
+    private func nextSetText(_ ex: Exercise, after done: Int, weight: Double?, reps: Int?) -> String {
+        let reps = reps ?? ex.repTop
+        let text = "Set \(done + 1)"
+        if let w = weight ?? autoTarget(for: ex)?.weight ?? latestEntry(for: ex)?.weight, w > 0 {
+            return text + " · \(loadText(w, ex.load))" + (reps.map { " × \($0)\(ex.isTimed ? " s" : "")" } ?? "")
+        }
+        return reps.map { text + " · \($0)\(ex.isTimed ? " s" : " reps")" } ?? text
     }
 
     private func beginRest(seconds: Int, label: String, kind: String, alert: String, detail: String = "") {
@@ -1121,7 +1137,60 @@ struct WorkoutView: View {
         let s = activeSession
         let setCount = slots.map(effective).reduce(0) { $0 + todaySets(for: $1).count }
         return AllDoneSheet(title: day.title, started: s?.startedAt ?? .now, sets: setCount, exercises: slots.count,
-                            tint: day.color) { completeAfterSheet() }
+                            tint: day.color, onComplete: { completeAfterSheet() }, review: { todaysSets })
+    }
+
+    // MARK: Changing logged sets
+
+    /// Every set of this workout, also of exercises that aren't on today's list any more.
+    private var setGroups: [SetGroup] {
+        guard let p = person else { return [] }
+        let from = Session.currentSets(from: activeSession)
+        let today = allSets.reversed().prefix { $0.date >= from }.filter { $0.personID == p.id }
+        return SetGroup.all(slots.map { ($0, effective($0)) }, sets: today) { Program.exercise($0)?.done(by: p.id) }
+    }
+
+    private var todaysSets: TodaysSetsSheet {
+        TodaysSetsSheet(groups: setGroups, tint: day.color, onSave: saveSet, onDelete: deleteEdited)
+    }
+
+    private func saveSet(_ old: SetToEdit, _ change: SetChange) {
+        // Gone meanwhile: there's nothing left to change.
+        guard let set = allSets.last(where: { $0.id == old.id }) else { return }
+        let ex = old.exercise
+        let today = todaySets(for: ex)
+        let before = score(set, ex)
+        withAnimation(Design.spring) {
+            let working = SetEditing.apply(change, to: set, today: today, exercise: ex, working: latestEntry(for: ex)?.weight)
+            if let working { setWeight(working, for: ex) }
+        }
+        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+
+        // A record banner from before may no longer be true; a new one can be.
+        let now = score(set, ex), others = today.filter { $0.id != set.id }.map { score($0, ex) }.max() ?? 0
+        withAnimation { prBanner = nil }
+        if let best = bestBeforeToday(for: ex), now > best, now > others, now > before {
+            UINotificationFeedbackGenerator().notificationOccurred(.success)
+            withAnimation { prBanner = "\(ex.name): \(SetToEdit.text(weight: set.weight, load: set.load(in: ex), reps: set.reps, timed: ex.isTimed))" }
+        }
+        refreshRest(ex, sets: today)
+        syncLive()
+    }
+
+    private func deleteEdited(_ old: SetToEdit) {
+        guard let set = allSets.last(where: { $0.id == old.id }) else { return }
+        deleteSet(set, slot: slots.first { effective($0).id == old.exercise.id }, ex: old.exercise)
+    }
+
+    /// The rest that's running names the next set, from the last one: that may just have been changed or deleted.
+    private func refreshRest(_ ex: Exercise, sets: [SetEntry]) {
+        guard restEnd > Date.now.timeIntervalSince1970, restKind == "set", restLabel == ex.name else { return }
+        let last = sets.last
+        let words = nextSetText(ex, after: sets.count, weight: last?.load(in: ex) == ex.load ? last?.weight : nil, reps: last?.reps)
+        guard words != restDetail else { return }
+        restDetail = words
+        restAlert = "Next set: \(ex.name) · \(words)"
+        RestNotifier.schedule(at: Date(timeIntervalSince1970: restEnd), body: restAlert)
     }
 
     /// Finishes once the sheet in front has slid away, so the Workout Complete screen can come up.
@@ -1151,6 +1220,7 @@ struct WorkoutView: View {
             onSetWeight: { setWeight($0, for: ex) },
             onLogSet: { w, r in logSet(slot: slot, ex: ex, weight: w, reps: r) },
             onDeleteSet: { deleteSet($0, slot: slot, ex: ex) },
+            onSaveSet: saveSet,
             onStartRest: { rest(after: slot, session: activeSession, finished: false, manual: true) },
             onAddRest: { addRest(30) },
             onSkipRest: { stopRest() },
@@ -1177,17 +1247,24 @@ struct WorkoutView: View {
         if id != slot.id { withAnimation(Design.spring) { focus = FocusTarget(slotID: id) } }
     }
 
-    private func deleteSet(_ set: SetEntry, slot: Exercise, ex: Exercise) {
+    private func deleteSet(_ set: SetEntry, slot: Exercise?, ex: Exercise) {
         let remaining = todaySets(for: ex).filter { $0.id != set.id }
+        let wasLatest = allSets.last { $0.personID == set.personID }?.id == set.id
         context.delete(set)
         // The rest close up, so the next one isn't "set 4" after two.
         for (i, s) in remaining.enumerated() where s.setIndex != i + 1 { s.setIndex = i + 1 }
         let alike = remaining.filter { $0.load(in: ex) == ex.load }
         if let top = Progression.working(alike.map(\.weight), for: ex) { setWeight(top, for: ex) }
         // It was ticked off because its last set went in: without that set there's one to do again.
-        if let s = activeSession, remaining.count == ex.sets - 1, s.completedIDs.contains(slot.id) {
+        if let slot, let s = activeSession, remaining.count == ex.sets - 1, s.completedIDs.contains(slot.id) {
             withAnimation(Design.spring) { s.completedIDs = s.completedIDs.filter { $0 != slot.id } }
+            // The rest after its last set was leading on to another exercise. It leads back to this one.
+            if restKind == "next", wasLatest {
+                restKind = "set"
+                restLabel = ex.name
+            }
         }
+        refreshRest(ex, sets: remaining)
     }
 
     /// Assisted, added weight or a plain weight, from the exercise's card or the full-screen mode.
@@ -1531,6 +1608,8 @@ struct ExerciseRow: View {
     let onRest: () -> Void
     let onLogSet: (Double, Int) -> Void
     let onDeleteSet: (SetEntry) -> Void
+    /// Opens a logged set to be changed.
+    var onEditSet: (SetEntry) -> Void = { _ in }
     let onSwap: () -> Void
     var onTips: () -> Void = {}
     /// Opens the full-screen mode; nil when that option is off.
@@ -1550,6 +1629,8 @@ struct ExerciseRow: View {
     @State private var editingNote = false
     @State private var noteDraft = ""
     @AppStorage(Units.key) private var useKg = false
+    /// Someone who has changed a set once knows how.
+    @AppStorage("hasEditedASet") private var hasEdited = false
 
     private var note: String? { personID.flatMap { ExerciseNotes.shared.note(person: $0, exercise: exercise.id) } }
 
@@ -1797,6 +1878,14 @@ struct ExerciseRow: View {
                     plannedRow(index: i)
                 }
             }
+            if !hasEdited && !todaySets.isEmpty {
+                Label("Tap a finished set to change it", systemImage: "pencil")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(.leading, 6)
+                    .padding(.top, 2)
+            }
         }
         .animation(Design.spring, value: todaySets.count)
     }
@@ -1823,18 +1912,28 @@ struct ExerciseRow: View {
     private func loggedRow(_ s: SetEntry, index: Int) -> some View {
         let effort = s.effort.flatMap(Effort.init(rawValue:))
         return HStack(spacing: 8) {
-            Text("\(s.setIndex)").font(.subheadline.weight(.bold)).foregroundStyle(.secondary)
-                .frame(width: 28, alignment: .leading)
-            HStack(spacing: 4) {
-                Text(previousText(index)).font(.caption.monospacedDigit()).foregroundStyle(.secondary).lineLimit(1)
-                if isTodaysPR(s) { Text("🏆").font(.caption) }
-                if let effort { Text(effort.label).font(.caption2.weight(.bold)).foregroundStyle(effort.color) }
+            // The numbers open to be changed.
+            Button { startEditing(s) } label: {
+                HStack(spacing: 8) {
+                    Text("\(s.setIndex)").font(.subheadline.weight(.bold)).foregroundStyle(.secondary)
+                        .frame(width: 28, alignment: .leading)
+                    HStack(spacing: 4) {
+                        Text(previousText(index)).font(.caption.monospacedDigit()).foregroundStyle(.secondary).lineLimit(1)
+                        if isTodaysPR(s) { Text("🏆").font(.caption) }
+                        if let effort { Text(effort.label).font(.caption2.weight(.bold)).foregroundStyle(effort.color) }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    cell(Text(number(s)), width: 70)
+                    cell(Text("\(s.reps)"), width: 58)
+                }
+                .contentShape(Rectangle())
             }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            cell(Text(number(s)), width: 70)
-            cell(Text("\(s.reps)"), width: 58)
+            .buttonStyle(PressableStyle(scale: 0.98))
+            .accessibilityLabel("Edit set \(s.setIndex), " + (exercise.isTimed ? "\(s.reps) seconds"
+                                : "\(loadText(s.weight, s.load(in: exercise))) × \(s.reps)"))
             // How hard it was, or delete it, from the set's own check.
             Menu {
+                Button("Edit set \(s.setIndex)", systemImage: "pencil") { startEditing(s) }
                 Section("How hard was it?") {
                     ForEach(Effort.allCases.reversed()) { e in
                         Button { s.effort = e.rawValue } label: { Label("\(e.label) · \(e.detail)", systemImage: e.symbol) }
@@ -1846,10 +1945,15 @@ struct ExerciseRow: View {
             }
             // Says what was logged, for VoiceOver (and the UI test that checks typed reps are what's saved).
             .accessibilityLabel("Set \(s.setIndex), " + (exercise.isTimed ? "\(s.reps) seconds"
-                                : "\(loadText(s.weight, s.load(in: exercise))) × \(s.reps)") + ", done. Rate it or delete it")
+                                : "\(loadText(s.weight, s.load(in: exercise))) × \(s.reps)") + ", done. Edit, rate or delete it")
         }
         .padding(.vertical, 4).padding(.horizontal, 6)
         .background(Color.green.opacity(0.12), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+    }
+
+    private func startEditing(_ s: SetEntry) {
+        hasEdited = true
+        onEditSet(s)
     }
 
     private func currentRow(index: Int) -> some View {
@@ -2389,7 +2493,7 @@ struct SwapSheet: View {
         NavigationStack {
             Form {
                 Section {
-                    Toggle("Use this from now on", isOn: $permanent)
+                    Toggle(isOn: $permanent) { MenuLabel("Use this from now on", icon: "pin.fill", tint: .orange) }
                 } footer: {
                     Text(permanent
                          ? "Replaces \(slot.name) in your program. Its history stays in Progress."
@@ -2416,8 +2520,7 @@ struct SwapSheet: View {
                     }
                 }
             }
-            .navigationTitle("Swap \(slot.name)")
-            .navigationBarTitleDisplayMode(.inline)
+            .menuPage("Swap \(slot.name)")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
             }
@@ -2470,6 +2573,11 @@ struct WorkoutMoments: ViewModifier {
     let onAddRest: () -> Void
     let onSkipRest: () -> Void
     let onNewDay: () -> Void
+    @Binding var editing: SetToEdit?
+    @Binding var showSets: Bool
+    let review: () -> TodaysSetsSheet
+    let onSaveSet: (SetToEdit, SetChange) -> Void
+    let onDeleteSet: (SetToEdit) -> Void
 
     func body(content: Content) -> some View {
         content
@@ -2482,6 +2590,10 @@ struct WorkoutMoments: ViewModifier {
             .sheet(item: $summary) { s in
                 WorkoutCompleteSheet(summary: s)
             }
+            .sheet(item: $editing) { e in
+                EditSetSheet(set: e, tint: tint, onSave: { onSaveSet(e, $0) }, onDelete: { onDeleteSet(e) })
+            }
+            .sheet(isPresented: $showSets) { review() }
             .crowded()
     }
 }

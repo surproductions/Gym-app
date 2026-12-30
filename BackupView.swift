@@ -499,7 +499,7 @@ struct BackupImportSheet: View {
                 .padding(.horizontal, 24)
                 .padding(.bottom, 8)
             }
-            .background(Design.canvas.ignoresSafeArea())
+            .themedBackground()
             .navigationTitle("Gym Log backup")
             .navigationBarTitleDisplayMode(.inline)
             .task { await load() }

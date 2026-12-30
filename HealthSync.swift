@@ -311,7 +311,7 @@ struct ActivitySection: View {
                     Spacer()
                 }
                 .padding(.vertical, 4)
-                Toggle("Add it to my calorie goal", isOn: $eatBack)
+                Toggle(isOn: $eatBack) { MenuLabel("Add it to my calorie goal", icon: "flame.fill", tint: .orange) }
                     .font(.subheadline)
                 ForEach(health.today) { c in
                     Label {
@@ -374,11 +374,8 @@ struct LogCardioSheet: View {
                     .frame(height: 150)
                     .frame(maxWidth: .infinity)
                     .listRowBackground(Color.clear)
-                Picker("Type", selection: $run) {
-                    Label("Walk", systemImage: "figure.walk").tag(false)
-                    Label("Run", systemImage: "figure.run").tag(true)
-                }
-                .pickerStyle(.segmented)
+                SegmentedPills(options: [PillOption(value: false, label: "Walk"), PillOption(value: true, label: "Run")],
+                               selection: $run, label: "Type")
                 Stepper("\(minutes) minutes", value: $minutes, in: 5...300, step: 5)
                 HStack {
                     Text("Distance")
@@ -388,13 +385,13 @@ struct LogCardioSheet: View {
                         .focused($focused)
                     Text(Units.distance).foregroundStyle(.secondary)
                     if focused {
-                        Button("Done") { focused = false }.buttonStyle(.borderedProminent).controlSize(.small)
+                        Button("Done") { focused = false }.buttonStyle(ChipButtonStyle(filled: true))
                     }
                 }
                 DatePicker("Finished", selection: $endTime, in: ...Date.now, displayedComponents: [.date, .hourAndMinute])
                 Section {
                     HStack {
-                        Label("About \(Int(kcal)) kcal", systemImage: "flame.fill").foregroundStyle(.orange)
+                        MenuLabel("About \(Int(kcal)) kcal", icon: "flame.fill", tint: .orange)
                         Spacer()
                         if let pace { Text(pace).font(.caption.monospacedDigit()).foregroundStyle(.secondary) }
                     }
@@ -405,9 +402,7 @@ struct LogCardioSheet: View {
                 }
                 if let error { Text(error).foregroundStyle(.red).font(.caption) }
             }
-            .navigationTitle("Log a \(run ? "run" : "walk")")
-            .navigationBarTitleDisplayMode(.inline)
-            .scrollDismissesKeyboard(.immediately)
+            .menuPage("Log a \(run ? "run" : "walk")")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
@@ -439,18 +434,20 @@ struct HealthSettingsSection: View {
     var body: some View {
         Section {
             if healthOn {
-                Toggle("Save gym workouts to Health", isOn: $saveGym)
-                Toggle("Show Health workouts on the calendar", isOn: $showHistory)
+                Toggle(isOn: $saveGym) { MenuLabel("Save gym workouts to Health", icon: "square.and.arrow.down.fill", tint: .pink) }
+                Toggle(isOn: $showHistory) { MenuLabel("Show Health workouts on the calendar", icon: "calendar", tint: .red) }
                     .onChange(of: showHistory) { Task { await HealthStore.shared.loadHistory() } }
-                Toggle("Add calories burned to my goal", isOn: $eatBack)
+                Toggle(isOn: $eatBack) { MenuLabel("Add calories burned to my goal", icon: "flame.fill", tint: .orange) }
                 Button("Turn off Apple Health in Gym Log", role: .destructive) { healthOn = false }
             } else {
-                Button("Connect Apple Health") { Task { _ = await HealthStore.shared.requestAccess() } }
+                Button { Task { _ = await HealthStore.shared.requestAccess() } } label: {
+                    MenuLabel("Connect Apple Health", icon: "heart.fill", tint: .pink)
+                }
             }
         } header: {
             Text("Apple Health")
         } footer: {
-            Text("Reads calories burned and every past workout (Apple Watch and other apps) so they show on your calendar. Writes walks and runs you log here, plus your gym sessions.")
+            Text("Reads calories burned and past workouts, also from Apple Watch. Saves the walks, runs and gym workouts you log here.")
         }
     }
 }

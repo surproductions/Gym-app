@@ -151,8 +151,10 @@ struct CheckInSection: View {
                         ScrollView {
                             MarkdownText(text: latest.text)
                                 .frame(maxWidth: .infinity, alignment: .leading)
+                                .card()
                                 .padding()
                         }
+                        .themedBackground()
                         .navigationTitle(latest.date.formatted(.dateTime.weekday(.wide).month(.abbreviated).day()))
                         .navigationBarTitleDisplayMode(.inline)
                         .toolbar {

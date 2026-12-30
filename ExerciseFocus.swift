@@ -26,6 +26,8 @@ struct ExerciseFocusView: View {
     let onSetWeight: (Double?) -> Void
     let onLogSet: (Double, Int) -> Void
     let onDeleteSet: (SetEntry) -> Void
+    /// Saves a set that was changed; its editor opens from the set's chip or its line under Today.
+    var onSaveSet: (SetToEdit, SetChange) -> Void = { _, _ in }
     let onStartRest: () -> Void
     let onAddRest: () -> Void
     let onSkipRest: () -> Void
@@ -41,6 +43,7 @@ struct ExerciseFocusView: View {
     /// Changes what the weight means (assisted, added…), and says what the earlier weights were.
     var onSetLoad: ((LoadKind, LoadKind) -> Void)? = nil
     @State private var showPlates = false
+    @State private var editing: SetToEdit?
     @State private var editingNote = false
     @State private var noteDraft = ""
 
@@ -139,6 +142,11 @@ struct ExerciseFocusView: View {
                 RadialGradient(colors: [tint.opacity(0.28), .clear], center: .top, startRadius: 10, endRadius: 420)
             }
             .ignoresSafeArea()
+        }
+        .sheet(item: $editing) { e in
+            EditSetSheet(set: e, tint: tint, onSave: { onSaveSet(e, $0) }, onDelete: {
+                if let s = todaySets.first(where: { $0.id == e.id }) { onDeleteSet(s) }
+            })
         }
         .sensoryFeedback(.success, trigger: loggedPulse)
         .onAppear(perform: resetInputs)
@@ -305,7 +313,7 @@ struct ExerciseFocusView: View {
             ForEach(0..<count, id: \.self) { i in
                 let done = i < todaySets.count
                 let isNow = i == setsDone
-                Text(done ? "\(number(todaySets[i]))×\(todaySets[i].reps)" : "Set \(i + 1)")
+                Button { if done { edit(todaySets[i]) } } label: { Text(done ? "\(number(todaySets[i]))×\(todaySets[i].reps)" : "Set \(i + 1)")
                     .font(.caption.weight(.bold).monospacedDigit())
                     .lineLimit(1).minimumScaleFactor(0.7)
                     .frame(maxWidth: .infinity).frame(height: 30)
@@ -314,9 +322,22 @@ struct ExerciseFocusView: View {
                                 in: RoundedRectangle(cornerRadius: 9, style: .continuous))
                     .overlay(RoundedRectangle(cornerRadius: 9, style: .continuous)
                         .strokeBorder(isNow ? tint : .clear, lineWidth: 1.5))
+                }
+                .buttonStyle(PressableStyle())
+                .allowsHitTesting(done)
+                .accessibilityLabel(done ? "Edit set \(todaySets[i].setIndex), \(setText(todaySets[i]))" : "Set \(i + 1), not done yet")
             }
         }
         .animation(Design.spring, value: setsDone)
+    }
+
+    private func setText(_ s: SetEntry) -> String {
+        SetToEdit.text(weight: s.weight, load: s.load(in: exercise), reps: s.reps, timed: exercise.isTimed)
+    }
+
+    private func edit(_ s: SetEntry) {
+        focus = nil
+        editing = SetToEdit(s, in: exercise)
     }
 
     /// Last session's numbers for this set.
@@ -573,24 +594,29 @@ struct ExerciseFocusView: View {
     private var setList: some View {
         Group {
             if !todaySets.isEmpty {
-                VStack(alignment: .leading, spacing: 10) {
+                VStack(alignment: .leading, spacing: 4) {
                     Text("Today").font(.caption.weight(.heavy)).foregroundStyle(.secondary)
                     ForEach(todaySets) { s in
                         HStack(spacing: 12) {
-                            Image(systemName: "checkmark.circle.fill").foregroundStyle(tint)
-                            Text("Set \(s.setIndex)").font(.subheadline.weight(.semibold))
-                            Spacer()
-                            Text(exercise.isTimed
-                                 ? "\(formatClock(s.reps))\(s.weight > 0 ? " · \(loadText(s.weight, s.load(in: exercise)))" : "")"
-                                 : "\(loadText(s.weight, s.load(in: exercise))) × \(s.reps)")
-                                .font(.subheadline.monospacedDigit())
-                            if isPR(s) { Image(systemName: "trophy.fill").foregroundStyle(.yellow).font(.caption) }
-                            if !exercise.isTimed { EffortMenu(entry: s, tint: tint) }
-                            Button { onDeleteSet(s) } label: {
-                                Image(systemName: "xmark.circle.fill").foregroundStyle(.tertiary)
+                            // The set itself opens to be changed (or deleted).
+                            Button { edit(s) } label: {
+                                HStack(spacing: 12) {
+                                    Image(systemName: "checkmark.circle.fill").foregroundStyle(tint)
+                                    Text("Set \(s.setIndex)").font(.subheadline.weight(.semibold))
+                                    Spacer(minLength: 0)
+                                    Text(exercise.isTimed
+                                         ? "\(formatClock(s.reps))\(s.weight > 0 ? " · \(loadText(s.weight, s.load(in: exercise)))" : "")"
+                                         : setText(s))
+                                        .font(.subheadline.monospacedDigit())
+                                    if isPR(s) { Image(systemName: "trophy.fill").foregroundStyle(.yellow).font(.caption) }
+                                    Image(systemName: "pencil").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+                                }
+                                .frame(minHeight: 36)
+                                .contentShape(Rectangle())
                             }
-                            .buttonStyle(.borderless)
-                            .accessibilityLabel("Delete set \(s.setIndex)")
+                            .buttonStyle(PressableStyle(scale: 0.98))
+                            .accessibilityLabel("Edit set \(s.setIndex), \(setText(s))")
+                            if !exercise.isTimed { EffortMenu(entry: s, tint: tint) }
                         }
                         .transition(.move(edge: .top).combined(with: .opacity))
                     }

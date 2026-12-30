@@ -35,18 +35,7 @@ struct RestTimerSheet: View {
             let secs = Int(left.rounded(.up))
             let fraction = restTotal > 0 ? left / restTotal : 0
             VStack(spacing: 22) {
-                HStack {
-                    Text("Rest timer").font(.headline)
-                    Spacer()
-                    Button { dismiss() } label: {
-                        Image(systemName: "xmark")
-                            .font(.subheadline.weight(.bold))
-                            .frame(width: 34, height: 34)
-                            .background(Design.tileFill, in: Circle())
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Close")
-                }
+                SheetTitle("Rest timer") { dismiss() }
 
                 ZStack {
                     TickRing(progress: fraction, tint: tint)
@@ -115,10 +104,7 @@ struct RestTimerSheet: View {
             .padding(24)
             .sensoryFeedback(.success, trigger: secs == 0)
         }
-        .background {
-            LinearGradient(colors: [.clear, tint.opacity(0.18)], startPoint: .center, endPoint: .bottom)
-                .ignoresSafeArea()
-        }
+        .sheetBackdrop(tint)
         .presentationDetents([.large])
         .presentationCornerRadius(32)
     }
@@ -526,8 +512,11 @@ struct AllDoneSheet: View {
     let exercises: Int
     let tint: Color
     let onComplete: () -> Void
+    /// Every set of the workout, to go over (and correct) before it's complete.
+    var review: (() -> TodaysSetsSheet)? = nil
     @Environment(\.dismiss) private var dismiss
     @State private var pop = false
+    @State private var reviewing = false
 
     var body: some View { wholeView.crowded() }
 
@@ -572,6 +561,12 @@ struct AllDoneSheet: View {
                 .buttonStyle(PrimaryButtonStyle(tint: .green, height: 58))
                 Button("Not yet, keep going") { dismiss() }
                     .buttonStyle(SecondaryButtonStyle(height: 50))
+                if review != nil {
+                    Button { reviewing = true } label: { Label("Check or edit today's sets", systemImage: "pencil").easyToHit() }
+                        .font(.subheadline.weight(.semibold))
+                        .padding(-TextButton.reach)
+                        .padding(.vertical, 6)
+                }
             }
             Text("Completing saves today to your calendar, shows your summary and lets you log your weight.")
                 .font(.caption)
@@ -590,6 +585,7 @@ struct AllDoneSheet: View {
         .presentationDetents([.large])
         .presentationCornerRadius(32)
         .onAppear { withAnimation(.spring(response: 0.6, dampingFraction: 0.6).delay(0.1)) { pop = true } }
+        .sheet(isPresented: $reviewing) { review?() }
         .sensoryFeedback(.success, trigger: pop)
     }
 

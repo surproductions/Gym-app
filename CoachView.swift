@@ -123,9 +123,7 @@ struct CoachView: View {
                                         Task { await send() }
                                     } label: {
                                         Text(q).font(.subheadline).multilineTextAlignment(.leading)
-                                            .padding(10)
-                                            .frame(maxWidth: .infinity, alignment: .leading)
-                                            .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: 12))
+                                            .card(padding: 14)
                                     }
                                     .buttonStyle(.plain)
                                 }
@@ -151,6 +149,7 @@ struct CoachView: View {
                 }
             }
             .safeAreaInset(edge: .bottom) { inputBar }
+            .themedBackground()
             .navigationTitle("Coach")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -173,7 +172,7 @@ struct CoachView: View {
                 .lineLimit(1...5)
                 .focused($inputFocused)
                 .padding(10)
-                .background(Color(.secondarySystemBackground), in: RoundedRectangle(cornerRadius: Design.cardCorner, style: .continuous))
+                .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: Design.cardCorner, style: .continuous))
             Button {
                 Task { await send() }
             } label: {
@@ -198,7 +197,7 @@ struct CoachView: View {
                 }
             }
             .padding(12)
-            .background(m.fromUser ? Color.accentColor.opacity(0.18) : Color(.secondarySystemBackground),
+            .background(m.fromUser ? Color.accentColor.opacity(0.18) : Color(.secondarySystemGroupedBackground),
                         in: RoundedRectangle(cornerRadius: Design.tileCorner, style: .continuous))
             if !m.fromUser { Spacer(minLength: 20) }
         }

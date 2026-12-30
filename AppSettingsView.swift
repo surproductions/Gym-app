@@ -54,7 +54,7 @@ struct AppSettingsView: View {
                     keywords: "calendar events schedule", page: AnyView(SettingsPage("Calendar") { CalendarSyncSection() })),
                 Row(title: "Reminders", icon: "bell.fill", tint: .orange, value: reminderText,
                     keywords: "notifications reminder nudge", page: AnyView(SettingsPage("Reminders") { ReminderSection() })),
-                Row(title: "Claude AI", icon: "sparkles", tint: Color(red: 0.85, green: 0.47, blue: 0.34),
+                Row(title: "Claude AI", icon: "sparkles", tint: Design.claude,
                     value: hasKey ? "Key saved" : "Not set",
                     keywords: "ai claude key api model animations coach meal photo",
                     page: AnyView(SettingsPage("Claude AI") { ClaudeKeySection() })),
@@ -76,7 +76,7 @@ struct AppSettingsView: View {
                         ForEach(rows) { r in
                             NavigationLink { r.page } label: {
                                 HStack {
-                                    Label(r.title, systemImage: r.icon).tint(r.tint)
+                                    MenuLabel(r.title, icon: r.icon, tint: r.tint)
                                     Spacer()
                                     Text(r.value).foregroundStyle(.secondary).lineLimit(1)
                                 }
@@ -93,12 +93,7 @@ struct AppSettingsView: View {
             }
         }
         .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "Search settings")
-        .labelStyle(BadgeLabelStyle())
-        .cleanSections()
-        .scrollDismissesKeyboard(.immediately)
-        .navigationTitle("Settings")
-        .navigationBarTitleDisplayMode(.inline)
-        .themedBackground()
+        .menuPage("Settings")
         .onAppear { hasKey = Keychain.claudeKey != nil }
     }
 }
@@ -114,13 +109,7 @@ struct SettingsPage<Content: View>: View {
     }
 
     var body: some View {
-        Form { content }
-            .labelStyle(BadgeLabelStyle())
-            .cleanSections()
-            .scrollDismissesKeyboard(.immediately)
-            .navigationTitle(title)
-            .navigationBarTitleDisplayMode(.inline)
-            .themedBackground()
+        Form { content }.menuPage(title)
     }
 }
 
@@ -140,11 +129,8 @@ struct UnitsSection: View {
 
     var body: some View {
         Section {
-            Picker("Weights", selection: $useKg) {
-                Text("Pounds (lb)").tag(false)
-                Text("Kilograms (kg)").tag(true)
-            }
-            .pickerStyle(.segmented)
+            SegmentedPills(options: [PillOption(value: false, label: "Pounds (lb)"), PillOption(value: true, label: "Kilograms (kg)")],
+                           selection: $useKg, label: "Weights")
         } header: {
             Text("Units")
         } footer: {
@@ -190,7 +176,7 @@ struct ClaudeKeySection: View {
             Picker("Model", selection: $model) {
                 ForEach(NutritionSettings.models, id: \.id) { Text($0.label).tag($0.id) }
             }
-            Toggle("Make animations for new exercises", isOn: $aiAnimations)
+            Toggle(isOn: $aiAnimations) { MenuLabel("Make animations for new exercises", icon: "figure.strengthtraining.traditional", tint: .blue) }
                 .onChange(of: aiAnimations) { _, on in if on { AIMoves.shared.autoCreate() } }
         } header: {
             Text("Claude AI")
@@ -256,12 +242,9 @@ struct TrainingSettingsView: View {
                 PlanPickerSheet(context: planContext(p), autoAsk: mode == .ask)
             }
         }
-        .labelStyle(BadgeLabelStyle())
-        .cleanSections()
-        .navigationTitle("Training")
-        .navigationBarTitleDisplayMode(.inline)
-        .themedBackground()
+        .menuPage("Training")
     }
+
     /// The plan you're on and its days.
     private var planSummary: some View {
         let _ = (planIDRaw, program.days.count)
@@ -308,15 +291,11 @@ struct FriendsPage: View {
 
     var body: some View {
         Form { FriendsSection(person: person).id(person.id) }
-            .labelStyle(BadgeLabelStyle())
-            .cleanSections()
-            .navigationTitle("Friends")
-            .navigationBarTitleDisplayMode(.inline)
-            .themedBackground()
+            .menuPage("Friends")
     }
 }
 
-/// One row in the Profile menu: a colored badge, a title and a short subtitle.
+/// One row in the Profile menu: what it opens, and what's picked there.
 struct ProfileMenuRow: View {
     let title: String
     let subtitle: String
@@ -327,20 +306,11 @@ struct ProfileMenuRow: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            Image(systemName: systemImage)
-                .font(.system(size: 15, weight: .semibold))
-                .foregroundStyle(.white)
-                .frame(width: 32, height: 32)
-                .background(tint.gradient, in: RoundedRectangle(cornerRadius: 9, style: .continuous))
-            VStack(alignment: .leading, spacing: 1) {
-                Text(title).font(.body)
-                Text(subtitle).font(.caption).foregroundStyle(.secondary).lineLimit(1)
-            }
+            MenuLabel(title, subtitle, icon: systemImage, tint: tint)
             if let value {
                 Spacer(minLength: 8)
                 Text(value).font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
             }
         }
-        .padding(.vertical, 2)
     }
 }

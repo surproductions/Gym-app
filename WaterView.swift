@@ -199,15 +199,15 @@ struct CustomWaterSheet: View {
     var body: some View {
         NavigationStack {
             Form {
-                HStack {
+                HStack(spacing: 12) {
+                    IconBadge(systemName: "drop.fill", tint: .cyan, size: 30)
                     TextField(inML ? "Amount in ml" : "Amount in oz", text: $amount)
                         .keyboardType(.decimalPad)
                         .focused($focused)
                     Text(inML ? "ml" : "oz").foregroundStyle(.secondary)
                 }
             }
-            .navigationTitle("Add water")
-            .navigationBarTitleDisplayMode(.inline)
+            .menuPage("Add water")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
@@ -353,13 +353,10 @@ struct WaterSettingsSection: View {
 
     var body: some View {
         Section {
-            Picker("Units", selection: $inML) {
-                Text("oz").tag(false)
-                Text("ml").tag(true)
-            }
-            .pickerStyle(.segmented)
+            SegmentedPills(options: [PillOption(value: false, label: "oz"), PillOption(value: true, label: "ml")],
+                           selection: $inML, label: "Units")
             HStack {
-                Text("Daily goal")
+                MenuLabel("Daily goal", icon: "drop.fill", tint: .cyan)
                 Spacer()
                 TextField(inML ? "\(Int(suggestedOz * WaterShared.mlPerOz))" : "\(Int(suggestedOz))", text: $goalText)
                     .keyboardType(.decimalPad)
@@ -372,10 +369,10 @@ struct WaterSettingsSection: View {
                     }
                 Text(inML ? "ml" : "oz").foregroundStyle(.secondary)
                 if focused {
-                    Button("Done") { focused = false; hideKeyboard() }.buttonStyle(.borderedProminent)
+                    Button("Done") { focused = false; hideKeyboard() }.buttonStyle(ChipButtonStyle(filled: true))
                 }
             }
-            Toggle("Water reminders", isOn: $remindersOn)
+            Toggle(isOn: $remindersOn) { MenuLabel("Water reminders", "Only when you're behind", icon: "bell.fill", tint: .orange) }
             if remindersOn {
                 DatePicker("From", selection: minutesBinding($start), displayedComponents: .hourAndMinute)
                 DatePicker("Until", selection: minutesBinding($end), displayedComponents: .hourAndMinute)
@@ -389,7 +386,7 @@ struct WaterSettingsSection: View {
         } header: {
             Text("Water")
         } footer: {
-            Text("Leave the goal blank to use the suggestion: about half your body weight in ounces, plus 16 oz on training days. Reminders are skipped when you're on pace and stop once you hit your goal.")
+            Text("Leave the goal blank to use the suggested one, from your body weight and training days.")
         }
         .onAppear {
             if !focused { showGoal() }   // each row, when it comes up again

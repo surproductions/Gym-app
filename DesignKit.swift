@@ -8,6 +8,8 @@ import SwiftData
 enum Design {
     /// Day chips and the quick toggles (Music, Short on time, Travel) share this height.
     static let chipHeight: CGFloat = 54
+    /// Everything Claude does carries this color.
+    static let claude = Color(red: 0.85, green: 0.47, blue: 0.34)
     /// The iPhone SE and mini-sized displays: crowded screens take less room there.
     @MainActor static var shortScreen: Bool { UIScreen.main.bounds.height < 700 }
     /// Every chip icon is fitted into the same square, so a wide airplane and a thin music note look the same size.
@@ -298,6 +300,8 @@ struct PillOption<Value: Hashable>: Identifiable {
 struct SegmentedPills<Value: Hashable>: View {
     let options: [PillOption<Value>]
     @Binding var selection: Value
+    /// What it's for, read out before the options.
+    var label = ""
     @Namespace private var ns
 
     var body: some View {
@@ -305,7 +309,7 @@ struct SegmentedPills<Value: Hashable>: View {
             ForEach(options) { opt in
                 let on = opt.value == selection
                 Button {
-                    withAnimation(.spring(response: 0.35, dampingFraction: 0.82)) { selection = opt.value }
+                    selection = opt.value
                 } label: {
                     Text(opt.label)
                         .font(.subheadline.weight(.semibold))
@@ -325,10 +329,15 @@ struct SegmentedPills<Value: Hashable>: View {
                         .contentShape(Capsule())
                 }
                 .buttonStyle(.plain)
+                .accessibilityAddTraits(on ? .isSelected : [])
             }
         }
+        // Only the highlight slides: what the choice changes elsewhere isn't pulled along.
+        .animation(.spring(response: 0.35, dampingFraction: 0.82), value: selection)
         .padding(4)
         .background(Design.tileFill, in: Capsule())
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(label)
         .sensoryFeedback(.selection, trigger: selection)
     }
 }
@@ -792,6 +801,135 @@ extension View {
         self
             .headerProminence(.increased)
             .listSectionSpacing(22)
+    }
+}
+
+// MARK: - Menus
+
+extension View {
+    /// The one look for every menu, settings page and form: the theme behind it, big section titles, roomy rounded groups
+    /// and icons in soft badges. Goes on the List or Form.
+    func menuPage(_ title: String) -> some View {
+        self
+            .labelStyle(BadgeLabelStyle())
+            .cleanSections()
+            .scrollDismissesKeyboard(.interactively)
+            .navigationTitle(title)
+            .navigationBarTitleDisplayMode(.inline)
+            .themedBackground()
+    }
+
+    /// Behind sheets that aren't lists: the app's canvas with a glow of the workout's color.
+    func sheetBackdrop(_ tint: Color) -> some View {
+        background {
+            ZStack {
+                Design.canvas
+                LinearGradient(colors: [.clear, tint.opacity(0.18)], startPoint: .center, endPoint: .bottom)
+            }
+            .ignoresSafeArea()
+        }
+    }
+}
+
+/// What a line in a menu is: its icon in a soft badge, a title and, where it helps, a few words on what it does.
+/// For switches, pickers and links alike.
+struct MenuLabel: View {
+    let title: String
+    let subtitle: String?
+    let icon: String
+    let tint: Color
+
+    init(_ title: String, _ subtitle: String? = nil, icon: String, tint: Color) {
+        self.title = title
+        self.subtitle = subtitle
+        self.icon = icon
+        self.tint = tint
+    }
+
+    var body: some View {
+        HStack(spacing: 12) {
+            IconBadge(systemName: icon, tint: tint, size: 30)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).foregroundStyle(Color.primary)
+                if let subtitle {
+                    Text(subtitle)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
+        .padding(.vertical, subtitle == nil ? 0 : 2)
+    }
+}
+
+/// A small button inside a row or bar: filled for the main one, soft for the others.
+struct ChipButtonStyle: ButtonStyle {
+    var filled = false
+    var tint: Color? = nil
+
+    func makeBody(configuration: Configuration) -> some View { Chip(configuration: configuration, filled: filled, tint: tint) }
+
+    private struct Chip: View {
+        let configuration: Configuration
+        let filled: Bool
+        let tint: Color?
+        @Environment(\.isEnabled) private var enabled
+
+        var body: some View {
+            Group {
+                if filled {
+                    label.foregroundStyle(.white).modifier(PrimaryFill(tint: tint))
+                } else {
+                    label.foregroundStyle(tint.map { AnyShapeStyle($0) } ?? AnyShapeStyle(.tint))
+                        .background(Design.tileFill, in: Capsule())
+                }
+            }
+            .contentShape(Capsule())
+            .opacity(enabled ? (configuration.isPressed ? 0.7 : 1) : 0.4)
+            .scaleEffect(configuration.isPressed ? 0.95 : 1)
+            .animation(.spring(response: 0.25, dampingFraction: 0.7), value: configuration.isPressed)
+        }
+
+        private var label: some View {
+            configuration.label
+                .labelStyle(.titleAndIcon)   // not the menus' badges
+                .font(.subheadline.weight(.semibold))
+                .lineLimit(1)
+                .padding(.horizontal, 13)
+                .frame(minHeight: 34)
+        }
+    }
+}
+
+/// The top of a sheet that isn't a list: what it's for, and a round ✕.
+struct SheetTitle: View {
+    let title: String
+    let subtitle: String?
+    let onClose: () -> Void
+
+    init(_ title: String, subtitle: String? = nil, onClose: @escaping () -> Void) {
+        self.title = title
+        self.subtitle = subtitle
+        self.onClose = onClose
+    }
+
+    var body: some View {
+        HStack(spacing: 12) {
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.headline)
+                if let subtitle { Text(subtitle).font(.subheadline).foregroundStyle(.secondary).lineLimit(1) }
+            }
+            Spacer(minLength: 8)
+            Button(action: onClose) {
+                Image(systemName: "xmark")
+                    .font(.subheadline.weight(.bold))
+                    .frame(width: 34, height: 34)
+                    .background(Design.tileFill, in: Circle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Close")
+        }
     }
 }
 

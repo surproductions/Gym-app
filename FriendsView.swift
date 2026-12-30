@@ -32,7 +32,7 @@ struct FriendsSection: View {
                     ShareLink(item: "Add me on Gym Log! My friend code is \(me.invite_code)") {
                         Image(systemName: "square.and.arrow.up")
                     }
-                    .buttonStyle(.bordered)
+                    .buttonStyle(ChipButtonStyle())
                     .accessibilityLabel("Share your friend code")
                 }
 
@@ -44,9 +44,9 @@ struct FriendsSection: View {
                         }
                         Spacer()
                         Button("Accept") { Task { await store.respond(f, accept: true) } }
-                            .buttonStyle(.borderedProminent)
+                            .buttonStyle(ChipButtonStyle(filled: true))
                         Button("No") { Task { await store.respond(f, accept: false) } }
-                            .buttonStyle(.bordered)
+                            .buttonStyle(ChipButtonStyle())
                     }
                     .disabled(store.loading)
                 }
@@ -266,6 +266,7 @@ struct GoalRow: View {
             HStack {
                 Label(label, systemImage: done ? "checkmark.circle.fill" : icon)
                     .labelStyle(.titleAndIcon)
+                    .labelStyle(.titleAndIcon)
                     .foregroundStyle(done ? Color.green : color)
                     .font(.subheadline.bold())
                     .fixedSize()
@@ -291,11 +292,8 @@ struct NudgeButton: View {
     var body: some View {
         Button(action: action) {
             Label(sent ? "Sent" : "Nudge", systemImage: sent ? "checkmark" : "bell.fill")
-                .font(.caption.bold())
-                .labelStyle(.titleAndIcon)
         }
-        .buttonStyle(.bordered)
-        .controlSize(.small)
+        .buttonStyle(ChipButtonStyle())
         .fixedSize()
         .disabled(sent)
     }
@@ -319,17 +317,16 @@ struct JoinFriendsSheet: View {
                     Text("Your name")
                 }
                 Section {
-                    Toggle("Workouts, lifts and PRs", isOn: $workouts)
-                    Toggle("Body weight and goal", isOn: $body_)
-                    Toggle("Food and water", isOn: $food)
+                    Toggle(isOn: $workouts) { MenuLabel("Workouts, lifts and PRs", icon: "dumbbell.fill", tint: .orange) }
+                    Toggle(isOn: $body_) { MenuLabel("Body weight and goal", icon: "scalemass.fill", tint: .pink) }
+                    Toggle(isOn: $food) { MenuLabel("Food and water", icon: "fork.knife", tint: .green) }
                 } header: {
                     Text("What friends can see")
                 } footer: {
                     Text("Only people you accept as friends can see this. You can change it or stop sharing anytime. Your data is stored on a Gym Log server.")
                 }
             }
-            .navigationTitle("Share with friends")
-            .navigationBarTitleDisplayMode(.inline)
+            .menuPage("Share with friends")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
@@ -357,14 +354,14 @@ struct FriendPrivacyView: View {
     var body: some View {
         Form {
             Section {
-                Toggle("Tell friends when I start a workout", isOn: $announce)
+                Toggle(isOn: $announce) { MenuLabel("Tell friends when I start a workout", icon: "bell.fill", tint: .red) }
             } footer: {
                 Text("Friends get a notification like \"Alex is at the gym: Push day. Join in?\" Your live status shows in their app either way, if you share workouts.")
             }
             Section {
-                Toggle("Workouts, lifts and PRs", isOn: $workouts)
-                Toggle("Body weight and goal", isOn: $body_)
-                Toggle("Food and water", isOn: $food)
+                Toggle(isOn: $workouts) { MenuLabel("Workouts, lifts and PRs", icon: "dumbbell.fill", tint: .orange) }
+                Toggle(isOn: $body_) { MenuLabel("Body weight and goal", icon: "scalemass.fill", tint: .pink) }
+                Toggle(isOn: $food) { MenuLabel("Food and water", icon: "fork.knife", tint: .green) }
             } footer: {
                 VStack(alignment: .leading, spacing: 6) {
                     if let e = store.error { Text("That wasn't changed. \(e)").foregroundStyle(.red) }
@@ -379,7 +376,7 @@ struct FriendPrivacyView: View {
                 Text("Removes you from everyone's friend list and deletes what you've shared from the server. Your workouts on this phone stay.")
             }
         }
-        .navigationTitle("What friends see")
+        .menuPage("What friends see")
         .onAppear {
             store.error = nil
             store.reload()
@@ -646,9 +643,8 @@ struct FriendDetailView: View {
                 Button("Remove friend", role: .destructive) { confirmRemove = true }
             }
         }
-        .navigationTitle(f.name)
+        .menuPage(f.name)
         .refreshable { await store.refresh() }
-        .themedBackground()
         .confirmationDialog("Remove \(f.name)?", isPresented: $confirmRemove, titleVisibility: .visible) {
             Button("Remove", role: .destructive) {
                 Task {

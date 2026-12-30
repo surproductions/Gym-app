@@ -176,8 +176,7 @@ struct SavedMealsView: View {
                     }
                     Spacer()
                     Button("Log") { log(m) }
-                        .buttonStyle(.borderedProminent)
-                        .controlSize(.small)
+                        .buttonStyle(ChipButtonStyle(filled: true))
                         .accessibilityLabel("Log \(m.name)")
                 }
                 .swipeActions {
@@ -187,8 +186,7 @@ struct SavedMealsView: View {
             }
         }
         .searchable(text: $search, prompt: "Search saved meals")
-        .navigationTitle("Saved meals")
-        .themedBackground()
+        .menuPage("Saved meals")
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {
                 Button {
@@ -278,11 +276,9 @@ struct SavedMealEditor: View {
                 number("Protein", $protein, "g")
                 number("Carbs", $carbs, "g")
                 number("Fat", $fat, "g")
-                Toggle("Favorite", isOn: $meal.favorite)
+                Toggle(isOn: $meal.favorite) { MenuLabel("Favorite", "First in your quick meals", icon: "star.fill", tint: .yellow) }
             }
-            .navigationTitle(meal.name.isEmpty ? "New meal" : meal.name)
-            .navigationBarTitleDisplayMode(.inline)
-            .scrollDismissesKeyboard(.immediately)
+            .menuPage(meal.name.isEmpty ? "New meal" : meal.name)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {

@@ -494,6 +494,7 @@ struct DayDetailSheet: View {
                                     if let hr = s.avgHeartRate {
                                         Label("avg \(Int(hr)) bpm · max \(Int(s.maxHeartRate ?? hr)) · \(Int(s.activeCalories ?? 0)) kcal",
                                               systemImage: "heart.fill")
+                                            .labelStyle(.titleAndIcon)
                                             .font(.caption).foregroundStyle(.red)
                                     }
                                 }
@@ -531,20 +532,20 @@ struct DayDetailSheet: View {
                     Picker("Workout", selection: $dayID) {
                         ForEach(Program.days) { d in Text(d.title).tag(d.id) }
                     }
-                    Toggle("Did every exercise", isOn: $didAll)
+                    Toggle(isOn: $didAll) { MenuLabel("Did every exercise", icon: "checkmark.circle.fill", tint: .green) }
                     if !didAll {
                         Stepper("Exercises done: \(doneCount)", value: $doneCount,
                                 in: 1...max(1, Program.day(dayID).exercises.count - 1))
                     }
                     Stepper("Time: \(minutes) min", value: $minutes, in: 5...240, step: 5)
-                    Button("Save to calendar") { save() }
-                        .bold()
+                    Button { save() } label: { CenteredLabel("Save to calendar", systemImage: "checkmark") }
+                        .buttonStyle(PrimaryButtonStyle(height: 46))
+                        .listRowSeparator(.hidden)
                 }
             }
-            .navigationTitle(date.formatted(.dateTime.weekday(.wide).month(.abbreviated).day()))
-            .navigationBarTitleDisplayMode(.inline)
+            .menuPage(date.formatted(.dateTime.weekday(.wide).month(.abbreviated).day()))
             .toolbar {
-                ToolbarItem(placement: .confirmationAction) { Button("Close") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
             }
             .onAppear(perform: pickDueDay)
         }

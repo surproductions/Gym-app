@@ -160,9 +160,8 @@ struct FeedView: View {
                 Text("Last 2 weeks")
             }
         }
-        .navigationTitle("Activity")
+        .menuPage("Activity")
         .refreshable { await store.refresh() }
-        .themedBackground()
         .task { await store.refresh() }
     }
 
@@ -305,9 +304,8 @@ struct RecapView: View {
                 Text("Food and water count days you hit your goals. Resets every \(Recap.weekStart.formatted(.dateTime.weekday(.wide))).")
             }
         }
-        .navigationTitle("Weekly recap")
+        .menuPage("Weekly recap")
         .refreshable { await store.refresh() }
-        .themedBackground()
         .task { await store.refresh() }
     }
 

@@ -145,10 +145,7 @@ struct CalorieBalanceCard: View {
         VStack(alignment: .leading, spacing: 14) {
             CardHeader(title: "Calorie balance", systemImage: "plusminus.circle.fill", tint: tint,
                        trailing: balance.usesHealth ? "With Apple Health" : "Estimated")
-            Picker("Range", selection: $range) {
-                ForEach(Range.allCases) { Text($0.rawValue).tag($0) }
-            }
-            .pickerStyle(.segmented)
+            SegmentedPills(options: Range.allCases.map { PillOption(value: $0, label: $0.rawValue) }, selection: $range, label: "Range")
 
             if p.days == 0 || (range != .today && p.eaten == 0) {
                 Text("Log meals for a few days to see your balance here.")
@@ -435,10 +432,6 @@ struct TabSectionsView: View {
                 Text("Turn sections off to keep a tab simple, or on to see more. Logging buttons and today's meals always show.")
             }
         }
-        .labelStyle(BadgeLabelStyle())
-        .cleanSections()
-        .navigationTitle("Customize tabs")
-        .navigationBarTitleDisplayMode(.inline)
-        .themedBackground()
+        .menuPage("Customize tabs")
     }
 }

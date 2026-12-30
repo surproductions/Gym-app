@@ -119,7 +119,7 @@ struct CalendarSyncSection: View {
 
     var body: some View {
         Section {
-            Toggle("Add gym days to my calendar", isOn: $on)
+            Toggle(isOn: $on) { MenuLabel("Add gym days to my calendar", icon: "calendar", tint: .red) }
                 .alert("Calendar access is off", isPresented: $denied) {
                     Button("OK", role: .cancel) {}
                 } message: {

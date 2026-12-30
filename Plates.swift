@@ -202,19 +202,16 @@ struct PlateCalculatorSheet: View {
 
                     VStack(alignment: .leading, spacing: 10) {
                         CardHeader(title: "Bar", systemImage: "minus", tint: .gray)
-                        Picker("Bar", selection: $bar) {
-                            ForEach(Units.isKg ? [20.0, 15, 10] : [45.0, 35, 25, 15], id: \.self) {
-                                Text("\(formatShown($0)) \(Units.unit)").tag($0)
-                            }
-                        }
-                        .pickerStyle(.segmented)
+                        SegmentedPills(options: (Units.isKg ? [20.0, 15, 10] : [45.0, 35, 25, 15]).map {
+                            PillOption(value: $0, label: "\(formatShown($0)) \(Units.unit)")
+                        }, selection: $bar, label: "Bar")
                         .onChange(of: bar) { _, v in PlateMath.setBar(v) }
                     }
                     .card()
                 }
                 .padding()
             }
-            .background(Design.canvas.ignoresSafeArea())
+            .themedBackground()
             .navigationTitle("Plate calculator")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }

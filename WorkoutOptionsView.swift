@@ -35,72 +35,70 @@ struct WorkoutOptionsSheet: View {
         NavigationStack {
             Form {
                 Section {
-                    Toggle("Auto-progression", isOn: $autoProgress)
-                    if autoProgress {
-                        Picker("Go up after", selection: $autoProgressSessions) {
-                            Text("1 session at target").tag(1)
-                            Text("2 sessions in a row").tag(2)
-                        }
+                    Toggle(isOn: $autoProgress) {
+                        MenuLabel("Auto-progression", "Goes up a step when you hit every rep", icon: "chart.line.uptrend.xyaxis", tint: .green)
                     }
-                    Toggle("Full-screen exercise mode", isOn: $exerciseFullScreen)
-                    Toggle("Suggest warm-up sets", isOn: $warmups)
-                    Toggle("Start rest timer after each set", isOn: $autoRest)
-                    if autoRest {
-                        Toggle("Show it full screen", isOn: $restFullScreen)
+                    if autoProgress {
+                        Picker(selection: $autoProgressSessions) {
+                            Text("1 session").tag(1)
+                            Text("2 in a row").tag(2)
+                        } label: {
+                            MenuLabel("Go up after", icon: "checkmark.circle.fill", tint: .green)
+                        }
                     }
                 } header: {
                     Text("Progression")
                 } footer: {
-                    Text("When you hit the top of your rep range on every set, the next workout starts one step heavier (or with less help on assisted moves like machine or band pull-ups: when none is left, you can go on to added weight). Tap Assisted or Added on the exercise to say which you're doing. You'll see a green \"Auto\" note on that exercise. Full-screen mode adds a Start button to each exercise: log sets, rest and move on from one clean screen, with a stopwatch for planks and other timed holds. After the last set of an exercise, the rest timer counts down to the next exercise and its alert names it.")
+                    Text("Assisted moves go the other way: a little less help each time.")
                 }
 
-                Section {
-                    Toggle("Remind me to finish workouts", isOn: $workoutNudges)
-                } header: {
-                    Text("Reminders")
-                } footer: {
-                    Text("When every exercise is done, a notification reminds you to finish the workout. If nothing is logged for 10 minutes (and again at 30) while a workout is open, you get a \"Still working out?\" reminder, even with the app closed. Finish workout or Keep going right from the notification.")
-                }
-
-                Section {
-                    Toggle("Make animations for new exercises", isOn: $aiAnimations)
-                        .onChange(of: aiAnimations) { _, on in
-                            if on { AIMoves.shared.autoCreate() }
-                        }
-                } header: {
-                    Text("AI animations")
-                } footer: {
-                    Text("When you add an exercise the app has no animation for (in Edit program, or as a swap), Claude draws one automatically, a few cents each with your Claude key from Profile → Settings. You can also make or redo one from any exercise's form tips.")
-                }
-
-                Section {
-                    Picker("Today", selection: shortBinding) {
-                        Text("Full workout").tag(0)
-                        ForEach(ShortOnTime.choices, id: \.self) { Text("\($0) minutes").tag($0) }
+                Section("During a workout") {
+                    Toggle(isOn: $exerciseFullScreen) {
+                        MenuLabel("Full-screen exercise mode", "One exercise at a time, with a stopwatch for holds",
+                                  icon: "arrow.up.left.and.arrow.down.right", tint: .blue)
                     }
-                } header: {
-                    Text("Short on time")
-                } footer: {
-                    Text("Keeps your first two main lifts, cuts the rest to 2 sets, and drops the last exercises until it fits. Resets tomorrow.")
+                    Toggle(isOn: $warmups) {
+                        MenuLabel("Suggest warm-up sets", "Lighter sets before the first heavy one", icon: "flame.fill", tint: .orange)
+                    }
+                    Toggle(isOn: $autoRest) {
+                        MenuLabel("Start rest timer after each set", icon: "timer", tint: .teal)
+                    }
+                    if autoRest {
+                        Toggle(isOn: $restFullScreen) {
+                            MenuLabel("Show it full screen", icon: "rectangle.inset.filled", tint: .teal)
+                        }
+                    }
+                    Toggle(isOn: $workoutNudges) {
+                        MenuLabel("Remind me to finish workouts", "When every exercise is done, or nothing's logged for 10 minutes",
+                                  icon: "bell.fill", tint: .red)
+                    }
                 }
 
                 Section {
-                    Toggle("Travel mode", isOn: $travelMode)
+                    Picker(selection: shortBinding) {
+                        Text("Off").tag(0)
+                        ForEach(ShortOnTime.choices, id: \.self) { Text("\($0) min").tag($0) }
+                    } label: {
+                        MenuLabel("Short on time", "Keeps your main lifts, trims the rest", icon: "hourglass", tint: .orange)
+                    }
+                    Toggle(isOn: $travelMode) {
+                        MenuLabel("Travel mode", "Hotel-gym or bodyweight versions of each lift", icon: "airplane", tint: .blue)
+                    }
                     if travelMode {
-                        Picker("Equipment", selection: $travelGear) {
-                            ForEach(TravelGear.allCases) { Text($0.label).tag($0.rawValue) }
-                        }
+                        SegmentedPills(options: [PillOption(value: TravelGear.dumbbells.rawValue, label: "Hotel gym"),
+                                                 PillOption(value: TravelGear.none.rawValue, label: "No equipment")],
+                                       selection: $travelGear, label: "Equipment")
                     }
                 } header: {
-                    Text("Travel")
+                    Text("Today")
                 } footer: {
-                    Text("Swaps each lift for a hotel-gym or bodyweight version. Your normal weights stay untouched; turn it off when you're home.")
+                    Text("Short on time resets tomorrow. Travel mode leaves your normal weights alone.")
                 }
 
                 Section {
-                    Picker("If I miss a day", selection: $splitMode) {
-                        ForEach(SplitMode.allCases) { Text($0.label).tag($0.rawValue) }
-                    }
+                    MenuLabel("If I miss a day", icon: "calendar", tint: .purple)
+                    SegmentedPills(options: SplitMode.allCases.map { PillOption(value: $0.rawValue, label: $0.label) },
+                                   selection: $splitMode, label: "If I miss a day")
                 } header: {
                     Text("Missed days")
                 } footer: {
@@ -108,30 +106,47 @@ struct WorkoutOptionsSheet: View {
                 }
 
                 Section {
-                    Picker("App", selection: $musicApp) {
-                        ForEach(GymMusic.App.allCases) { Text($0.label).tag($0.rawValue) }
+                    Toggle(isOn: $aiAnimations) {
+                        MenuLabel("Make animations for new exercises", "Claude draws the ones the app doesn't have, a few cents each",
+                                  icon: "sparkles", tint: Design.claude)
                     }
-                    HStack {
+                    .onChange(of: aiAnimations) { _, on in
+                        if on { AIMoves.shared.autoCreate() }
+                    }
+                } header: {
+                    Text("AI animations")
+                } footer: {
+                    Text("Uses your Claude key from Profile → Settings.")
+                }
+
+                Section {
+                    Picker(selection: $musicApp) {
+                        ForEach(GymMusic.App.allCases) { Text($0.label).tag($0.rawValue) }
+                    } label: {
+                        MenuLabel("App", icon: "music.note", tint: .pink)
+                    }
+                    HStack(spacing: 12) {
+                        IconBadge(systemName: "link", tint: .gray, size: 30)
                         TextField("Playlist link (optional)", text: $musicLink)
                             .keyboardType(.URL)
                             .textInputAutocapitalization(.never)
                             .autocorrectionDisabled()
                             .focused($linkFocused)
                         if linkFocused {
-                            Button("Done") { linkFocused = false }.buttonStyle(.borderedProminent)
+                            Button("Done") { linkFocused = false }.buttonStyle(ChipButtonStyle(filled: true))
                         }
                     }
-                    Toggle("Open it when I start a workout", isOn: $musicAutoPlay)
-                    Button("Test it") { GymMusic.play() }
+                    Toggle(isOn: $musicAutoPlay) {
+                        MenuLabel("Open it when I start a workout", icon: "play.fill", tint: .green)
+                    }
+                    Button { GymMusic.play() } label: { Label("Test it", systemImage: "speaker.wave.2.fill") }
                 } header: {
                     Text("Gym music")
                 } footer: {
-                    Text("Paste a playlist link from the app's Share → Copy link. Without a link, the Music button just opens the app.")
+                    Text("Copy a playlist's link from its Share button. Without one, the Music button just opens the app.")
                 }
             }
-            .navigationTitle("Workout options")
-            .navigationBarTitleDisplayMode(.inline)
-            .scrollDismissesKeyboard(.immediately)
+            .menuPage("Workout options")
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
         }
     }

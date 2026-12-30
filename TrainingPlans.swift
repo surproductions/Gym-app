@@ -263,7 +263,7 @@ struct PlanPickerSheet: View {
                 }
                 .padding()
             }
-            .background(Design.canvas.ignoresSafeArea())
+            .themedBackground()
             .navigationTitle("Training plan")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }

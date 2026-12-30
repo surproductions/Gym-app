@@ -406,13 +406,13 @@ struct MealLogSheet: View {
                             } label: {
                                 Label("Take photo", systemImage: "camera")
                             }
-                            .buttonStyle(.bordered)
+                            .buttonStyle(ChipButtonStyle())
                         }
                         PhotosPicker(selection: $picked, maxSelectionCount: max(1, MealPhoto.most - photos.count),
                                      selectionBehavior: .ordered, matching: .images) {
                             Label(addingPhotos ? "Adding…" : "Add photos", systemImage: "photo.on.rectangle")
                         }
-                        .buttonStyle(.bordered)
+                        .buttonStyle(ChipButtonStyle())
                     }
                     .disabled(addingPhotos || photos.count >= MealPhoto.most)
                     if BarcodeScanner.isAvailable {
@@ -424,7 +424,7 @@ struct MealLogSheet: View {
                                 Label(lookingUp ? "Looking it up…" : "Scan a barcode", systemImage: "barcode.viewfinder")
                             }
                         }
-                        .buttonStyle(.bordered)
+                        .buttonStyle(ChipButtonStyle())
                         .disabled(lookingUp)
                     }
                 } footer: {
@@ -467,7 +467,7 @@ struct MealLogSheet: View {
                 if !items.isEmpty && !manual { resultSections }
 
                 Section {
-                    Toggle("Enter numbers myself", isOn: $manual)
+                    Toggle(isOn: $manual) { MenuLabel("Enter numbers myself", icon: "square.and.pencil", tint: .blue) }
                     if manual {
                         TextField("Meal name", text: $mealName)
                         numberField("Calories", $mKcal)
@@ -477,9 +477,7 @@ struct MealLogSheet: View {
                     }
                 }
             }
-            .scrollDismissesKeyboard(.immediately)
-            .navigationTitle("Log a meal")
-            .navigationBarTitleDisplayMode(.inline)
+            .menuPage("Log a meal")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
@@ -732,83 +730,94 @@ struct FoodSettingsSheet: View {
     let suggestedProtein: Double
 
     @Environment(\.dismiss) private var dismiss
-    @AppStorage(NutritionSettings.modelKey) private var model = NutritionSettings.models[0].id
     @AppStorage(NutritionSettings.usdaOnKey) private var useUSDA = true
     @AppStorage(NutritionSettings.usdaKeyKey) private var usdaKey = ""
-    @State private var apiKey = ""
     @State private var hasKey = false
     @State private var calories = ""
     @State private var protein = ""
+    @State private var loaded = false
 
     var body: some View {
         NavigationStack {
             Form {
-                WaterSettingsSection(person: person, suggestedOz: suggestedWaterOz)
-
-                HealthSettingsSection()
-
                 Section {
-                    NavigationLink {
-                        AppSettingsView()
-                    } label: {
-                        LabeledContent("Claude key", value: hasKey ? "Saved" : "Not set")
-                    }
-                } footer: {
-                    Text("Meal photo estimates use Claude. The key and model are in Profile → Settings, shared by everything that uses Claude.")
-                }
-
-                Section {
-                    Toggle("Check numbers against USDA", isOn: $useUSDA)
-                    if useUSDA {
-                        TextField("USDA API key (optional)", text: $usdaKey)
-                            .textInputAutocapitalization(.never)
-                            .autocorrectionDisabled()
-                    }
-                } header: {
-                    Text("USDA FoodData Central")
-                } footer: {
-                    Text("Claude picks the foods and portions; USDA's database supplies the nutrition per gram when it finds a match. Works without a key (limited to about 30 lookups an hour). A free key from api.data.gov removes the limit.")
-                }
-
-                Section {
-                    numberRow("Calories", $calories, placeholder: "\(Int(suggestedCalories))")
-                    numberRow("Protein (g)", $protein, placeholder: "\(Int(suggestedProtein))")
+                    numberRow("Calories", $calories, "kcal", placeholder: suggestedCalories, icon: "flame.fill", tint: .orange)
+                    numberRow("Protein", $protein, "g", placeholder: suggestedProtein, icon: "fork.knife", tint: .pink)
                 } header: {
                     Text(person.whose("daily targets"))
                 } footer: {
-                    Text("Leave blank to use the suggested target for your goal (\(Int(suggestedCalories)) kcal and \(Int(suggestedProtein)) g protein, based on your body weight, goal, and the height, age and training days from setup). If the scale isn’t moving the right way after 2 weeks, adjust by about 250 kcal.")
+                    Text("Leave blank to use the suggested target, from your weight, goal and training days. If the scale isn’t moving the right way after 2 weeks, adjust by about 250 kcal.")
                 }
-            }
-            .scrollDismissesKeyboard(.immediately)
-            .navigationTitle("Food settings")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("Done") {
-                        // Blank or 0 goes back to the suggested target.
-                        person.calorieTarget = Typed.number(calories).flatMap { $0 > 0 ? $0 : nil }
-                        person.proteinTarget = Typed.number(protein).flatMap { $0 > 0 ? $0 : nil }
-                        dismiss()
+
+                WaterSettingsSection(person: person, suggestedOz: suggestedWaterOz)
+
+                Section {
+                    NavigationLink {
+                        SettingsPage("Claude AI") { ClaudeKeySection() }
+                            .onDisappear { hasKey = Keychain.claudeKey != nil }
+                    } label: {
+                        HStack {
+                            MenuLabel("Claude AI", "Estimates meals from photos", icon: "sparkles", tint: Design.claude)
+                            Spacer(minLength: 8)
+                            Text(hasKey ? "Key saved" : "Not set").foregroundStyle(.secondary).lineLimit(1)
+                        }
                     }
+                    Toggle(isOn: $useUSDA) {
+                        MenuLabel("Check numbers against USDA", "The official US food database", icon: "checkmark.seal.fill", tint: .green)
+                    }
+                    if useUSDA {
+                        HStack(spacing: 12) {
+                            IconBadge(systemName: "key.fill", tint: .gray, size: 30)
+                            TextField("USDA API key (optional)", text: $usdaKey)
+                                .textInputAutocapitalization(.never)
+                                .autocorrectionDisabled()
+                        }
+                    }
+                } header: {
+                    Text("Meal estimates")
+                } footer: {
+                    Text("USDA works without a key, for about 30 lookups an hour. A free key from api.data.gov removes the limit.")
                 }
+
+                HealthSettingsSection()
+            }
+            .menuPage("Food settings")
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
             }
             .onAppear {
                 hasKey = Keychain.claudeKey != nil
+                // Once: coming back from the Claude page mustn't undo what was typed.
+                guard !loaded else { return }
                 calories = person.calorieTarget.map { "\(Int($0))" } ?? ""
                 protein = person.proteinTarget.map { "\(Int($0))" } ?? ""
+                loaded = true
             }
+        }
+        // However it's closed, like everything else on this page.
+        .onDisappear {
+            guard loaded else { return }
+            // Blank or 0 goes back to the suggested target.
+            let kcal = Typed.number(calories).flatMap { $0 > 0 ? $0 : nil }, grams = Typed.number(protein).flatMap { $0 > 0 ? $0 : nil }
+            if kcal != person.calorieTarget { person.calorieTarget = kcal }
+            if grams != person.proteinTarget { person.proteinTarget = grams }
         }
     }
 
-    private func numberRow(_ label: String, _ value: Binding<String>, placeholder: String) -> some View {
+    private func numberRow(_ label: String, _ value: Binding<String>, _ unit: String, placeholder: Double, icon: String,
+                           tint: Color) -> some View {
         HStack {
-            Text(label)
-            Spacer()
-            TextField(placeholder, text: value).keyboardType(.numberPad).multilineTextAlignment(.trailing).frame(width: 100)
+            MenuLabel(label, icon: icon, tint: tint)
+            Spacer(minLength: 8)
+            TextField("\(Int(placeholder))", text: value)
+                .keyboardType(.numberPad)
+                .multilineTextAlignment(.trailing)
+                .frame(width: 90)
+                .accessibilityLabel(label)
+            Text(unit).foregroundStyle(.secondary)
         }
     }
 }
-
 
 /// Live barcode scanner (VisionKit). Calls back once with the first code it reads.
 struct BarcodeScanner: UIViewControllerRepresentable {
