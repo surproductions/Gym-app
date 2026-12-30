@@ -53,9 +53,9 @@ extension Exercise {
 /// The colors that mark muscles, on the figure and in the words beside it.
 enum MuscleHighlight {
     /// Warm red for the main one; it reads on light and dark backgrounds.
-    static let color = Color(red: 1.0, green: 0.33, blue: 0.24)
-    /// Cool blue for the ones that help.
-    static let support = Color(red: 0.30, green: 0.62, blue: 1.0)
+    static let color = Color(red: 0.95, green: 0.30, blue: 0.28)
+    /// The same red, paler, for the ones that help.
+    static let support = Color(red: 0.95, green: 0.62, blue: 0.60)
 }
 
 /// "Chest · Triceps · Shoulders", the main muscle first in the highlight color.

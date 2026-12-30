@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Builds FigureBody.bin, the athlete shown in the exercise animations.
+"""Builds FigureBody.bin, the figure shown in the exercise animations: a lean man in one plain color, like a mannequin.
 
 The body comes from MakeHuman's base mesh, shape targets and skeleton weights, all released under CC0 1.0 (free to
-use for anything). This script shapes an athletic adult from them, smooths the skin, makes the shorts, shoes, socks
-and hair, merges the skeleton down to the bones the app moves, marks which muscle each patch of skin belongs to, and
-packs it all into one small file.
+use for anything). This script shapes a lean adult from them, evens out the muscles and the face, makes the shorts,
+merges the skeleton down to the bones the app moves, marks which muscle each patch of skin belongs to, and packs it all
+into one small file.
 
     python3 build_body.py <makehuman checkout>/makehuman/data FigureBody.bin
 """
@@ -44,7 +44,7 @@ for s in 'LR':
     for t in range(1, 6):
         SOURCE[f'toe{t}-1.{s}'] = f'toes.{s}'
 
-SKIN, SHORTS, SHOE, SOLE, HAIR, EYE, SOCK = range(7)
+SKIN, SHORTS = range(2)
 MUSCLES = ['chest', 'back', 'shoulders', 'biceps', 'triceps', 'quads', 'hamstrings', 'glutes', 'core', 'forearms', 'calves']
 
 # ---------------------------------------------------------------- MakeHuman's data
@@ -68,20 +68,16 @@ def morph(v, name, w):
         v[int(p[0])] += np.array([float(x) for x in p[1:4]]) * w
 
 
-def athlete():
-    """An athletic adult, in centimetres, standing on y = 0. x is the figure's left, y up, z forward."""
+def person():
+    """A lean adult, in centimetres, standing on y = 0. x is the figure's left, y up, z forward."""
     v, g = load_obj()
     for e in ('african', 'asian', 'caucasian'): morph(v, f'macrodetails/{e}-male-young', 1 / 3)
-    for w, k in (('averageweight', .84), ('minweight', .16)):
-        morph(v, f'macrodetails/universal-male-young-maxmuscle-{w}', k)
-        morph(v, f'macrodetails/proportions/male-young-maxmuscle-{w}-idealproportions', k * .7)
-    shape = {'torso/torso-muscle-pectoral-incr': .5, 'torso/torso-muscle-dorsi-incr': .5, 'torso/torso-vshape-incr': .25,
-             'stomach/stomach-tone-incr': .8, 'measure/measure-upperarm-length-incr': .35,
-             'measure/measure-lowerarm-length-decr': .15, 'measure/measure-neck-circ-incr': .1}
-    for s in 'lr':
-        shape.update({f'armslegs/{s}-upperarm-muscle-incr': .5, f'armslegs/{s}-upperarm-shoulder-muscle-incr': .5,
-                      f'armslegs/{s}-lowerarm-muscle-incr': .4, f'armslegs/{s}-upperleg-muscle-incr': .45,
-                      f'armslegs/{s}-lowerleg-muscle-incr': .45})
+    # Fit, not built up: mostly an average build, with a little of the trained one, on the light side.
+    for (m, w), k in {('average', 'average'): .36, ('average', 'min'): .34, ('max', 'average'): .14, ('max', 'min'): .16}.items():
+        morph(v, f'macrodetails/universal-male-young-{m}muscle-{w}weight', k)
+        morph(v, f'macrodetails/proportions/male-young-{m}muscle-{w}weight-idealproportions', k * .7)
+    shape = {'torso/torso-vshape-incr': .25, 'measure/measure-upperarm-length-incr': .35,
+             'measure/measure-lowerarm-length-decr': .15}
     for k, w in shape.items(): morph(v, k, w)
     v *= 10
     body = np.unique(np.array(g['body']))
@@ -231,7 +227,7 @@ def unit(v):
 
 # ---------------------------------------------------------------- build
 
-v, groups = athlete()
+v, groups = person()
 rig = json.load(open(DATA + 'rigs/default.mhskel'))
 raw = json.load(open(DATA + 'rigs/default_weights.mhw'))['weights']
 J = {k: v[np.array(x)].mean(0) for k, x in rig['joints'].items() if not k.endswith('plane')}
@@ -265,12 +261,103 @@ tip['head'] = bone_tail('head')
 limb = lambda names, m: m.W[:, [INDEX[f'{n}.{s}'] for n in names for s in 'LR']].sum(1)
 
 body = Mesh(v, W, groups['body']).compact()[0]
-# The inside of the mouth is never seen.
-is_head = body.W[:, INDEX['head']] > .5
 
-# Smooth the torso, arms and legs (the face, hands and feet are detailed enough already).
+
+def flatten(m, where, steps):
+    """Evens out creases where `where` is above zero (1 = freely, 0 = not at all)."""
+    e = np.array(sorted({(min(a, b), max(a, b)) for f in m.F for a, b in zip(f, f[1:] + f[:1])}))
+    for _ in range(steps):
+        t, c = m.P.copy(), np.ones(len(m.P))
+        for a, b in ((e[:, 0], e[:, 1]), (e[:, 1], e[:, 0])): np.add.at(t, a, m.P[b]); np.add.at(c, a, 1)
+        m.P = m.P + (t / c[:, None] - m.P) * where[:, None]
+
+
+def even(m, where, steps):
+    """Evens out the surface where `where` is above zero, without letting it shrink: every step in is followed by one
+    back out, which only keeps the large shapes."""
+    e = np.array(sorted({(min(a, b), max(a, b)) for f in m.F for a, b in zip(f, f[1:] + f[:1])}))
+    for k in range(steps * 2):
+        t, c = np.zeros_like(m.P), np.zeros(len(m.P))
+        for a, b in ((e[:, 0], e[:, 1]), (e[:, 1], e[:, 0])): np.add.at(t, a, m.P[b]); np.add.at(c, a, 1)
+        m.P = m.P + (t / np.maximum(c, 1)[:, None] - m.P) * where[:, None] * (.6 if k % 2 == 0 else -.63)
+
+
+# ---- a plain head: the shape of a real one, without eyes, nose or mouth
+HEAD = np.array([0, 162.5, 3.6])
+
+
+def ear(P):
+    """1 at the ears, which stay as they are."""
+    return (1 - smooth(np.hypot((P[:, 2] - 3.9) / 3.0, (P[:, 1] - 160.4) / 4.0), .95, 1.35)) * smooth(np.abs(P[:, 0]), 5.6, 6.6)
+
+
+def plain_head(m):
+    skull = m.W[:, INDEX['head']]
+    tri = np.array([t for f in m.F if skull[f].min() > .5 and ear(m.P[f]).max() < .1
+                    for t in ([f[0], f[1], f[2]], [f[0], f[2], f[-1]])])
+    A, B, C = (m.P[tri[:, k]] - HEAD for k in range(3))
+
+    def reach(D):
+        """How far out the real head goes in each direction; 0 where there is none (the neck, the ears)."""
+        far = np.zeros(len(D)); e1, e2 = B - A, C - A
+        for i, d in enumerate(D):
+            h = np.cross(d, e2); a = (e1 * h).sum(1); a = np.where(np.abs(a) < 1e-9, 1e-9, a)
+            u = -(A * h).sum(1) / a; q = np.cross(-A, e1); w = (q @ d) / a; t = (e2 * q).sum(1) / a
+            hit = (u > -.001) & (w > -.001) & (u + w < 1.001) & (t > 0)
+            if hit.any(): far[i] = t[hit].max()
+        return far
+
+    k = np.arange(2600) + .5; el = np.arccos(1 - 2 * k / 2600); az = np.pi * (1 + 5 ** .5) * k
+    D = np.column_stack([np.cos(az) * np.sin(el), np.cos(el), np.sin(az) * np.sin(el)])
+    R = reach(D); D, R = D[R > 0], R[R > 0]
+
+    def shell(P):
+        d = unit(P - HEAD); w = np.exp((d @ D.T - 1) / np.radians(8.5) ** 2)
+        return d, (w @ R) / w.sum(1)
+
+    # Leave out what lies inside (the mouth, the eyelids' undersides, the nostrils) and close the openings.
+    own = np.linalg.norm(m.P - HEAD, axis=1); near = np.where(skull > .3)[0]
+    deep = np.zeros(len(m.P), bool); deep[near] = own[near] < reach(unit(m.P[near] - HEAD)) - .35
+    deep &= (ear(m.P) < .05) & (skull > .5) & (m.P[:, 2] > 5) & (np.abs(m.P[:, 0]) < 6)
+    m = m.pick([not deep[f].any() for f in m.F])
+    # Bits cut off from the rest go too.
+    group = {}
+    def top(a):
+        while group.setdefault(a, a) != a: a = group[a]
+        return a
+    for f in m.F:
+        for a in f[1:]: group[top(a)] = top(f[0])
+    count = {}
+    for f in m.F: count[top(f[0])] = count.get(top(f[0]), 0) + 1
+    main = max(count, key=count.get); m = m.pick([top(f[0]) == main for f in m.F]).compact()[0]
+    for loop in m.rims():
+        c = len(m.P); m.P = np.vstack([m.P, m.P[loop].mean(0)]); m.W = np.vstack([m.W, m.W[loop].mean(0)])
+        for a, b in zip(loop, loop[1:] + loop[:1]): m.F.append([b, a, c])
+    front = [m.W[f][:, INDEX['head']].min() > .5 and ear(m.P[f]).max() < .05 for f in m.F]
+    m, _ = m.subdivided(front)
+    for _ in range(4):
+        skull = m.W[:, INDEX['head']]; amount = smooth(skull, .35, .95) * (1 - ear(m.P))
+        d, far = shell(m.P); m.P = m.P * (1 - amount[:, None]) + (HEAD + d * far[:, None]) * amount[:, None]
+        m.P = relax(m.P, m.F, 4, .5, {i for i in range(len(m.P)) if amount[i] < .02 or ear(m.P[i:i + 1])[0] > 0})
+    # The line of the jaw, the skin around the ears and what's left of the openings, evened out.
+    skull = m.W[:, INDEX['head']]; e = ear(m.P); neck = m.W[:, [INDEX['neck1'], INDEX['neck2']]].sum(1)
+    around = smooth(1.02 - np.abs(np.hypot((m.P[:, 2] - 3.9) / 4.2, (m.P[:, 1] - 160.4) / 5.4) - 1), .45, .75) * (np.abs(m.P[:, 0]) > 4)
+    jaw = smooth(skull, .02, .3) * (1 - smooth(m.P[:, 1], 154, 160)) + smooth(neck, .3, .6) * smooth(m.P[:, 1], 148, 152)
+    face = smooth(m.P[:, 2], 7, 10) * smooth(skull, .5, .9)
+    keep = (1 - smooth(e, .55, .95))
+    flatten(m, np.clip(np.maximum(np.maximum(around, jaw), face * .8), 0, 1) * keep, 30)
+    return m
+
+
+body = plain_head(body)
+
+# Smooth the torso, arms and legs (the head, hands and feet are detailed enough already).
 fine = limb(['hand'] + [f'{f}{k}' for f in FINGERS for k in (1, 2, 3)], body) + limb(['foot', 'toes'], body) + body.W[:, INDEX['head']]
 body, _ = body.subdivided([body.W[f].sum() and fine[f].min() < .45 for f in body.F])
+# A calm surface: the build shows, single muscles, the navel and the shoulder blades don't.
+fine = limb(['hand'] + [f'{f}{k}' for f in FINGERS for k in (1, 2, 3)], body) + limb(['foot', 'toes'], body) + body.W[:, INDEX['head']]
+even(body, 1 - smooth(fine, .02, .5), 45)
+flatten(body, np.exp(-((body.P[:, 0] / 2.2) ** 2 + ((body.P[:, 1] - 102.5) / 4.5) ** 2)) * (body.P[:, 2] > 0), 40)
 
 parts = []        # (mesh, material, tint, shorts/shoe normals split off)
 
@@ -296,28 +383,21 @@ tights, side = tights.split(WAIST + .05 * tights.P[:, 2] - tights.P[:, 1]); tigh
 tights, side = tights.split(hem_at - along(tights.P)); tights = tights.pick(side).compact()[0]
 
 
-def flatten(m, where, steps):
-    """Evens out creases where `where` is above zero (1 = freely, 0 = not at all)."""
-    e = np.array(sorted({(min(a, b), max(a, b)) for f in m.F for a, b in zip(f, f[1:] + f[:1])}))
-    for _ in range(steps):
-        t, c = m.P.copy(), np.ones(len(m.P))
-        for a, b in ((e[:, 0], e[:, 1]), (e[:, 1], e[:, 0])): np.add.at(t, a, m.P[b]); np.add.at(c, a, 1)
-        m.P = m.P + (t / c[:, None] - m.P) * where[:, None]
-
-
 # The guide has a deep crease in the seam between the legs; plain shorts are smooth there.
 x, y = np.abs(tights.P[:, 0]), tights.P[:, 1]
 flatten(tights, (1 - smooth(x, 3.2, 6.5)) * smooth(y, 78, 81.5) * (1 - smooth(y, 86.5, 93)), 140)
+flatten(tights, (1 - smooth(x, 4, 8)) * smooth(y, 80, 84) * (1 - smooth(y, 89, 95)) * (tights.P[:, 2] < 0), 160)
+even(tights, smooth(y, HEM, HEM + 3) * (1 - smooth(y, WAIST - 3, WAIST)), 25)
 n = tights.normals()
 t = np.clip((tights.P[:, 1] - HEM) / (WAIST - HEM), 0, 1)
-loose = .25 + 1.15 * (1 - smooth(t, 0, .75))
+loose = .3 + .25 * (1 - smooth(t, 0, .75))
 tights.P += n * loose[:, None]
 for loop in tights.rims():
     ring = tights.P[loop]; c = ring.mean(0)
     if c[1] > 90:
-        a = tights.add_ring(loop, ring + unit(c - ring) * .7 + [0, .15, 0]); tights.add_ring(a, ring + unit(c - ring) * 1.6 + [0, -1.2, 0])
+        a = tights.add_ring(loop, ring + unit(c - ring) * .35 + [0, .08, 0]); tights.add_ring(a, ring + unit(c - ring) * 1.6 + [0, -1.2, 0])
     else:
-        a = tights.add_ring(loop, ring + unit(c - ring) * .7 + leg_axis * [np.sign(c[0]), 1, 1] * .12)
+        a = tights.add_ring(loop, ring + unit(c - ring) * .35 + leg_axis * [np.sign(c[0]), 1, 1] * .06)
         tights.add_ring(a, ring + unit(c - ring) * 2.6 - leg_axis * [np.sign(c[0]), 1, 1] * 1.0)
 shorts = tights
 
@@ -380,138 +460,9 @@ hold_waist(shorts, 91, 98.5)
 hold_waist(body, 91, 98.5)
 
 # The skin under the shorts is left out, so it can never show through them.
-hidden = np.minimum(WAIST - 3.0 - body.P[:, 1], (hem_at - 3.2) - along(body.P))
+hidden = np.minimum(WAIST - 1.6 - body.P[:, 1], (hem_at - 3.2) - along(body.P))
 torso_leg = limb(['hand', 'foreArm1', 'foreArm2'] + [f'{f}{k}' for f in FINGERS for k in (1, 2, 3)], body) < .5
 body = body.pick([not (hidden[f].min() > 0 and torso_leg[f].all()) for f in body.F]).compact()[0]
-
-# ---- shoes, modelled around the foot
-ankle, ball = at('foot.L'), at('toes.L')
-fwd = unit((ball - ankle) * [1, 0, 1]); out = np.array([fwd[2], 0, -fwd[0]])
-foot = body.P[(body.P[:, 0] > 0) & (body.P[:, 1] < 11)]
-fu, fw, fh = (foot - ankle) @ fwd, (foot - ankle) @ out, foot[:, 1]
-SOLE_H = 2.4                                            # how far the shoe lifts the foot off the floor
-u0, u1 = fu.min() - .9, fu.max() + 1.1
-us = np.linspace(0, 1, 27)
-us = u0 + (u1 - u0) * (us + .055 * np.sin(2 * np.pi * us) * -1)
-
-
-def slices(lo, hi, h0, h1, fn, pad=1.3):
-    vals = []
-    for u in us:
-        m = (np.abs(fu - np.clip(u, fu.min() + 1.0, fu.max() - 1.0)) < pad) & (fh >= h0) & (fh <= h1)
-        vals.append(fn(m))
-    a = np.array(vals, float)
-    for _ in range(3): a = np.concatenate([[a[0]], (a[:-2] + 2 * a[1:-1] + a[2:]) / 4, [a[-1]]])
-    return a
-
-
-wide_out = slices(0, 0, 0, 5.5, lambda m: fw[m].max()) + .55
-wide_in = slices(0, 0, 0, 5.5, lambda m: fw[m].min()) - .55
-top = slices(0, 0, 0, 10.5, lambda m: fh[m].max()) + .7
-# The collar around the ankle: a little lower at the sides' middle, higher at the heel tab.
-collar = 8.2 + .9 * smooth(us, -1, -6) - .35 * np.exp(-((us - .5) / 2.5) ** 2)
-top = np.where(us < 5.5, np.minimum(top, collar + 1.6 * smooth(us, 1.5, 5.5)), top)
-for _ in range(2): top = np.concatenate([[top[0]], (top[:-2] + 2 * top[1:-1] + top[2:]) / 4, [top[-1]]])
-# Rounded heel and toe, seen from above.
-s = (us - u0) / (u1 - u0)
-round_ = np.sqrt(np.clip(1 - np.clip((.16 - s) / .16, 0, 1) ** 2.2, 0, 1)) * np.sqrt(np.clip(1 - np.clip((s - .74) / .26, 0, 1) ** 2.3, 0, 1))
-mid = (wide_out + wide_in) / 2 * (1 - 0) 
-half = (wide_out - wide_in) / 2 * np.maximum(round_, .02)
-spring = 1.1 * smooth(us, ball_u := float((ball - ankle) @ fwd), u1 + 1) ** 1.4       # the toe curves up off the floor
-K = 25
-upper_P, upper_F = [], []
-for i, u in enumerate(us):
-    th = np.linspace(0, np.pi, K)
-    h_top = max(1.2, (top[i] - .2)) * (.35 + .65 * min(1, round_[i] ** .55))
-    narrow = smooth(np.array(u), 6, 1) * .30                       # the sides lean in toward the ankle
-    for a in th:
-        c, z = np.cos(a), np.sin(a)
-        cx = np.sign(c) * abs(c) ** .72; zz = z ** .78
-        w_ = mid[i] + half[i] * cx * (1 - narrow * zz ** 2)
-        upper_P.append([u, w_, .1 + h_top * zz + spring[i]])
-for i in range(len(us) - 1):
-    for k in range(K - 1):
-        a, b = i * K + k, i * K + k + 1
-        upper_F.append([a, b, b + K, a + K])
-RINGS = [(0.0, .80), (-.12, .94), (-.02, 1.0), (.10, 1.0), (.16, .985)]
-sole_P, sole_F = [], []
-# The sole: the outline of the shoe pushed out a little, with softened edges.
-outline = [(us[i], mid[i] + half[i]) for i in range(len(us))] + [(us[i], mid[i] - half[i]) for i in range(len(us) - 1, -1, -1)]
-outline = np.array(outline); center = np.array([outline[:, 0].mean(), 0])
-d = np.roll(outline, -1, 0) - np.roll(outline, 1, 0); nrm = unit(np.column_stack([d[:, 1], -d[:, 0]]))
-if ((outline - center) * nrm).sum() < 0: nrm = -nrm
-levels = [(-SOLE_H + .0, -.35), (-SOLE_H + .18, .15), (-SOLE_H + .7, .42), (-.5, .5), (.75, .38), (1.05, .12), (1.05, -.7)]
-N = len(outline)
-for h, o in levels:
-    for (u, w_), (nu, nw) in zip(outline, nrm):
-        sole_P.append([u + nu * o, w_ + nw * o, h + float(np.interp(u, us, spring))])
-for r in range(len(levels) - 1):
-    for k in range(N):
-        a, b = r * N + k, r * N + (k + 1) % N
-        sole_F.append([a, b, b + N, a + N])
-bottom = len(sole_P); sole_P.append([outline[:, 0].mean(), outline[:, 1].mean(), -SOLE_H])
-for k in range(N): sole_F.append([(k + 1) % N, k, bottom])
-
-
-def shoe_part(P, F, sideways):
-    P = np.array(P); world = ankle * [1, 0, 1] + P[:, :1] * fwd + P[:, 1:2] * out + P[:, 2:3] * [0, 1, 0]
-    w = np.zeros((len(P), len(BONES))); b = smooth(P[:, 0], ball_u - 2.6, ball_u + 2.0)
-    w[:, INDEX['foot.L']] = 1 - b; w[:, INDEX['toes.L']] = b
-    m = Mesh(world, w, F)
-    # Faces must look outward.
-    n = m.normals(); c = world.mean(0)
-    if ((world - c) * n).sum() < 0: m.F = [f[::-1] for f in m.F]
-    r = Mesh(world * [-1, 1, 1], w.copy(), [f[::-1] for f in m.F])
-    r.W[:, INDEX['foot.R']], r.W[:, INDEX['toes.R']] = w[:, INDEX['foot.L']], w[:, INDEX['toes.L']]
-    r.W[:, INDEX['foot.L']] = 0; r.W[:, INDEX['toes.L']] = 0
-    return m, r
-
-
-# The foot inside the shoe is left out; the ankle keeps its skin and gets a sock.
-inside = 6.2 + .0 * body.P[:, 0]
-is_foot = limb(['foot', 'toes', 'shin2'], body) > .5
-body, side = body.split(np.where(is_foot[:], body.P[:, 1] - 5.6, 50)); body = body.pick(side).compact()[0]
-is_foot = limb(['foot', 'toes', 'shin2'], body) > .5
-body, side = body.split(np.where(is_foot, 12.6 - body.P[:, 1], -50)); sock = body.pick(side).compact()[0]; body = body.pick(~side).compact()[0]
-sock.P += sock.normals() * .28
-for loop in sock.rims():
-    ring = sock.P[loop]; c = ring.mean(0)
-    if c[1] > 10: sock.add_ring(loop, ring + unit((c - ring) * [1, 0, 1]) * .6 + [0, -.1, 0])
-
-# ---- short hair, grown from the scalp
-hc = np.array([0, 163.5, 4.5])
-
-
-def hairline(P):
-    """Above zero inside the hair. The line runs across the forehead, down in front of the ears, around them and along
-    the nape."""
-    a = np.degrees(np.arctan2(np.abs(P[:, 0]), P[:, 2] - 3.5))
-    y = np.interp(a, [0, 14, 30, 44, 54, 62, 70, 82, 97, 112, 126, 140, 160, 180],
-                  [169.8, 169.7, 169.2, 167.6, 165.0, 162.0, 160.4, 160.2, 159.4, 157.8, 156.2, 154.8, 153.8, 153.6])
-    ear = (np.hypot((P[:, 2] - 4.5) / 2.75, (P[:, 1] - 160.4) / 3.7) - 1) * 3
-    return np.where(np.abs(P[:, 0]) > 5, np.minimum(P[:, 1] - y, ear), P[:, 1] - y)
-
-
-scalp = body.pick([body.W[f][:, [INDEX['head'], INDEX['neck2'], INDEX['neck1']]].sum(1).min() > .3 and
-                   hairline(body.P[f]).max() > -1.5 for f in body.F]).compact()[0].subdivided()[0]
-scalp, side = scalp.split(hairline(scalp.P)); scalp = scalp.pick(side).compact()[0]
-scalp.P = relax(scalp.P, scalp.F, 5, .5, {i for l in scalp.rims() for i in l})
-n = scalp.normals(); h = hairline(scalp.P); y = scalp.P[:, 1]
-top_ = smooth(y, 163, 173); front = smooth(scalp.P[:, 2], 6, 14) * smooth(y, 167, 171)
-thick = smooth(h, -.2, 1.6) * (.42 + 1.05 * top_ + .55 * front) + .06
-scalp.P += n * thick[:, None]
-hair = scalp
-
-# ---- eyes
-eyes = Mesh(v, W, groups['helper-l-eye'] + groups['helper-r-eye']).compact()[0]
-
-shoes, soles = shoe_part(upper_P, upper_F, True), shoe_part(sole_P, sole_F, True)
-
-# Everything stands on the soles.
-LIFT = SOLE_H
-for m in [body, sock, shorts, hair, eyes, *shoes, *soles]: m.P = m.P + [0, LIFT, 0]
-joint = joint + [0, LIFT, 0]
-for k in tip: tip[k] = tip[k] + [0, LIFT, 0]
 
 # ---------------------------------------------------------------- which muscle each patch of skin belongs to
 
@@ -545,8 +496,8 @@ def inside_poly(x, y, poly, soft=1.0):
 
 
 def muscles(m, clothes=False):
-    P = m.P - [0, LIFT, 0]; Q = np.column_stack([np.abs(P[:, 0]), P[:, 1], P[:, 2]]); n = m.normals()
-    base = lambda name: at(name) - [0, LIFT, 0]
+    P = m.P; Q = np.column_stack([np.abs(P[:, 0]), P[:, 1], P[:, 2]]); n = m.normals()
+    base = lambda name: at(name)
     out_ = np.zeros((len(P), len(MUSCLES))); put = lambda name, w: out_.__setitem__((slice(None), MUSCLES.index(name)), np.maximum(out_[:, MUSCLES.index(name)], w))
     x, y, nz = Q[:, 0], Q[:, 1], n[:, 2]
     arm = limb(['upperArm1', 'upperArm2'], m); fore = limb(['foreArm1', 'foreArm2'], m); hand_ = limb(['hand'], m)
@@ -612,12 +563,37 @@ def spread(m, x, steps=3):
     return x
 
 
+def calm_head(m, n, hollow):
+    """The head's shading without the last traces of the closed eyes and mouth: each point faces the way the skin
+    around it does."""
+    k = smooth(m.W[:, [INDEX['head'], INDEX['neck2'], INDEX['neck1']]].sum(1), .3, .7) * (1 - ear(m.P))
+    big = np.zeros_like(m.P)
+    for f in m.F:
+        for j in range(1, len(f) - 1):
+            x = np.cross(m.P[f[j]] - m.P[f[0]], m.P[f[j + 1]] - m.P[f[0]])
+            for a in (f[0], f[j], f[j + 1]): big[a] += x
+    ids = np.where(k > 0)[0]
+    for i in ids:
+        d = ((m.P[ids] - m.P[i]) ** 2).sum(1); w = np.exp(-d / 2 / .9 ** 2)
+        n[i] = n[i] * (1 - k[i]) + unit(w @ big[ids]) * k[i]
+    return unit(n), hollow * (1 - k) + .5 * k
+
+
+LIFT = 2.4                                              # how much higher the exercises expect the ankles, and all above
+
+
+def standing(P):
+    """The bare foot stays on the floor and rises to the ankle a little earlier; everything above is lifted."""
+    return P + LIFT * smooth(P[:, 1], .8, 13)[:, None] * [0, 1, 0]
+
+
 def add(m, mat, tint=None, marks=None):
     global base
-    m = m.compact()[0]; n = m.normals(); N = len(m.P)
-    verts['P'].append(m.P); verts['N'].append(n); verts['W'].append(m.W)
+    m = m.compact()[0]; n = m.normals(); N = len(m.P); hollow = cavity(m)
+    if mat == SKIN: n, hollow = calm_head(m, n, hollow)
+    verts['P'].append(standing(m.P)); verts['N'].append(n); verts['W'].append(m.W)
     verts['M'].append(spread(m, marks(m)) if marks else np.zeros((N, len(MUSCLES))))
-    verts['mat'].append(np.full(N, mat)); verts['tint'].append(tint(m) if tint else np.zeros(N)); verts['cavity'].append(cavity(m))
+    verts['mat'].append(np.full(N, mat)); verts['tint'].append(tint(m) if tint else np.zeros(N)); verts['cavity'].append(hollow)
     start = len(tris)
     for f in m.F:
         if len(f) == 4:
@@ -631,28 +607,15 @@ def add(m, mat, tint=None, marks=None):
     ranges.append((mat, start, len(tris) - start)); base += N
 
 
-def brows(m):
-    P = m.P - [0, LIFT, 0]; x, y = np.abs(P[:, 0]), P[:, 1]
-    line = np.interp(x, [1.2, 3.4, 5.2], [163.5, 164.4, 163.7]); w = np.interp(x, [1.0, 1.6, 3.6, 5.6], [.0, .42, .34, .05])
-    return .8 * smooth(w - np.abs(y - line), -.18, .18) * (m.N_ if hasattr(m, 'N_') else 1) * (P[:, 2] > 9) * (x > .9) * (x < 5.7)
-
-
-def iris(m):
-    P = m.P; out_ = np.zeros(len(P))
-    for sgn in (1, -1):
-        k = np.sign(P[:, 0]) == sgn; c = P[k].mean(0); d_ = P[k] - c; r = np.linalg.norm(d_, axis=1).mean()
-        ang = np.degrees(np.arccos(np.clip(d_[:, 2] / r, -1, 1))); out_[k] = 1 - smooth(ang, 24, 34)
-    return out_
-
-
-add(body, SKIN, brows, muscles)
-add(sock, SOCK)
+add(body, SKIN, None, muscles)
 add(shorts, SHORTS, None, lambda m: muscles(m, True))
-for m in shoes: add(m, SHOE)
-for m in soles: add(m, SOLE)
-add(hair, HAIR)
-add(eyes, EYE, iris)
 
+joint = joint + [0, LIFT, 0]
+# The exercises are set up for these exact places; the build moves them by up to six millimetres.
+for n, (x, y, z) in {'upperArm1': (20.79, 140.47, 1.79), 'upperArm2': (26.08, 135.11, 1.38), 'thigh2': (9.77, 87.34, 2.24),
+                     'shin1': (14.55, 53.51, 2.69), 'shin2': (17.17, 31.53, 2.10)}.items():
+    joint[INDEX[f'{n}.L']] = x, y, z; joint[INDEX[f'{n}.R']] = -x, y, z
+for k in tip: tip[k] = tip[k] + [0, LIFT, 0]
 P, Nn, Wt, M = (np.vstack(verts[k]) for k in ('P', 'N', 'W', 'M'))
 mat, tint, cav = (np.concatenate(verts[k]) for k in ('mat', 'tint', 'cavity'))
 tris = np.array(tris)

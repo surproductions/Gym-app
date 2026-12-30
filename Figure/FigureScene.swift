@@ -40,18 +40,19 @@ struct FigCamera {
 struct FigLook {
     var dark = true
     var accent = SIMD3<Float>(0.2, 0.5, 1)
-    /// The main muscle and the ones that help.
-    var main = SIMD3<Float>(1.0, 0.24, 0.17)
-    var help = SIMD3<Float>(0.22, 0.55, 1.0)
+    /// The main muscle, and in a paler red the ones that help.
+    var main = SIMD3<Float>(0.93, 0.27, 0.27)
+    var help: SIMD3<Float> { dark ? SIMD3(0.90, 0.56, 0.55) : SIMD3(0.95, 0.62, 0.61) }
 
     /// Screen color to the light amounts the shader works with; the last number is gloss.
     private static func lin(_ r: Float, _ g: Float, _ b: Float, _ gloss: Float) -> SIMD4<Float> { SIMD4(pow(r, 2.2), pow(g, 2.2), pow(b, 2.2), gloss) }
     static func paint(_ c: SIMD3<Float>, _ gloss: Float) -> SIMD4<Float> { lin(c.x, c.y, c.z, gloss) }
 
+    /// The body is one cool gray, like a mannequin, and the shorts a darker one. (The other places in the list are free.)
     var cloth: [SIMD4<Float>] {
-        let l = Self.lin
-        return dark ? [l(0.79, 0.63, 0.53, 0.14), l(0.30, 0.33, 0.41, 0.05), l(0.30, 0.32, 0.38, 0.15), l(0.92, 0.92, 0.93, 0.1), l(0.22, 0.18, 0.16, 0.2), l(0.93, 0.93, 0.93, 0.5), l(0.90, 0.90, 0.92, 0.0), l(1, 1, 1, 0)]
-                    : [l(0.80, 0.63, 0.52, 0.14), l(0.21, 0.24, 0.31, 0.05), l(0.17, 0.18, 0.22, 0.15), l(0.95, 0.95, 0.96, 0.1), l(0.19, 0.15, 0.13, 0.2), l(0.95, 0.95, 0.95, 0.5), l(0.94, 0.94, 0.96, 0.0), l(1, 1, 1, 0)]
+        let l = Self.lin, none = SIMD4<Float>(1, 1, 1, 0)
+        return (dark ? [l(0.60, 0.65, 0.72, 0.10), l(0.37, 0.41, 0.48, 0.05)] : [l(0.70, 0.75, 0.81, 0.10), l(0.46, 0.50, 0.57, 0.05)])
+            + [SIMD4<Float>](repeating: none, count: 6)
     }
     var gear: [SIMD4<Float>] {
         let l = Self.lin

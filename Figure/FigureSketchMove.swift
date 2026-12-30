@@ -345,7 +345,8 @@ private struct SketchBody {
                 if rest == .seat && restTop > 0 && (leans.min() ?? 0) < -18 && (leans.max() ?? 0) < -10 { rest = .recline }
             }
         }
-        if rest == .none, lean < -40, roam(shoulders) < 4.5, let on = surface(shoulders[0] + SIMD2(0, 4), slack: 7) { bridge = true; bridgeTop = on.1 == 0 ? 0 : 40 }
+        // (flat on the floor, drawn shoulders may slide a little: real ones don't)
+        if rest == .none, lean < -40, roam(shoulders) < (lean < -75 && shoulders.allSatisfy { $0.y > 82 } ? 9 : 4.5), let on = surface(shoulders[0] + SIMD2(0, 4), slack: 7) { bridge = true; bridgeTop = on.1 == 0 ? 0 : 40 }
 
         for k in 0..<2 {
             let foot = j.map { $0.foot[k] }, kn = j.map { $0.knee[k] }, hand = j.map { $0.hand[k] }, el = j.map { $0.elbow[k] }
@@ -561,7 +562,7 @@ private struct SketchBody {
             if bridge {
                 var c: Float = 0
                 for i in 0..<m { c += (hip[i] + (top[i] - hip[i]) * (blade / Self.trunk)).x }
-                blades = P(c / count, bridgeTop + 8.5)
+                blades = P(c / count, bridgeTop + (bridgeTop > 0 ? 8.2 : 7.75))
             }
             // Where the body is, from where those are.
             for i in 0..<m {

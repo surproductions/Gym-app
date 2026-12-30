@@ -240,7 +240,7 @@ extension FigMoves {
     }()
 
     static let sidePlank: FigMove = .hold(FigPose().with { p in
-        p.hips = Vec(0, 42.6, 0); p.tilt = 74; p.look = -8
+        p.hips = Vec(0, 41.8, 0); p.tilt = 74.2; p.look = -8
         p.legs.mode = .angles; p.legs.hip = 0; p.legs.bend = 2; p.legs.turn = 0; p.legs.point = 4
         p.legL.out = -1; p.legR.out = -6.4
         p.armL.mode = .grip; p.armL.at = Vec(49, 5.2, 35.5); p.armL.axis = Vec(0, 1, 0); p.armL.toward = Vec(0.95, -0.33, -0.4); p.armL.wrist = 2

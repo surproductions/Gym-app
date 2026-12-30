@@ -210,7 +210,7 @@ extension FigMoves {
 
     /// An incline bench to lie on face down.
     static func pronePad(_ g: FigGear, _ hips: Vec, _ up: Vec, _ out: Vec, _ lean: Float) {
-        g.plainPad(hips + up * 32 + out * 18.6, Vec(27, 40, 6.8), turn: Quat(lean, about: Vec(1, 0, 0)))
+        g.plainPad(hips + up * 32 + out * 17.2, Vec(27, 40, 6.8), turn: Quat(lean, about: Vec(1, 0, 0)))
         let low = hips + up * 2 + out * 25, high = hips + up * 34 + out * 24
         g.post(Vec(0, 2.2, low.z - 14), Vec(9, 4.4, 8)); g.post(Vec(0, 2.2, high.z + 14), Vec(46, 4.4, 6)); g.post(Vec(0, 4, (low.z + high.z) / 2), Vec(6, 5, high.z - low.z + 30))
         g.strut(Vec(0, 6, low.z - 8), low + up * 14, 5); g.strut(Vec(0, 6, high.z + 10), high - up * 6, 5)

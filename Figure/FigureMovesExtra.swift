@@ -93,7 +93,7 @@ extension FigMoves {
     /// Seated, one elbow against the inside of the thigh.
     static let concentrationCurl: FigMove = .rep(out: 1.0, hold: 0.35, back: 1.4, rest: 0.3) { u in
         sitting.with { p in
-            p.hips.y = 55; p.lean = 42; p.bend = 12; p.chin = -6; p.side = -4; p.legs.at = Vec(39, 0, 30); p.legs.toeOut = 38
+            p.hips.y = 55.4; p.lean = 42; p.bend = 12; p.chin = -6; p.side = -4; p.legs.at = Vec(39, 0, 30); p.legs.toeOut = 38
             let a = mix(6, 116, u)
             let elbow = Vec(19.5, 52, 34)
             bent(&p.armR, from: Vec(22.5, 79.7, 35.5), elbow: elbow, hand: arc(elbow, 36, a) - Vec(mix(1, 8, u), 0, 0))

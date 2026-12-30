@@ -1,6 +1,6 @@
 import Foundation
 
-// The athlete that shows each exercise: a real human body mesh on a skeleton. This file is the body itself (its
+// The figure that shows each exercise: a lean man in one plain color, a real human body mesh on a skeleton. This file is the body itself (its
 // shape, its bones and how a pose becomes joint positions). FigurePose.swift describes poses, FigureGear.swift the
 // equipment, FigureMoves.swift the exercises and FigureView.swift draws it all.
 //
@@ -209,8 +209,8 @@ final class FigureBody {
         let j = joint
         var l = [Limb(bone: 0, a: j[Bone.side(0) + Bone.thigh1] * Vec(0.62, 1, 1), ra: 10.5, b: j[Bone.side(1) + Bone.thigh1] * Vec(0.62, 1, 1), rb: 10.5, end: 0),
                  Limb(bone: Bone.spine1, a: j[1] + Vec(0, -2, 1), ra: 11, b: j[3] + Vec(0, 2, 1), rb: 11.5, end: Bone.spine3),
-                 Limb(bone: Bone.chest, a: Vec(8, 132, 0), ra: 12, b: Vec(-8, 132, 0), rb: 12, end: Bone.chest),
-                 Limb(bone: Bone.head, a: Vec(0, 163, 4.5), ra: 8.2, b: Vec(0, 169, 4.5), rb: 8.6, end: Bone.head)]
+                 Limb(bone: Bone.chest, a: Vec(8, 132, 0), ra: 10.8, b: Vec(-8, 132, 0), rb: 10.8, end: Bone.chest),
+                 Limb(bone: Bone.head, a: Vec(0, 163, 4.5), ra: 7.6, b: Vec(0, 168.4, 4), rb: 7.8, end: Bone.head)]
         for (off, next, ra, rb) in [(Bone.upperArm1, Bone.foreArm1, Float(5.6), Float(4.2)), (Bone.foreArm1, Bone.hand, 4.4, 2.9)] {
             for s in 0..<2 { let b = Bone.side(s); l.append(Limb(bone: b + off, a: j[b + off], ra: ra, b: j[b + next], rb: rb, end: b + next)) }
         }

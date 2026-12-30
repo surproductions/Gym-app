@@ -13,7 +13,7 @@ enum FigureShader {
         short n[4];      // which way it faces, and what it's made of (+ how much it stretches × 16)
         uchar b[4];      // the bones it follows
         uchar w[4];      // and how much
-        uchar m[12];     // which muscles it belongs to; the last is a tint (brows, irises)
+        uchar m[12];     // which muscles it belongs to; the last is free
     };
 
     struct GearVertex {
@@ -33,7 +33,7 @@ enum FigureShader {
         float4 info;          // body shadow shapes, all shadow shapes, floor radius, floor shadow strength
         float4 paint[10];     // two muscles each: how much it shows as the main one, as a helper
         float4 tone[2];       // their two colors
-        float4 cloth[8];      // skin, shorts, shoe, sole, hair, eye, sock
+        float4 cloth[8];      // skin, shorts
         float4 gear[16];
         float4 shape[96];     // shadow shapes: end a and radius, end b
         float4 grain;         // how big a pixel is one centimeter away
@@ -132,8 +132,7 @@ enum FigureShader {
 
         int material = int(v.n[3]) & 15;
         float4 base = s.cloth[material];
-        float tint = float(v.m[11]) / 255.0;
-        float3 color = mix(base.rgb, s.cloth[4].rgb * (material == 5 ? 0.35 : 1.0), tint);
+        float3 color = base.rgb;
         float hollow = float(v.p[3]) / 32767.0;
         float deep = clamp(0.62 + hollow * 0.76, 0.6, 1.12);
         color = color * deep;
@@ -213,8 +212,8 @@ enum FigureShader {
     }
 
     fragment float4 figure_skin_color(Paint in [[stage_in]], constant Scene &s [[buffer(1)]]) {
-        // The muscle colors end in a clean line, wherever the triangles are.
-        float w = 0.10 + min(0.3, fwidth(in.main) + fwidth(in.help));
+        // The muscle colors fade out softly at their edges.
+        float w = 0.26 + min(0.3, fwidth(in.main) + fwidth(in.help));
         float a = smoothstep(0.46 - w, 0.46 + w, in.main), b = smoothstep(0.46 - w, 0.46 + w, in.help) * (1.0 - a);
         float3 skin = in.color.rgb;
         skin = mix(skin, s.tone[1].rgb * in.hollow, b * s.tone[1].w);
