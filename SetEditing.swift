@@ -280,7 +280,7 @@ struct TodaysSetsSheet: View {
                 if let e = s.effort.flatMap(Effort.init(rawValue:)) {
                     Text(e.label).font(.caption.weight(.bold)).foregroundStyle(e.color)
                 }
-                Image(systemName: "pencil").font(.subheadline.weight(.semibold)).foregroundStyle(.secondary)
+                Image(systemName: "pencil").font(.subheadline.weight(.semibold)).foregroundStyle(Color.secondary)
             }
             .contentShape(Rectangle())
         }
