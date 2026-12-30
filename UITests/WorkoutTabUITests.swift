@@ -90,6 +90,87 @@ final class WorkoutTabUITests: AppUITestCase {
         XCTAssertTrue(logged.exists, "The typed 12 reps weren't logged")
     }
 
+    /// The number of reps in a set's label ("Set 1, 135 lb × 8, done. …").
+    private func reps(in label: String) -> Int? {
+        label.components(separatedBy: "× ").last.flatMap { Int($0.prefix { $0.isNumber }) }
+    }
+
+    /// Logs the first set and gives back its line in the table.
+    private func logFirstSet(_ app: XCUIApplication) -> XCUIElement {
+        let check = app.buttons["Log set 1"].firstMatch
+        XCTAssertTrue(check.waitForExistence(timeout: 10), "No set to log")
+        var tries = 0
+        while !check.isHittable && tries < 6 { app.swipeUp(velocity: .slow); tries += 1 }
+        check.tap()
+        let line = button(app, beginning: "Edit set 1,")
+        XCTAssertTrue(line.waitForExistence(timeout: 10), "The logged set can't be opened")
+        tries = 0
+        while !line.isHittable && tries < 6 {
+            if tries < 3 { app.swipeDown(velocity: .slow) } else { app.swipeUp(velocity: .slow) }
+            tries += 1
+        }
+        return line
+    }
+
+    /// A finished set opens from its line, changes when it's saved, stays as it was when it isn't, and can be deleted.
+    func testEditingAFinishedSet() {
+        let app = launch()
+        openWorkoutTab(app)
+        let line = logFirstSet(app)
+        guard let before = reps(in: line.label) else { return XCTFail("No reps in \(line.label)") }
+        line.tap()
+        let save = app.buttons["Save set 1"].firstMatch
+        XCTAssertTrue(save.waitForExistence(timeout: 10), "The set didn't open")
+        app.buttons["More reps"].firstMatch.tap()
+        app.buttons["More reps"].firstMatch.tap()
+        save.tap()
+        XCTAssertTrue(save.waitForNonExistence(timeout: 10), "Saving didn't close it")
+        XCTAssertTrue(line.waitForExistence(timeout: 5))
+        XCTAssertEqual(reps(in: line.label), before + 2, "The change wasn't saved")
+
+        line.tap()
+        XCTAssertTrue(save.waitForExistence(timeout: 10), "It didn't open again")
+        app.buttons["Fewer reps"].firstMatch.tap()
+        app.buttons["Close"].firstMatch.tap()
+        XCTAssertTrue(save.waitForNonExistence(timeout: 10), "It didn't close")
+        XCTAssertEqual(reps(in: line.label), before + 2, "Closing it saved the change")
+
+        line.tap()
+        let delete = app.buttons["Delete set 1"].firstMatch
+        XCTAssertTrue(delete.waitForExistence(timeout: 10))
+        delete.tap()
+        XCTAssertTrue(line.waitForNonExistence(timeout: 10), "The set wasn't deleted")
+        XCTAssertTrue(app.buttons["Log set 1"].firstMatch.waitForExistence(timeout: 5), "Set 1 can't be logged again")
+    }
+
+    /// The same from the full screen, on the set's chip.
+    func testEditingASetInFullScreen() {
+        let app = launch()
+        openWorkoutTab(app)
+        let start = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Start exercise'")).firstMatch
+        XCTAssertTrue(start.waitForExistence(timeout: 10), "No way into the full screen")
+        start.tap()
+        let close = app.buttons["Close full screen"]
+        XCTAssertTrue(close.waitForExistence(timeout: 10), "The full screen didn't open")
+        let log = app.buttons.matching(NSPredicate(format: "label == 'Log set 1'"))
+        XCTAssertTrue(log.firstMatch.waitForExistence(timeout: 5))
+        var tries = 0
+        while !log.allElementsBoundByIndex.contains(where: \.isHittable) && tries < 4 { app.swipeUp(velocity: .slow); tries += 1 }
+        log.allElementsBoundByIndex.last { $0.isHittable }?.tap()
+        let chip = button(app, beginning: "Edit set 1,")
+        XCTAssertTrue(chip.waitForExistence(timeout: 10), "The done set can't be opened")
+        guard let before = reps(in: chip.label) else { return XCTFail("No reps in \(chip.label)") }
+        chip.tap()
+        let save = app.buttons["Save set 1"].firstMatch
+        XCTAssertTrue(save.waitForExistence(timeout: 10), "The set didn't open")
+        let more = app.buttons.matching(NSPredicate(format: "label == 'More reps'")).allElementsBoundByIndex.last { $0.isHittable }
+        more?.tap()
+        save.tap()
+        XCTAssertTrue(save.waitForNonExistence(timeout: 10), "Saving didn't close it")
+        XCTAssertEqual(reps(in: chip.label), before + 1, "The change wasn't saved")
+        XCTAssertTrue(close.exists, "It left the full screen")
+    }
+
     /// A workout started from further down, where the workout card comes in out of sight, still shows its clock: the
     /// small floating timer is there right away, and leaves once the card itself is back.
     func testTimerFloatsWhenStartedFurtherDown() {

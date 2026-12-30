@@ -33,6 +33,11 @@ final class AllScreensTests: ScreenTestCase {
         let ex = Program.days[0].exercises[0]
         let plank = Program.allExercises.first { $0.isTimed } ?? ex
         show("Workout options", WorkoutOptionsSheet(), asSheet: true)
+        let logged = SetEntry(personID: person.id, exerciseID: ex.id, setIndex: 1, weight: 135, reps: 8)
+        container.mainContext.insert(logged)
+        show("Edit a set", EditSetSheet(set: SetToEdit(logged, in: ex), tint: .blue, onSave: { _ in }, onDelete: {}), asSheet: true)
+        show("Today's sets", TodaysSetsSheet(groups: [SetGroup(exercise: ex, sets: [logged], slot: ex)], tint: .blue,
+                                             onSave: { _, _ in }, onDelete: { _ in }), asSheet: true)
         show("Coach", CoachView(), asSheet: true)
         show("Calisthenics", NavigationStack { CalisthenicsView() })
         show("Edit program", NavigationStack { ProgramEditorView() })

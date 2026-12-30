@@ -264,6 +264,64 @@ final class ScreenshotTests: XCTestCase {
         shoot("Home, friends, new iPhone", Tabs(selected: .home), dark: false, scroll: 1000)
     }
 
+    /// Every menu and form, one after the other: they should look like pages of the same app.
+    func testMenus() {
+        GalleryLog.page = firstPage + 400
+        let ctx = container.mainContext
+        let ex = Program.days[0].exercises[0], plank = Program.allExercises.first { $0.isTimed } ?? ex
+        let sets = (1...3).map { i -> SetEntry in
+            let s = SetEntry(personID: person.id, exerciseID: ex.id, setIndex: i, weight: 135, reps: 9 - i)
+            s.effort = i == 2 ? Effort.hard.rawValue : nil
+            ctx.insert(s)
+            return s
+        }
+        let hold = SetEntry(personID: person.id, exerciseID: plank.id, setIndex: 1, weight: 0, reps: 45)
+        ctx.insert(hold)
+        func edit(_ s: SetEntry, _ e: Exercise) -> some View {
+            SheetHost(content: EditSetSheet(set: SetToEdit(s, in: e), tint: .red, onSave: { _ in }, onDelete: {}))
+        }
+        shoot("Edit a set", edit(sets[1], ex), dark: true)
+        shoot("Edit a set", edit(sets[0], ex), dark: false)
+        shoot("Edit a hold", edit(hold, plank), dark: true)
+        let groups = [SetGroup(exercise: ex, sets: sets, slot: ex), SetGroup(exercise: plank, sets: [hold], slot: plank)]
+        shoot("Today's sets", SheetHost(content: TodaysSetsSheet(groups: groups, tint: .red, onSave: { _, _ in }, onDelete: { _ in })), dark: true)
+
+        for dark in [true, false] {
+            shoot("Workout options", SheetHost(content: WorkoutOptionsSheet()), dark: dark)
+            shoot("Food settings", SheetHost(content: FoodSettingsSheet(person: person, suggestedWaterOz: 100, suggestedCalories: 2500,
+                                                                        suggestedProtein: 150)), dark: dark)
+            shoot("Settings menu", NavigationStack { AppSettingsView() }, dark: dark)
+        }
+        // Without the sheet, so the rest of the page can be scrolled up.
+        shoot("Workout options, scrolled", WorkoutOptionsSheet(), dark: true, scroll: 700)
+        shoot("Food settings, scrolled", FoodSettingsSheet(person: person, suggestedWaterOz: 100, suggestedCalories: 2500,
+                                                           suggestedProtein: 150), dark: true, scroll: 500)
+        shoot("Form tips", SheetHost(content: FormTipsSheet(exercise: ex)), dark: true)
+        shoot("Form tips, scrolled", FormTipsSheet(exercise: ex), dark: false, scroll: 420)
+        shoot("Swap", SheetHost(content: SwapSheet(slot: ex, current: ex, onPick: { _, _ in })), dark: true)
+        shoot("Log a meal", SheetHost(content: MealLogSheet(person: person)), dark: true)
+        shoot("Saved meals", NavigationStack { SavedMealsView(person: person) }, dark: true)
+        shoot("New meal", SheetHost(content: SavedMealEditor(meal: SavedMeal(name: "", kcal: 0, protein: 0, carbs: 0, fat: 0)) { _ in }), dark: true)
+        shoot("Add water", SheetHost(content: CustomWaterSheet(inML: false) { _ in }), dark: true)
+        shoot("Walk or run", SheetHost(content: LogCardioSheet(bodyWeight: 170)), dark: true)
+        shoot("Day detail", SheetHost(content: DayDetailSheet(date: .now.addingTimeInterval(-86_400), person: person)), dark: true)
+        shoot("Coach", SheetHost(content: CoachView()), dark: true)
+        shoot("Plate calculator", SheetHost(content: PlateCalculatorSheet(totalLb: 185)), dark: true)
+        shoot("Calisthenics", NavigationStack { CalisthenicsView() }, dark: true)
+        shoot("Edit program", NavigationStack { ProgramEditorView() }, dark: true)
+        shoot("Edit a day", NavigationStack { DayEditorView(day: .constant(Program.days[0])) }, dark: true)
+        shoot("Training", NavigationStack { TrainingSettingsView() }, dark: true)
+        shoot("Customize tabs", NavigationStack { TabSectionsView() }, dark: true)
+        shoot("Units", NavigationStack { SettingsPage("Units") { UnitsSection() } }, dark: true)
+        shoot("Reminders", NavigationStack { SettingsPage("Reminders") { ReminderSection() } }, dark: true)
+        shoot("Claude AI", NavigationStack { SettingsPage("Claude AI") { ClaudeKeySection() } }, dark: true)
+        shoot("Apple Health", NavigationStack { SettingsPage("Apple Health") { HealthSettingsSection() } }, dark: true)
+        shoot("Backup", NavigationStack { BackupPage() }, dark: true)
+        shoot("Themes", NavigationStack { ThemePickerView() }, dark: true)
+        shoot("Training plans", SheetHost(content: PlanPickerSheet(context: PlanContext(
+            goalWeight: 160, bodyWeight: 170, workoutsLast4Weeks: 12, avgMinutes: 50, trainingDaysSet: 5, missedLast4Weeks: 3))), dark: true)
+    }
+
     /// The smaller screens: profile menu, settings, rest timer, timed exercise, finishing, body weight.
     func testMoreScreens() {
         GalleryLog.page = firstPage + 100
