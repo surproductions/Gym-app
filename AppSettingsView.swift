@@ -49,7 +49,7 @@ struct AppSettingsView: View {
             ]),
             ("Connected", [
                 Row(title: "Apple Health", icon: "heart.fill", tint: .pink, value: healthOn ? "On" : "Off",
-                    keywords: "health watch calories workouts steps", page: AnyView(SettingsPage("Apple Health") { HealthSettingsSection() })),
+                    keywords: "health watch calories workouts steps", page: AnyView(SettingsPage("Apple Health") { HealthSettingsSection(titled: false) })),
                 Row(title: "Calendar", icon: "calendar", tint: .red, value: calendarOn ? "On" : "Off",
                     keywords: "calendar events schedule", page: AnyView(SettingsPage("Calendar") { CalendarSyncSection() })),
                 Row(title: "Reminders", icon: "bell.fill", tint: .orange, value: reminderText,
@@ -131,8 +131,6 @@ struct UnitsSection: View {
         Section {
             SegmentedPills(options: [PillOption(value: false, label: "Pounds (lb)"), PillOption(value: true, label: "Kilograms (kg)")],
                            selection: $useKg, label: "Weights")
-        } header: {
-            Text("Units")
         } footer: {
             Text("Switching only changes how weights and distances show and the −/+ steps (2.5 kg instead of 5 lb). Your history, backups and friends stay the same.")
         }
@@ -157,9 +155,12 @@ struct ClaudeKeySection: View {
                     hasKey = false
                 }
             } else {
-                SecureField("Paste your Claude API key", text: $apiKey)
-                    .textInputAutocapitalization(.never)
-                    .autocorrectionDisabled()
+                HStack(spacing: 12) {
+                    IconBadge(systemName: "key.fill", tint: .gray, size: 30)
+                    SecureField("Paste your Claude API key", text: $apiKey)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                }
                 Button("Save key") {
                     saveFailed = !Keychain.set(apiKey.trimmingCharacters(in: .whitespacesAndNewlines), for: Keychain.claudeAccount)
                     guard !saveFailed else { return }
@@ -178,10 +179,8 @@ struct ClaudeKeySection: View {
             } label: {
                 MenuLabel("Model", icon: "cpu", tint: Design.claude)
             }
-            Toggle(isOn: $aiAnimations) { MenuLabel("Make animations for new exercises", icon: "figure.strengthtraining.traditional", tint: .blue) }
+            Toggle(isOn: $aiAnimations) { MenuLabel("Make animations for new exercises", icon: "figure.strengthtraining.traditional", tint: Design.claude) }
                 .onChange(of: aiAnimations) { _, on in if on { AIMoves.shared.autoCreate() } }
-        } header: {
-            Text("Claude AI")
         } footer: {
             Text("Used for meal photo estimates, the coach, weekly check-ins, training plan picks and exercise animations. Create a key at console.anthropic.com → API Keys. It's stored in this phone's Keychain and only sent to Anthropic. A request usually costs a cent or two, an animation a few cents.")
         }
@@ -276,6 +275,7 @@ struct TrainingSettingsView: View {
             }
         }
         .padding(.vertical, 4)
+        .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
     }
 
     private func planContext(_ p: Person) -> PlanContext {

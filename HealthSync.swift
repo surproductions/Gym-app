@@ -370,10 +370,14 @@ struct LogCardioSheet: View {
     var body: some View {
         NavigationStack {
             Form {
-                ExerciseFigure(move: ExerciseMoves.gait(run: run), muscles: [.quads, .hamstrings, .glutes])
-                    .frame(height: 150)
-                    .frame(maxWidth: .infinity)
-                    .listRowBackground(Color.clear)
+                // On its own, so the card under it keeps its round corners.
+                Section {
+                    ExerciseFigure(move: ExerciseMoves.gait(run: run), muscles: [.quads, .hamstrings, .glutes])
+                        .frame(height: 150)
+                        .frame(maxWidth: .infinity)
+                        .listRowBackground(Color.clear)
+                        .listRowInsets(EdgeInsets())
+                }
                 SegmentedPills(options: [PillOption(value: false, label: "Walk"), PillOption(value: true, label: "Run")],
                                selection: $run, label: "Type")
                 Stepper(value: $minutes, in: 5...300, step: 5) {
@@ -430,6 +434,8 @@ struct LogCardioSheet: View {
 }
 
 struct HealthSettingsSection: View {
+    /// Off on its own page, which says it at the top already.
+    var titled = true
     @AppStorage(HealthSettings.onKey) private var healthOn = false
     @AppStorage(HealthSettings.saveGymKey) private var saveGym = true
     @AppStorage(HealthSettings.eatBackKey) private var eatBack = false
@@ -449,7 +455,7 @@ struct HealthSettingsSection: View {
                 }
             }
         } header: {
-            Text("Apple Health")
+            if titled { Text("Apple Health") }
         } footer: {
             Text("Reads calories burned and past workouts, also from Apple Watch. Saves the walks, runs and gym workouts you log here.")
         }

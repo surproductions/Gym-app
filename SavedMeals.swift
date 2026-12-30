@@ -272,10 +272,10 @@ struct SavedMealEditor: View {
         NavigationStack {
             Form {
                 TextField("Name (e.g. Chicken & rice)", text: $meal.name)
-                number("Calories", $kcal, "kcal")
-                number("Protein", $protein, "g")
-                number("Carbs", $carbs, "g")
-                number("Fat", $fat, "g")
+                MacroField(kind: .calories, text: $kcal)
+                MacroField(kind: .protein, text: $protein)
+                MacroField(kind: .carbs, text: $carbs)
+                MacroField(kind: .fat, text: $fat)
                 Toggle(isOn: $meal.favorite) { MenuLabel("Favorite", "First in your quick meals", icon: "star.fill", tint: .yellow) }
             }
             .menuPage(meal.name.isEmpty ? "New meal" : meal.name)
@@ -289,18 +289,6 @@ struct SavedMealEditor: View {
                     .disabled(meal.name.trimmingCharacters(in: .whitespaces).isEmpty)
                 }
             }
-        }
-    }
-
-    private func number(_ label: String, _ value: Binding<String>, _ unit: String) -> some View {
-        HStack {
-            Text(label)
-            Spacer()
-            TextField("0", text: value)
-                .keyboardType(.numberPad)
-                .multilineTextAlignment(.trailing)
-                .frame(width: 90)
-            Text(unit).foregroundStyle(.secondary)
         }
     }
 }

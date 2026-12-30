@@ -470,10 +470,10 @@ struct MealLogSheet: View {
                     Toggle(isOn: $manual) { MenuLabel("Enter numbers myself", icon: "square.and.pencil", tint: .blue) }
                     if manual {
                         TextField("Meal name", text: $mealName)
-                        numberField("Calories", $mKcal)
-                        numberField("Protein (g)", $mProtein)
-                        numberField("Carbs (g)", $mCarbs)
-                        numberField("Fat (g)", $mFat)
+                        MacroField(kind: .calories, text: $mKcal)
+                        MacroField(kind: .protein, text: $mProtein)
+                        MacroField(kind: .carbs, text: $mCarbs)
+                        MacroField(kind: .fat, text: $mFat)
                     }
                 }
             }
@@ -544,14 +544,6 @@ struct MealLogSheet: View {
             Spacer()
             Text("\(Int(kcal)) kcal · P \(Int(p)) · C \(Int(c)) · F \(Int(f))")
                 .font(.subheadline.bold().monospacedDigit())
-        }
-    }
-
-    private func numberField(_ label: String, _ value: Binding<String>) -> some View {
-        HStack {
-            Text(label)
-            Spacer()
-            TextField("0", text: value).keyboardType(.decimalPad).multilineTextAlignment(.trailing).frame(width: 100)
         }
     }
 

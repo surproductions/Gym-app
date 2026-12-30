@@ -2543,7 +2543,7 @@ struct SwapSheet: View {
             HStack(spacing: 12) {
                 ExerciseThumb(move: ExerciseMoves.move(named: name) ?? slot.animation, size: 40, muscles: muscles)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(name).foregroundStyle(.primary)
+                    Text(name).foregroundStyle(Color.primary)
                     if !muscles.isEmpty {
                         muscleLine(muscles).font(.caption).lineLimit(1)
                     }

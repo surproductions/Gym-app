@@ -418,7 +418,7 @@ struct TabSectionsView: View {
                     ForEach(AppSection.allCases.filter { $0.tab == tab }) { s in
                         Toggle(isOn: Binding(get: { SectionPrefs.isOn(s, in: raw) },
                                              set: { raw = SectionPrefs.setting(s, on: $0, in: raw) })) {
-                            Label(s.title, systemImage: s.icon)
+                            Label(s.title, systemImage: s.icon).labelStyle(BadgeLabelStyle())
                         }
                     }
                 } header: {

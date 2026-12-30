@@ -31,6 +31,8 @@ enum Design {
     static let tileFill = Color(.tertiarySystemFill)
     /// A raised surface: white in light mode, a light gray in dark mode (like the system segmented control).
     static let raised = Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor.systemGray4 : UIColor.white })
+    /// The picked half of a switch with pills: light enough to stand out on cards in sheets too, which are a lighter gray.
+    static let picked = Color(UIColor { $0.userInterfaceStyle == .dark ? UIColor(white: 0.4, alpha: 1) : UIColor.white })
     static let spring = Animation.spring(response: 0.45, dampingFraction: 0.85)
 }
 
@@ -321,7 +323,7 @@ struct SegmentedPills<Value: Hashable>: View {
                         .background {
                             if on {
                                 Capsule()
-                                    .fill(Design.raised)
+                                    .fill(Design.picked)
                                     .shadow(color: .black.opacity(0.12), radius: 3, y: 1)
                                     .matchedGeometryEffect(id: "pill", in: ns)
                             }
@@ -336,6 +338,8 @@ struct SegmentedPills<Value: Hashable>: View {
         .animation(.spring(response: 0.35, dampingFraction: 0.82), value: selection)
         .padding(4)
         .background(Design.tileFill, in: Capsule())
+        // In a list the line under it starts where the pills do, not under the first word.
+        .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(label)
         .sensoryFeedback(.selection, trigger: selection)
@@ -860,6 +864,47 @@ struct MenuLabel: View {
             }
         }
         .padding(.vertical, subtitle == nil ? 0 : 2)
+    }
+}
+
+/// A calorie or macro number to type in a menu: the same name, icon and color wherever a meal is written down.
+struct MacroField: View {
+    enum Kind: String, CaseIterable {
+        case calories = "Calories", protein = "Protein", carbs = "Carbs", fat = "Fat"
+
+        var unit: String { self == .calories ? "kcal" : "g" }
+        var icon: String {
+            switch self {
+            case .calories: "flame.fill"
+            case .protein: "fork.knife"
+            case .carbs: "leaf.fill"
+            case .fat: "drop.fill"
+            }
+        }
+        var tint: Color {
+            switch self {
+            case .calories: .orange
+            case .protein: .pink
+            case .carbs: .blue
+            case .fat: .yellow
+            }
+        }
+    }
+
+    let kind: Kind
+    @Binding var text: String
+
+    var body: some View {
+        HStack {
+            MenuLabel(kind.rawValue, icon: kind.icon, tint: kind.tint)
+            Spacer()
+            TextField("0", text: $text)
+                .keyboardType(.decimalPad)
+                .multilineTextAlignment(.trailing)
+                .frame(minWidth: 60, maxWidth: 100)
+                .accessibilityLabel(kind.rawValue)
+            Text(kind.unit).foregroundStyle(.secondary)
+        }
     }
 }
 

@@ -315,8 +315,12 @@ final class ScreenshotTests: XCTestCase {
         shoot("Units", NavigationStack { SettingsPage("Units") { UnitsSection() } }, dark: true)
         shoot("Reminders", NavigationStack { SettingsPage("Reminders") { ReminderSection() } }, dark: true)
         shoot("Claude AI", NavigationStack { SettingsPage("Claude AI") { ClaudeKeySection() } }, dark: true)
-        shoot("Apple Health", NavigationStack { SettingsPage("Apple Health") { HealthSettingsSection() } }, dark: true)
+        shoot("Apple Health", NavigationStack { SettingsPage("Apple Health") { HealthSettingsSection(titled: false) } }, dark: true)
         shoot("Backup", NavigationStack { BackupPage() }, dark: true)
+        shoot("Exercise editor", NavigationStack { ExerciseEditorView(exercise: .constant(ex)) }, dark: true)
+        shoot("Exercise editor, scrolled", NavigationStack { ExerciseEditorView(exercise: .constant(ex)) }, dark: false, scroll: 1400)
+        shoot("Appearance", NavigationStack { SettingsPage("Appearance") { ThemeSection() } }, dark: true)
+        shoot("Calendar", NavigationStack { SettingsPage("Calendar") { CalendarSyncSection() } }, dark: true)
         shoot("Themes", NavigationStack { ThemePickerView() }, dark: true)
         shoot("Training plans", SheetHost(content: PlanPickerSheet(context: PlanContext(
             goalWeight: 160, bodyWeight: 170, workoutsLast4Weeks: 12, avgMinutes: 50, trainingDaysSet: 5, missedLast4Weeks: 3))), dark: true)

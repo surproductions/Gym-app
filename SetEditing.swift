@@ -163,11 +163,14 @@ struct EditSetSheet: View {
                                 .accessibilityLabel(timed ? "Seconds" : "Reps")
                         }
                     }
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text("How hard was it?").font(.subheadline.weight(.semibold))
-                        EffortButtons(effort: $effort)
+                    // It counts reps left, so a hold has none (unless it was rated before it became one).
+                    if !timed || logged.effort != nil {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("How hard was it?").font(.subheadline.weight(.semibold))
+                            EffortButtons(effort: $effort)
+                        }
+                        .card(padding: 14)
                     }
-                    .card(padding: 14)
                     Text(changed ? "Was \(SetToEdit.text(weight: logged.weight, load: logged.load, reps: logged.reps, timed: timed))"
                          : "Change what you like, then save.")
                         .font(.footnote.monospacedDigit())

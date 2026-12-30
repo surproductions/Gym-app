@@ -377,8 +377,6 @@ struct ReminderSection: View {
                 } message: {
                     Text("To get reminders, turn on notifications for Gym Log in the iPhone Settings app under Notifications.")
                 }
-        } header: {
-            Text("Reminders")
         } footer: {
             Text("No reminder on rest days, or once you've been. "
                  + (usualText.map { "You usually start around \($0)." } ?? "It learns your usual time after 3 workouts."))

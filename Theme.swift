@@ -227,8 +227,8 @@ struct ThemePickerView: View {
                                 }
                                 .frame(width: 44, height: 44)
                                 VStack(alignment: .leading, spacing: 2) {
-                                    Text(t.name).font(.system(.headline, design: t.font)).foregroundStyle(.primary)
-                                    Text(t.blurb).font(.caption).foregroundStyle(.secondary)
+                                    Text(t.name).font(.system(.headline, design: t.font)).foregroundStyle(Color.primary)
+                                    Text(t.blurb).font(.caption).foregroundStyle(Color.secondary)
                                 }
                                 Spacer()
                                 if t.id == themeID { Image(systemName: "checkmark").foregroundStyle(.tint) }
