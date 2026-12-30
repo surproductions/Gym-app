@@ -143,6 +143,93 @@ final class WorkoutTabUITests: AppUITestCase {
         XCTAssertTrue(app.buttons["Log set 1"].firstMatch.waitForExistence(timeout: 5), "Set 1 can't be logged again")
     }
 
+    /// Earlier sets can be changed after later ones went in, by typing, and from the list of all of today's sets.
+    func testTypingIntoAnEarlierSet() {
+        let app = launch()
+        openWorkoutTab(app)
+        let first = logFirstSet(app)
+        let second = app.buttons["Log set 2"].firstMatch
+        XCTAssertTrue(second.waitForExistence(timeout: 10), "No second set")
+        second.tap()
+        let secondLine = button(app, beginning: "Edit set 2,")
+        XCTAssertTrue(secondLine.waitForExistence(timeout: 10), "The second set wasn't logged")
+        let untouched = secondLine.label
+
+        XCTAssertTrue(first.isHittable, "Set 1 is out of reach")
+        first.tap()
+        let save = app.buttons["Save set 1"].firstMatch
+        XCTAssertTrue(save.waitForExistence(timeout: 10), "The first set didn't open")
+        type("137.5", into: "Weight", app)
+        type("11", into: "Reps", app)
+        Gallery.shoot("Editing a set, keyboard up")
+        XCTAssertTrue(save.isHittable, "The keyboard covers Save")
+        save.tap()
+        XCTAssertTrue(save.waitForNonExistence(timeout: 10), "Saving didn't close it")
+        XCTAssertTrue(first.waitForExistence(timeout: 5))
+        XCTAssertTrue(first.label.contains("137.5") && reps(in: first.label) == 11, "It says \(first.label)")
+        XCTAssertEqual(secondLine.label, untouched, "Another set changed too")
+
+        // The list of all sets, at the bottom.
+        let all = app.buttons["Edit today's sets"].firstMatch
+        var tries = 0
+        while !(all.exists && all.isHittable) && tries < 12 { app.swipeUp(); tries += 1 }
+        XCTAssertTrue(all.isHittable, "No list of today's sets")
+        all.tap()
+        XCTAssertTrue(app.navigationBars["Today's sets"].waitForExistence(timeout: 10), "The list didn't open")
+        let rows = app.collectionViews.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Edit set 2,'"))
+        guard let row = rows.allElementsBoundByIndex.last(where: \.isHittable) else { return XCTFail("Set 2 isn't in the list") }
+        row.tap()
+        let delete = app.buttons["Delete set 2"].firstMatch
+        XCTAssertTrue(delete.waitForExistence(timeout: 10), "It didn't open from the list")
+        delete.tap()
+        XCTAssertTrue(delete.waitForNonExistence(timeout: 10))
+        XCTAssertTrue(app.navigationBars["Today's sets"].exists, "The list went away with the set")
+        XCTAssertFalse(rows.allElementsBoundByIndex.contains { $0.isHittable }, "The deleted set is still in the list")
+        Gallery.shoot("Today's sets after deleting one")
+        app.navigationBars["Today's sets"].buttons["Done"].tap()
+        XCTAssertTrue(app.navigationBars["Today's sets"].waitForNonExistence(timeout: 10))
+    }
+
+    /// Replaces what's in the editor's field.
+    private func type(_ text: String, into field: String, _ app: XCUIApplication) {
+        guard let f = app.textFields.matching(identifier: field).allElementsBoundByIndex.last(where: \.isHittable) else {
+            return XCTFail("No \(field) to type in")
+        }
+        f.tap()
+        let old = f.value as? String ?? ""
+        // From the end, wherever the tap put the cursor.
+        f.coordinate(withNormalizedOffset: CGVector(dx: 0.95, dy: 0.5)).tap()
+        f.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: old.count + 1) + text)
+        XCTAssertEqual(f.value as? String, text, "\(field) should read \(text)")
+    }
+
+    /// Targets typed in Food settings are kept however it's closed, and going to the Claude page and back loses nothing.
+    func testFoodSettingsKeepWhatsTyped() {
+        let app = launch()
+        app.tabBars.buttons["Food"].tap()
+        let open = app.buttons["Food settings"].firstMatch
+        XCTAssertTrue(open.waitForExistence(timeout: 10))
+        open.tap()
+        let bar = app.navigationBars["Food settings"]
+        XCTAssertTrue(bar.waitForExistence(timeout: 10), "Food settings didn't open")
+        type("2750", into: "Calories", app)
+        app.swipeUp()
+        let claude = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Claude AI'")).firstMatch
+        XCTAssertTrue(claude.waitForExistence(timeout: 5), "No way to the Claude key")
+        claude.tap()
+        XCTAssertTrue(app.navigationBars["Claude AI"].waitForExistence(timeout: 10), "The Claude page didn't open")
+        app.navigationBars["Claude AI"].buttons.firstMatch.tap()
+        XCTAssertTrue(bar.waitForExistence(timeout: 10))
+        // Pulled down instead of Done.
+        bar.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.5))
+            .press(forDuration: 0.1, thenDragTo: app.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.98)), withVelocity: .fast, thenHoldForDuration: 0)
+        if !bar.waitForNonExistence(timeout: 5) { bar.buttons["Done"].tap() }
+        XCTAssertTrue(bar.waitForNonExistence(timeout: 10), "It didn't close")
+        open.tap()
+        XCTAssertTrue(bar.waitForExistence(timeout: 10))
+        XCTAssertEqual(app.textFields["Calories"].firstMatch.value as? String, "2750", "The target wasn't kept")
+    }
+
     /// The same from the full screen, on the set's chip.
     func testEditingASetInFullScreen() {
         let app = launch()
