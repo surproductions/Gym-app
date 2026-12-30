@@ -318,7 +318,7 @@ final class ScreenshotTests: XCTestCase {
         shoot("Apple Health", NavigationStack { SettingsPage("Apple Health") { HealthSettingsSection(titled: false) } }, dark: true)
         shoot("Backup", NavigationStack { BackupPage() }, dark: true)
         shoot("Exercise editor", NavigationStack { ExerciseEditorView(exercise: .constant(ex)) }, dark: true)
-        shoot("Exercise editor, scrolled", NavigationStack { ExerciseEditorView(exercise: .constant(ex)) }, dark: false, scroll: 1400)
+        shoot("Exercise editor, scrolled", NavigationStack { ExerciseEditorView(exercise: .constant(ex)) }, dark: false, scroll: 800)
         shoot("Appearance", NavigationStack { SettingsPage("Appearance") { ThemeSection() } }, dark: true)
         shoot("Calendar", NavigationStack { SettingsPage("Calendar") { CalendarSyncSection() } }, dark: true)
         shoot("Themes", NavigationStack { ThemePickerView() }, dark: true)

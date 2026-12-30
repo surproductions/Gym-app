@@ -167,8 +167,11 @@ struct ExerciseEditorView: View {
                     HStack {
                         MenuLabel("The weight is", icon: "scalemass.fill", tint: .purple)
                         Spacer()
-                        Text(mine.load.title)
-                        Image(systemName: "chevron.up.chevron.down").font(.caption.weight(.semibold))
+                        Group {
+                            Text(mine.load.title)
+                            Image(systemName: "chevron.up.chevron.down").font(.caption.weight(.semibold))
+                        }
+                        .foregroundStyle(Color.secondary)
                     }
                     .contentShape(Rectangle())
                 }

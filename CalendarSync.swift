@@ -138,8 +138,6 @@ struct CalendarSyncSection: View {
                     MenuLabel("Length", icon: "hourglass", tint: .teal)
                 }
             }
-        } header: {
-            Text("Calendar")
         } footer: {
             Text("Adds the next 3 weeks of gym days (with that day's workout) to your iPhone calendar, so they show up around work. They update when your split moves; turning this off removes them.")
         }

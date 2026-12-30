@@ -84,8 +84,8 @@ enum NutritionSettings {
     static let usdaKeyKey = "foodUSDAKey"
 
     static let models: [(id: String, label: String)] = [
-        ("claude-sonnet-5-5", "Claude Sonnet (most accurate)"),
-        ("claude-haiku-5-5", "Claude Haiku (cheapest)"),
+        ("claude-sonnet-5-5", "Sonnet (most accurate)"),
+        ("claude-haiku-5-5", "Haiku (cheapest)"),
     ]
 
     static var model: String { UserDefaults.standard.string(forKey: modelKey) ?? models[0].id }

@@ -188,8 +188,6 @@ struct ThemeSection: View {
                 }
             }
             AppIconRow()
-        } header: {
-            Text("Look")
         }
     }
 }
