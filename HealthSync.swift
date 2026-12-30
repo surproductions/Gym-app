@@ -36,7 +36,7 @@ struct CardioItem: Codable, Identifiable, Hashable {
 
     var summary: String {
         var parts = ["\(minutes) min"]
-        if let m = miles, m > 0 { parts.append(String(format: "%.2f mi", m)) }
+        if let m = miles, m > 0 { parts.append(String(format: "%.2f", Units.showDistance(m)) + " " + Units.distance) }
         if let k = kcal, k > 0 { parts.append("\(Int(k)) kcal") }
         return parts.joined(separator: " · ")
     }
@@ -71,6 +71,10 @@ final class HealthStore {
     let store = HKHealthStore()
     /// Active calories burned today (everything Apple Health counted: walking around, workouts, the Watch).
     var activeKcalToday: Double = 0
+    /// The day that number is for.
+    @ObservationIgnored private var activeDay: Date?
+    /// Active calories for each day of about the last 6 months, by start of day (for the calorie balance).
+    var activeKcalByDay: [Date: Double] = [:]
     /// Walks, runs and other workouts from the last 14 days, newest first.
     var recent: [CardioItem] = []
     /// Every workout in Apple Health (Apple Watch and other apps), all time, minus the ones Gym Log saved itself.
@@ -114,9 +118,14 @@ final class HealthStore {
         let sum = HKStatisticsQueryDescriptor(predicate: .quantitySample(type: energy, predicate: todayPredicate), options: .cumulativeSum)
         if let r = try? await sum.result(for: store) {
             activeKcalToday = r.sumQuantity()?.doubleValue(for: .kilocalorie()) ?? 0
+            activeDay = startOfDay
+        } else if activeDay != startOfDay {
+            activeKcalToday = 0   // nothing recorded yet today: don't keep showing yesterday's
         }
 
-        let since = cal.date(byAdding: .day, value: -14, to: startOfDay) ?? startOfDay
+        await loadDailyActive()
+
+        let since = cal.day(-14, from: startOfDay)
         let query = HKSampleQueryDescriptor(
             predicates: [.workout(HKQuery.predicateForSamples(withStart: since, end: .now))],
             sortDescriptors: [SortDescriptor(\.endDate, order: .reverse)],
@@ -125,6 +134,27 @@ final class HealthStore {
             recent = workouts.map(item(from:))
         }
         await loadHistory()
+    }
+
+    /// Active calories per day for the calorie balance (today included, so far).
+    func loadDailyActive() async {
+        guard available, HealthSettings.on else { activeKcalByDay = [:]; return }
+        let cal = Calendar.current
+        let today = cal.startOfDay(for: .now)
+        let start = cal.day(-(CalorieBalance.sixMonths + 1), from: today)
+        let descriptor = HKStatisticsCollectionQueryDescriptor(
+            predicate: .quantitySample(type: energy, predicate: HKQuery.predicateForSamples(withStart: start, end: .now)),
+            options: .cumulativeSum,
+            anchorDate: start,
+            intervalComponents: DateComponents(day: 1))
+        guard let collection = try? await descriptor.result(for: store) else { return }
+        var out: [Date: Double] = [:]
+        collection.enumerateStatistics(from: start, to: .now) { stats, _ in
+            if let kcal = stats.sumQuantity()?.doubleValue(for: .kilocalorie()) {
+                out[cal.startOfDay(for: stats.startDate)] = kcal
+            }
+        }
+        activeKcalByDay = out
     }
 
     /// Pulls every past workout from Apple Health for the calendar.
@@ -140,9 +170,10 @@ final class HealthStore {
             limit: nil)
         guard let workouts = try? await query.result(for: store) else { return }
         // Skip Gym Log's own saves (phone and Watch); those sessions are already on the calendar.
-        let mine = "com.surproductions.gymlog"
+        // (An app installed from a file can get another name from the tool that signs it.)
+        let mine = ["com.surproductions.gymlog", Bundle.main.bundleIdentifier ?? "com.surproductions.gymlog"]
         let items = workouts
-            .filter { !$0.sourceRevision.source.bundleIdentifier.hasPrefix(mine) && $0.duration >= 5 * 60 }
+            .filter { w in !mine.contains { w.sourceRevision.source.bundleIdentifier.hasPrefix($0) } && w.duration >= 5 * 60 }
             .map(item(from:))
         let cal = Calendar.current
         history = items
@@ -247,25 +278,40 @@ struct ActivitySection: View {
     var body: some View {
         Section {
             if !healthOn {
-                VStack(alignment: .leading, spacing: 8) {
-                    Text("Connect Apple Health to see calories you burn, and log walks and runs.")
-                        .font(.subheadline).foregroundStyle(.secondary)
+                VStack(alignment: .leading, spacing: 14) {
+                    HStack(spacing: 12) {
+                        IconBadge(systemName: "heart.fill", tint: .pink, size: 40)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Apple Health").font(.subheadline.weight(.semibold))
+                            Text("See calories you burn, and log walks and runs.")
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
                     Button {
                         Task { if !(await health.requestAccess()) { denied = true } }
                     } label: {
-                        Label("Connect Apple Health", systemImage: "heart.text.square.fill").frame(maxWidth: .infinity)
+                        CenteredLabel("Connect Apple Health", systemImage: "heart.text.square.fill")
                     }
-                    .buttonStyle(.borderedProminent)
-                    .tint(.pink)
+                    .buttonStyle(PrimaryButtonStyle(tint: .pink, height: 46))
+                    .alert("Apple Health isn't available", isPresented: $denied) {
+                        Button("OK", role: .cancel) {}
+                    } message: {
+                        Text("Allow Gym Log in the Health app under Profile → Apps → Gym Log.")
+                    }
+                }
+                .padding(.vertical, 8)
+            } else {
+                HStack(spacing: 12) {
+                    IconBadge(systemName: "flame.fill", tint: .orange, size: 40)
+                    VStack(alignment: .leading, spacing: 0) {
+                        Text("Burned today").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                        (Text("\(Int(health.activeKcalToday))").font(.title2.bold().monospacedDigit())
+                         + Text(" kcal").font(.subheadline.weight(.semibold)).foregroundColor(.secondary))
+                    }
+                    Spacer()
                 }
                 .padding(.vertical, 4)
-            } else {
-                HStack {
-                    Label("Burned today", systemImage: "flame.fill").foregroundStyle(.orange)
-                    Spacer()
-                    Text("\(Int(health.activeKcalToday)) kcal").font(.headline.monospacedDigit())
-                }
-                Toggle("Add it to my calorie goal", isOn: $eatBack)
+                Toggle(isOn: $eatBack) { MenuLabel("Add it to my calorie goal", icon: "flame.fill", tint: .orange) }
                     .font(.subheadline)
                 ForEach(health.today) { c in
                     Label {
@@ -275,7 +321,7 @@ struct ActivitySection: View {
                             Text(c.summary).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
                         }
                     } icon: {
-                        Image(systemName: c.icon)
+                        IconBadge(systemName: c.icon, tint: .green, size: 30)
                     }
                 }
                 Button {
@@ -283,6 +329,7 @@ struct ActivitySection: View {
                 } label: {
                     Label("Log a walk or run", systemImage: "figure.walk")
                 }
+                .sheet(isPresented: $showLog) { LogCardioSheet(bodyWeight: bodyWeight) }
             }
         } header: {
             Text("Activity")
@@ -294,12 +341,6 @@ struct ActivitySection: View {
             }
         }
         .task { await health.refresh() }
-        .sheet(isPresented: $showLog) { LogCardioSheet(bodyWeight: bodyWeight) }
-        .alert("Apple Health isn't available", isPresented: $denied) {
-            Button("OK", role: .cancel) {}
-        } message: {
-            Text("Allow Gym Log in the Health app under Profile → Apps → Gym Log.")
-        }
     }
 }
 
@@ -308,58 +349,68 @@ struct LogCardioSheet: View {
     @Environment(\.dismiss) private var dismiss
     @State private var run = false
     @State private var minutes = 30
-    @State private var milesText = ""
+    @State private var distanceText = ""
     @State private var endTime = Date.now
     @State private var saving = false
     @State private var error: String?
     @FocusState private var focused: Bool
 
-    private var miles: Double? { Double(milesText.replacingOccurrences(of: ",", with: ".")) }
+    /// The distance typed (in miles or kilometers), in miles.
+    private var miles: Double? { Typed.number(distanceText).flatMap { $0 > 0 ? Units.toMiles($0) : nil } }
     private var kcal: Double { HealthStore.estimateKcal(run: run, minutes: minutes, miles: miles, bodyWeightLb: bodyWeight) }
+    /// Past the world record for a mile: the distance or the time is a slip.
+    private var tooFast: Bool { (miles ?? 0) / (Double(minutes) / 60) > 16.5 }
+    /// Time per mile or kilometer, while it's a pace and not a rounding of nothing.
+    private var pace: String? {
+        guard let miles, !tooFast else { return nil }
+        let seconds = Int((Double(minutes) * 60 / Units.showDistance(miles)).rounded())
+        return seconds < 3600 ? "\(formatClock(seconds)) /\(Units.distance)" : nil
+    }
 
     var body: some View {
         NavigationStack {
             Form {
-                ExerciseFigure(move: ExerciseMoves.gait(run: run))
-                    .frame(height: 150)
-                    .frame(maxWidth: .infinity)
-                    .listRowBackground(Color.clear)
-                Picker("Type", selection: $run) {
-                    Label("Walk", systemImage: "figure.walk").tag(false)
-                    Label("Run", systemImage: "figure.run").tag(true)
+                // On its own, so the card under it keeps its round corners.
+                Section {
+                    ExerciseFigure(move: ExerciseMoves.gait(run: run), muscles: [.quads, .hamstrings, .glutes])
+                        .frame(height: 150)
+                        .frame(maxWidth: .infinity)
+                        .listRowBackground(Color.clear)
+                        .listRowInsets(EdgeInsets())
                 }
-                .pickerStyle(.segmented)
-                Stepper("\(minutes) minutes", value: $minutes, in: 5...300, step: 5)
+                SegmentedPills(options: [PillOption(value: false, label: "Walk"), PillOption(value: true, label: "Run")],
+                               selection: $run, label: "Type")
+                Stepper(value: $minutes, in: 5...300, step: 5) {
+                    MenuLabel("\(minutes) minutes", icon: "clock.fill", tint: .teal)
+                }
                 HStack {
-                    Text("Distance")
-                    TextField("optional", text: $milesText)
+                    MenuLabel("Distance", icon: "ruler.fill", tint: .blue).layoutPriority(1)
+                    TextField("optional", text: $distanceText)
                         .keyboardType(.decimalPad)
                         .multilineTextAlignment(.trailing)
                         .focused($focused)
-                    Text("mi").foregroundStyle(.secondary)
+                    Text(Units.distance).foregroundStyle(.secondary)
                     if focused {
-                        Button("Done") { focused = false }.buttonStyle(.borderedProminent).controlSize(.small)
+                        Button("Done") { focused = false }.buttonStyle(ChipButtonStyle(filled: true))
                     }
                 }
-                DatePicker("Finished", selection: $endTime, in: ...Date.now, displayedComponents: [.date, .hourAndMinute])
+                DatePicker(selection: $endTime, in: ...Date.now, displayedComponents: [.date, .hourAndMinute]) {
+                    MenuLabel("Finished", icon: "flag.checkered", tint: .green)
+                }
                 Section {
                     HStack {
-                        Label("About \(Int(kcal)) kcal", systemImage: "flame.fill").foregroundStyle(.orange)
+                        MenuLabel("About \(Int(kcal)) kcal", icon: "flame.fill", tint: .orange)
                         Spacer()
-                        if let m = miles, m > 0 {
-                            let pace = Double(minutes) / m
-                            Text(String(format: "%d:%02d /mi", Int(pace), Int((pace - Double(Int(pace))) * 60)))
-                                .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
-                        }
+                        if let pace { Text(pace).font(.caption.monospacedDigit()).foregroundStyle(.secondary) }
                     }
                 } footer: {
-                    Text("Estimated from your body weight\(miles == nil ? "" : " and pace"). It's saved to Apple Health.")
+                    Text(tooFast ? "That's faster than anyone has run. Check the distance and the time."
+                         : "Estimated from your body weight\(miles == nil ? "" : " and pace"). It's saved to Apple Health.")
+                        .foregroundStyle(tooFast ? Color.red : Color.secondary)
                 }
                 if let error { Text(error).foregroundStyle(.red).font(.caption) }
             }
-            .navigationTitle("Log a \(run ? "run" : "walk")")
-            .navigationBarTitleDisplayMode(.inline)
-            .scrollDismissesKeyboard(.immediately)
+            .menuPage("Log a \(run ? "run" : "walk")")
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
@@ -375,7 +426,7 @@ struct LogCardioSheet: View {
                             saving = false
                         }
                     }
-                    .disabled(saving)
+                    .disabled(saving || tooFast)
                 }
             }
         }
@@ -383,6 +434,8 @@ struct LogCardioSheet: View {
 }
 
 struct HealthSettingsSection: View {
+    /// Off on its own page, which says it at the top already.
+    var titled = true
     @AppStorage(HealthSettings.onKey) private var healthOn = false
     @AppStorage(HealthSettings.saveGymKey) private var saveGym = true
     @AppStorage(HealthSettings.eatBackKey) private var eatBack = false
@@ -391,18 +444,20 @@ struct HealthSettingsSection: View {
     var body: some View {
         Section {
             if healthOn {
-                Toggle("Save gym workouts to Health", isOn: $saveGym)
-                Toggle("Show Health workouts on the calendar", isOn: $showHistory)
+                Toggle(isOn: $saveGym) { MenuLabel("Save gym workouts to Health", icon: "square.and.arrow.down.fill", tint: .pink) }
+                Toggle(isOn: $showHistory) { MenuLabel("Show Health workouts on the calendar", icon: "calendar", tint: .red) }
                     .onChange(of: showHistory) { Task { await HealthStore.shared.loadHistory() } }
-                Toggle("Add calories burned to my goal", isOn: $eatBack)
+                Toggle(isOn: $eatBack) { MenuLabel("Add calories burned to my goal", icon: "flame.fill", tint: .orange) }
                 Button("Turn off Apple Health in Gym Log", role: .destructive) { healthOn = false }
             } else {
-                Button("Connect Apple Health") { Task { _ = await HealthStore.shared.requestAccess() } }
+                Button { Task { _ = await HealthStore.shared.requestAccess() } } label: {
+                    MenuLabel("Connect Apple Health", icon: "heart.fill", tint: .pink)
+                }
             }
         } header: {
-            Text("Apple Health")
+            if titled { Text("Apple Health") }
         } footer: {
-            Text("Reads calories burned and every past workout (Apple Watch and other apps) so they show on your calendar. Writes walks and runs you log here, plus your gym sessions.")
+            Text("Reads calories burned and past workouts, also from Apple Watch. Saves the walks, runs and gym workouts you log here.")
         }
     }
 }

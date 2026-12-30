@@ -2,27 +2,26 @@ import AppIntents
 import SwiftUI
 import WidgetKit
 
-/// "+ glass" button on the widgets. Adds 8 oz; the app saves it for real next time it opens.
+/// "+ glass" button on the widgets. Adds 8 oz (250 ml); the app saves it for real next time it opens.
 struct AddWaterIntent: AppIntent {
     static var title: LocalizedStringResource = "Add a glass of water"
-    static var description = IntentDescription("Logs 8 oz of water in Gym Log.")
+    static var description = IntentDescription("Logs a glass of water (8 oz or 250 ml) in Gym Log.")
 
     func perform() async throws -> some IntentResult {
-        WaterShared.addFromWidget(WaterShared.glassOz)
+        WaterShared.addFromWidget()
         WidgetCenter.shared.reloadAllTimelines()
         return .result()
     }
 }
 
-/// Water numbers for the widget, treating yesterday's total as zero.
+/// Water numbers for the widget on the day it's shown for.
 struct WidgetWater {
     let oz: Double
     let goal: Double
     let ml: Bool
 
-    init(_ snap: WidgetSnapshot?) {
-        let today = Calendar.current.isDateInToday(snap?.waterDay ?? .distantPast)
-        oz = today ? (snap?.waterOz ?? 0) : 0
+    init(_ snap: WidgetSnapshot?, at date: Date) {
+        oz = snap?.ounces(on: date) ?? 0
         goal = max(1, snap?.waterGoalOz ?? 86)
         ml = snap?.waterInML ?? false
     }
@@ -41,7 +40,7 @@ struct WaterRow: View {
                     .font(.caption2.weight(.semibold).monospacedDigit())
                     .foregroundStyle(.cyan)
                     .lineLimit(1)
-                    .minimumScaleFactor(0.7)
+                    .minimumScaleFactor(0.6)
                 ProgressView(value: water.fraction).tint(.cyan)
             }
             Button(intent: AddWaterIntent()) {
@@ -58,7 +57,7 @@ struct WaterWidgetView: View {
     let entry: GymEntry
 
     var body: some View {
-        let w = WidgetWater(entry.snap)
+        let w = WidgetWater(entry.snap, at: entry.date)
         Group {
             if family == .accessoryCircular {
                 Gauge(value: w.fraction) {
@@ -82,7 +81,7 @@ struct WaterWidgetView: View {
                                 .font(.caption2).foregroundStyle(.white.opacity(0.7))
                                 .minimumScaleFactor(0.6).lineLimit(1)
                         }
-                        .padding(.horizontal, 10)
+                        .padding(.horizontal, 16)   // clear of the ring
                     }
                     Button(intent: AddWaterIntent()) {
                         Label(w.ml ? "250 ml" : "8 oz", systemImage: "plus")
@@ -93,6 +92,7 @@ struct WaterWidgetView: View {
                 }
             }
         }
+        .widgetText()
         .containerBackground(for: .widget) {
             if family == .accessoryCircular {
                 Color.clear
