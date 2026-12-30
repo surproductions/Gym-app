@@ -155,8 +155,6 @@ struct FriendsSection: View {
 
             if store.loading { ProgressView() }
             if let e = store.error { Text(e).font(.caption).foregroundStyle(.red) }
-        } header: {
-            Text("Friends")
         } footer: {
             if store.me != nil {
                 Text("Friends see what you share, updated whenever you open Gym Log. Cheers show up as notifications next time the app is opened.")
@@ -266,15 +264,15 @@ struct GoalRow: View {
             HStack {
                 Label(label, systemImage: done ? "checkmark.circle.fill" : icon)
                     .labelStyle(.titleAndIcon)
-                    .labelStyle(.titleAndIcon)
                     .foregroundStyle(done ? Color.green : color)
                     .font(.subheadline.bold())
                     .fixedSize()
                 Spacer(minLength: 6)
-                // Without the unit when there's no room for it.
+                // Without the unit when there's no room for it, or over two lines.
                 ViewThatFits(in: .horizontal) {
                     Text("\(Int(value)) / \(Int(goal)) \(unit)")
-                    Text("\(Int(value)) / \(Int(goal))").minimumScaleFactor(0.6)
+                    Text("\(Int(value)) / \(Int(goal))")
+                    Text("\(Int(value))\n/ \(Int(goal))").lineLimit(2).multilineTextAlignment(.trailing).minimumScaleFactor(0.6)
                 }
                 .font(.subheadline.monospacedDigit()).lineLimit(1)
                 if !done { NudgeButton(sent: sent, action: onNudge) }
