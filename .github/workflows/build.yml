@@ -224,6 +224,16 @@ jobs:
               echo "REPEAT $i of 8, on a freshly erased simulator"
               xcrun simctl shutdown "$UDID" >/dev/null 2>&1 || true
               xcrun simctl erase "$UDID"
+              # A just-erased simulator keeps the Mac busy long after it says it's ready: opening or closing the app then
+              # took longer than a test waits for it. So: switch it on, then wait until the Mac is calm (5 minutes at most).
+              xcrun simctl boot "$UDID" >/dev/null 2>&1 || true
+              perl -e 'alarm 300; exec @ARGV' xcrun simctl bootstatus "$UDID" >/dev/null 2>&1 || true
+              for w in $(seq 30); do
+                LOAD=$(python3 -c 'import os; print(int(os.getloadavg()[0]))')
+                [ "$LOAD" -gt 40 ] || break
+                sleep 10
+              done
+              echo "The simulator is ready, the Mac's load is $LOAD"
               xcodebuild -project GymLog.xcodeproj -scheme GymLog -destination "platform=iOS Simulator,id=$UDID" \
                 -derivedDataPath build CODE_SIGNING_ALLOWED=NO \
                 -test-timeouts-enabled YES -default-test-execution-time-allowance 180 -maximum-test-execution-time-allowance 300 \
