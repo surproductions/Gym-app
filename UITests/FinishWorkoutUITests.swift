@@ -2,16 +2,12 @@ import XCTest
 
 /// Taps through a workout the way a person does and makes sure finishing it never freezes the app:
 /// Workout tab → log a set → mark everything done → Complete workout (or Finish workout) → Workout Complete.
-final class FinishWorkoutUITests: XCTestCase {
-
-    override func setUp() {
-        continueAfterFailure = false
-    }
+final class FinishWorkoutUITests: AppUITestCase {
 
     private func launch(_ switches: [String] = []) -> XCUIApplication {
         let app = XCUIApplication()
         // No rest timer, so no notification permission pop-up gets in the way; start from an empty app.
-        app.launchArguments += ["-autoRest", "NO", "-restFullScreen", "NO", "-dbgReset", "YES"]
+        app.launchArguments += ["-autoRest", "NO", "-restFullScreen", "NO", "-dbgOffline", "YES", "-dbgReset", "YES"]
         for s in ["dbgNoResumeBar", "dbgNoSync", "dbgNoLive", "dbgNoSummary", "dbgNoHome"] {
             app.launchArguments += ["-\(s)", switches.contains(s) ? "YES" : "NO"]
         }

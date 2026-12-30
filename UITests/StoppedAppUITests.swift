@@ -1,11 +1,7 @@
 import XCTest
 
 /// The app being stopped in the middle of things, without a warning: iOS needs the memory, or it crashes.
-final class StoppedAppUITests: XCTestCase {
-
-    override func setUp() {
-        continueAfterFailure = false
-    }
+final class StoppedAppUITests: AppUITestCase {
 
     private func launch(empty: Bool) -> XCUIApplication {
         let app = XCUIApplication()

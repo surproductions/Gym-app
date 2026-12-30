@@ -2,18 +2,12 @@ import XCTest
 
 /// Drives the Workout tab's day rail, day card, folding exercises, the More menu and the set table the way a person
 /// does, so a crash or freeze in any of them fails the build.
-final class WorkoutTabUITests: XCTestCase {
-
-    override func setUp() {
-        continueAfterFailure = false
-        // A slow Mac needs longer than the usual 3 minutes.
-        executionTimeAllowance = 600
-    }
+final class WorkoutTabUITests: AppUITestCase {
 
     private func launch() -> XCUIApplication {
         let app = XCUIApplication()
         // Same as the finish tests: no rest timer pop-ups, an empty app, the usual screens.
-        app.launchArguments += ["-autoRest", "NO", "-restFullScreen", "NO", "-dbgReset", "YES"]
+        app.launchArguments += ["-autoRest", "NO", "-restFullScreen", "NO", "-dbgOffline", "YES", "-dbgReset", "YES"]
         for s in ["dbgNoResumeBar", "dbgNoSync", "dbgNoLive", "dbgNoSummary", "dbgNoHome"] {
             app.launchArguments += ["-\(s)", "NO"]
         }
@@ -29,6 +23,11 @@ final class WorkoutTabUITests: XCTestCase {
         let tab = app.tabBars.buttons["Workout"]
         XCTAssertTrue(tab.waitForExistence(timeout: 20), "No Workout tab")
         tab.tap()
+        if !app.buttons["More"].waitForExistence(timeout: 20) {
+            // Which it was: the tap that got lost, or a tab that doesn't come up.
+            XCTFail("The Workout tab didn't open. It's \(tab.isSelected ? "" : "not ")selected, alerts: \(app.alerts.count), "
+                + "texts: \(app.staticTexts.allElementsBoundByIndex.prefix(12).map(\.label))")
+        }
     }
 
     /// Tapping a day on the rail shows that day's card; swiping the card moves to the next day.
@@ -68,7 +67,9 @@ final class WorkoutTabUITests: XCTestCase {
         let app = launch()
         openWorkoutTab(app)
         let reps = app.textFields["Reps"].firstMatch
-        XCTAssertTrue(reps.waitForExistence(timeout: 10), "No reps field in the set table")
+        if !reps.waitForExistence(timeout: 10) {
+            XCTFail("No reps field in the set table. Texts: \(app.staticTexts.allElementsBoundByIndex.prefix(30).map(\.label))")
+        }
         reps.tap()
         // Tapping selects the number, so typing replaces it (the deletes are harmless either way).
         reps.typeText(XCUIKeyboardKey.delete.rawValue + XCUIKeyboardKey.delete.rawValue + "12")
