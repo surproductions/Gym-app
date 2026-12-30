@@ -143,6 +143,26 @@ final class WorkoutTabUITests: AppUITestCase {
         XCTAssertTrue(app.buttons["Log set 1"].firstMatch.waitForExistence(timeout: 5), "Set 1 can't be logged again")
     }
 
+    /// Swapping an exercise after logging a set of it: the workout can still be finished, and the set still counts.
+    func testASetOfASwappedExerciseStillCounts() {
+        let app = launch()
+        openWorkoutTab(app)
+        _ = logFirstSet(app)
+        let swap = button(app, beginning: "Swap ")
+        XCTAssertTrue(swap.waitForExistence(timeout: 5), "No Swap")
+        var tries = 0
+        while !swap.isHittable && tries < 6 { app.swipeDown(velocity: .slow); tries += 1 }
+        swap.tap()
+        let other = button(app, beginning: "Dumbbell bench press")
+        XCTAssertTrue(other.waitForExistence(timeout: 10), "Nothing to swap for")
+        other.tap()
+        XCTAssertTrue(app.buttons["Swap Dumbbell bench press"].firstMatch.waitForExistence(timeout: 10), "It wasn't swapped")
+        let finish = app.buttons["Finish workout"].firstMatch
+        tries = 0
+        while !finish.isHittable && tries < 6 { app.swipeDown(velocity: .slow); tries += 1 }
+        XCTAssertTrue(finish.isEnabled, "One set was logged, so there's a workout to finish")
+    }
+
     /// Earlier sets can be changed after later ones went in, by typing, and from the list of all of today's sets.
     func testTypingIntoAnEarlierSet() {
         let app = launch()

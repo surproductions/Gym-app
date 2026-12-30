@@ -120,6 +120,9 @@ final class SetEditingTests: XCTestCase {
         XCTAssertEqual(groups.map(\.id), ["a", "b", "gone"])
         XCTAssertEqual(groups[1].sets.map(\.setIndex), [1, 2])
         XCTAssertNil(groups[2].slot)
+        // The workout's numbers count the swapped-out one too.
+        XCTAssertEqual(groups.setCount, 4)
+        XCTAssertEqual(groups.volume, 100 * 15 + 50 * 10 + 20 * 12, accuracy: 0.01)
         XCTAssertTrue(SetGroup.all([(a, a)], sets: []) { _ in nil }.isEmpty)
     }
 }

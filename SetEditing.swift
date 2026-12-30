@@ -98,6 +98,12 @@ struct SetGroup: Identifiable {
     }
 }
 
+extension [SetGroup] {
+    var setCount: Int { reduce(0) { $0 + $1.sets.count } }
+    /// In pounds.
+    var volume: Double { reduce(0) { total, g in total + g.sets.reduce(0) { $0 + $1.volume(in: g.exercise) } } }
+}
+
 // MARK: - One set
 
 struct EditSetSheet: View {

@@ -718,7 +718,8 @@ struct WorkoutView: View {
     /// Something was ticked off or logged, so there's a workout to finish. (Three of four sets of the first exercise is one
     /// too: with nothing ticked off yet it could only be thrown away.)
     private func hasStarted(_ s: Session) -> Bool {
-        !s.completedIDs.isEmpty || slots.contains { !todaySets(for: effective($0)).isEmpty }
+        // Also sets of an exercise that was swapped out after them.
+        !s.completedIDs.isEmpty || (allSets.last { $0.personID == s.personID }?.date ?? .distantPast) >= Session.currentSets(from: s)
     }
 
     private func markAllDone(_ s: Session) {
@@ -730,11 +731,7 @@ struct WorkoutView: View {
     /// Today's numbers, three across. The minutes are the clock above them.
     private func statsRow(_ s: Session, now: Date) -> some View {
         let minutes = max(0, Int(now.timeIntervalSince(s.startedAt) / 60))
-        let exercises = slots.map(effective)
-        let setCount = exercises.reduce(0) { $0 + todaySets(for: $1).count }
-        let volume = exercises.reduce(0.0) { total, ex in
-            total + todaySets(for: ex).reduce(0.0) { $0 + $1.volume(in: ex) }
-        }
+        let groups = setGroups, setCount = groups.setCount, volume = groups.volume
         let kcal = s.activeCalories ?? estimatedCalories(minutes: minutes, personID: s.personID)
         return HStack(spacing: 10) {
             MiniStat(title: "Sets", value: "\(setCount)", systemImage: "checklist", tint: day.color, numeric: Double(setCount))
@@ -1135,8 +1132,7 @@ struct WorkoutView: View {
 
     private var allDoneSheet: some View {
         let s = activeSession
-        let setCount = slots.map(effective).reduce(0) { $0 + todaySets(for: $1).count }
-        return AllDoneSheet(title: day.title, started: s?.startedAt ?? .now, sets: setCount, exercises: slots.count,
+        return AllDoneSheet(title: day.title, started: s?.startedAt ?? .now, sets: setGroups.setCount, exercises: slots.count,
                             tint: day.color, onComplete: { completeAfterSheet() }, review: { todaysSets })
     }
 
@@ -1358,23 +1354,21 @@ struct WorkoutView: View {
 
     /// Duration, volume, sets and new records for the Workout Complete screen (worked out before it ends).
     private func workoutSummary(_ s: Session) -> WorkoutSummary {
-        let exercises = slots.map(effective)
-        let setCount = exercises.reduce(0) { $0 + todaySets(for: $1).count }
-        let volume = exercises.reduce(0.0) { total, ex in
-            total + todaySets(for: ex).reduce(0.0) { $0 + $1.volume(in: ex) }
-        }
+        // Also what was swapped out after a few sets: it was lifted, and the last time counts everything too.
+        let groups = setGroups
         var records: [WorkoutRecord] = []
-        for ex in exercises {
+        for group in groups {
+            let ex = group.exercise
             guard let before = bestBeforeToday(for: ex),
-                  let top = todaySets(for: ex).max(by: { score($0, ex) < score($1, ex) }),
+                  let top = group.sets.max(by: { score($0, ex) < score($1, ex) }),
                   score(top, ex) > before else { continue }
             records.append(WorkoutRecord(name: ex.name,
                                          detail: ex.isTimed ? "\(top.reps) s" : "\(loadText(top.weight, top.load(in: ex))) × \(top.reps)"))
         }
-        let worked = exercises.filter { !todaySets(for: $0).isEmpty }.count
+        let worked = groups.filter { $0.slot != nil }.count
         return WorkoutSummary(title: day.title, date: s.startedAt, duration: Date.now.timeIntervalSince(s.startedAt),
-                              volume: volume, exercises: max(min(s.completedIDs.count, slots.count), worked),
-                              sets: setCount, records: records, personID: s.personID,
+                              volume: groups.volume, exercises: max(min(s.completedIDs.count, slots.count), worked),
+                              sets: groups.setCount, records: records, personID: s.personID,
                               previousVolume: previousVolume(before: s))
     }
 
