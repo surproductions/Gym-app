@@ -119,7 +119,7 @@ final class SetEditingTests: XCTestCase {
 
         // The stopwatch has no limit. A hold that's past the usual one isn't cut short by changing something else.
         let long = SetToEdit(log(ctx, plank, [(0, 1140)])[0], in: plank)
-        XCTAssertEqual(long.change(weightText: "10", reps: 1140, effort: nil), SetChange(weight: 10, reps: 1140, effort: nil))
+        XCTAssertEqual(long.change(weightText: "", reps: 1140, effort: 2), SetChange(weight: 0, reps: 1140, effort: 2))
         XCTAssertEqual(long.change(weightText: "0", reps: 60, effort: nil).reps, 60)
     }
 
