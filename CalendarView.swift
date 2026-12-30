@@ -529,15 +529,20 @@ struct DayDetailSheet: View {
                 }
 
                 Section("Log a workout for this day") {
-                    Picker("Workout", selection: $dayID) {
+                    Picker(selection: $dayID) {
                         ForEach(Program.days) { d in Text(d.title).tag(d.id) }
+                    } label: {
+                        MenuLabel("Workout", icon: "dumbbell.fill", tint: .orange)
                     }
                     Toggle(isOn: $didAll) { MenuLabel("Did every exercise", icon: "checkmark.circle.fill", tint: .green) }
                     if !didAll {
-                        Stepper("Exercises done: \(doneCount)", value: $doneCount,
-                                in: 1...max(1, Program.day(dayID).exercises.count - 1))
+                        Stepper(value: $doneCount, in: 1...max(1, Program.day(dayID).exercises.count - 1)) {
+                            MenuLabel("Exercises done: \(doneCount)", icon: "list.number", tint: .blue)
+                        }
                     }
-                    Stepper("Time: \(minutes) min", value: $minutes, in: 5...240, step: 5)
+                    Stepper(value: $minutes, in: 5...240, step: 5) {
+                        MenuLabel("Time: \(minutes) min", icon: "clock.fill", tint: .teal)
+                    }
                     Button { save() } label: { CenteredLabel("Save to calendar", systemImage: "checkmark") }
                         .buttonStyle(PrimaryButtonStyle(height: 46))
                         .listRowSeparator(.hidden)

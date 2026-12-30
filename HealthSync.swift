@@ -376,9 +376,11 @@ struct LogCardioSheet: View {
                     .listRowBackground(Color.clear)
                 SegmentedPills(options: [PillOption(value: false, label: "Walk"), PillOption(value: true, label: "Run")],
                                selection: $run, label: "Type")
-                Stepper("\(minutes) minutes", value: $minutes, in: 5...300, step: 5)
+                Stepper(value: $minutes, in: 5...300, step: 5) {
+                    MenuLabel("\(minutes) minutes", icon: "clock.fill", tint: .teal)
+                }
                 HStack {
-                    Text("Distance")
+                    MenuLabel("Distance", icon: "ruler.fill", tint: .blue)
                     TextField("optional", text: $distanceText)
                         .keyboardType(.decimalPad)
                         .multilineTextAlignment(.trailing)
@@ -388,7 +390,9 @@ struct LogCardioSheet: View {
                         Button("Done") { focused = false }.buttonStyle(ChipButtonStyle(filled: true))
                     }
                 }
-                DatePicker("Finished", selection: $endTime, in: ...Date.now, displayedComponents: [.date, .hourAndMinute])
+                DatePicker(selection: $endTime, in: ...Date.now, displayedComponents: [.date, .hourAndMinute]) {
+                    MenuLabel("Finished", icon: "flag.checkered", tint: .green)
+                }
                 Section {
                     HStack {
                         MenuLabel("About \(Int(kcal)) kcal", icon: "flame.fill", tint: .orange)

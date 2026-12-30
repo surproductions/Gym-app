@@ -173,8 +173,10 @@ struct ClaudeKeySection: View {
                         .font(.caption).foregroundStyle(.red)
                 }
             }
-            Picker("Model", selection: $model) {
+            Picker(selection: $model) {
                 ForEach(NutritionSettings.models, id: \.id) { Text($0.label).tag($0.id) }
+            } label: {
+                MenuLabel("Model", icon: "cpu", tint: Design.claude)
             }
             Toggle(isOn: $aiAnimations) { MenuLabel("Make animations for new exercises", icon: "figure.strengthtraining.traditional", tint: .blue) }
                 .onChange(of: aiAnimations) { _, on in if on { AIMoves.shared.autoCreate() } }

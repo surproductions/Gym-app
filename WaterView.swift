@@ -374,13 +374,19 @@ struct WaterSettingsSection: View {
             }
             Toggle(isOn: $remindersOn) { MenuLabel("Water reminders", "Only when you're behind", icon: "bell.fill", tint: .orange) }
             if remindersOn {
-                DatePicker("From", selection: minutesBinding($start), displayedComponents: .hourAndMinute)
-                DatePicker("Until", selection: minutesBinding($end), displayedComponents: .hourAndMinute)
-                Picker("Every", selection: $interval) {
+                DatePicker(selection: minutesBinding($start), displayedComponents: .hourAndMinute) {
+                    MenuLabel("From", icon: "sunrise.fill", tint: .orange)
+                }
+                DatePicker(selection: minutesBinding($end), displayedComponents: .hourAndMinute) {
+                    MenuLabel("Until", icon: "moon.fill", tint: .orange)
+                }
+                Picker(selection: $interval) {
                     Text("1 hour").tag(60)
                     Text("1½ hours").tag(90)
                     Text("2 hours").tag(120)
                     Text("3 hours").tag(180)
+                } label: {
+                    MenuLabel("Every", icon: "repeat", tint: .orange)
                 }
             }
         } header: {

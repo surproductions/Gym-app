@@ -126,12 +126,16 @@ struct CalendarSyncSection: View {
                     Text("Allow full calendar access for Gym Log in the iPhone Settings app under Privacy & Security → Calendars.")
                 }
             if on {
-                DatePicker("Time", selection: time, displayedComponents: .hourAndMinute)
-                Picker("Length", selection: $length) {
+                DatePicker(selection: time, displayedComponents: .hourAndMinute) {
+                    MenuLabel("Time", icon: "clock.fill", tint: .orange)
+                }
+                Picker(selection: $length) {
                     Text("30 min").tag(30)
                     Text("45 min").tag(45)
                     Text("1 hour").tag(60)
                     Text("1½ hours").tag(90)
+                } label: {
+                    MenuLabel("Length", icon: "hourglass", tint: .teal)
                 }
             }
         } header: {

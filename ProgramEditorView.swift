@@ -165,7 +165,7 @@ struct ExerciseEditorView: View {
             Section {
                 LoadKindMenu(exercise: mine, person: nil, onPick: pickLoad) {
                     HStack {
-                        Text("The weight is").foregroundStyle(Color.primary)
+                        MenuLabel("The weight is", icon: "scalemass.fill", tint: .purple)
                         Spacer()
                         Text(mine.load.title)
                         Image(systemName: "chevron.up.chevron.down").font(.caption.weight(.semibold))
@@ -178,9 +178,11 @@ struct ExerciseEditorView: View {
                 Text(loadFooter)
             }
             Section {
-                Stepper("Sets: \(exercise.sets)", value: $exercise.sets, in: 1...10)
+                Stepper(value: $exercise.sets, in: 1...10) {
+                    MenuLabel("Sets: \(exercise.sets)", icon: "square.stack.3d.up.fill", tint: .blue)
+                }
                 HStack {
-                    Text("Reps")
+                    MenuLabel("Reps", icon: "repeat", tint: .green)
                     Spacer()
                     TextField("e.g. 6–8, 10, 30 s, max", text: $exercise.reps)
                         .multilineTextAlignment(.trailing)
@@ -206,11 +208,15 @@ struct ExerciseEditorView: View {
                 Text("Used for weekly sets per muscle on the Progress tab.")
             }
             Section("Rest and progression") {
-                Stepper("Rest: \(formatClock(exercise.rest))", value: $exercise.rest, in: 15...600, step: 15)
-                Picker(mine.isAssisted ? "Drop help by" : "Go up by", selection: $exercise.step) {
+                Stepper(value: $exercise.rest, in: 15...600, step: 15) {
+                    MenuLabel("Rest: \(formatClock(exercise.rest))", icon: "timer", tint: .teal)
+                }
+                Picker(selection: $exercise.step) {
                     Text(Units.isKg ? "Small (1.25 kg)" : "2.5 lb").tag(2.5)
                     Text(Units.isKg ? "Normal (2.5 kg)" : "5 lb").tag(5.0)
                     Text(Units.isKg ? "Big (5 kg)" : "10 lb").tag(10.0)
+                } label: {
+                    MenuLabel(mine.isAssisted ? "Drop help by" : "Go up by", icon: "chart.line.uptrend.xyaxis", tint: .orange)
                 }
             }
         }

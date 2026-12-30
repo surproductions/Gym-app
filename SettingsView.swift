@@ -367,7 +367,9 @@ struct ReminderSection: View {
         Section {
             Toggle(isOn: $remindersOn) { MenuLabel("Workout reminders", "On your training days", icon: "bell.fill", tint: .orange) }
             if remindersOn {
-                DatePicker("Remind me at", selection: time, displayedComponents: .hourAndMinute)
+                DatePicker(selection: time, displayedComponents: .hourAndMinute) {
+                    MenuLabel("Remind me at", icon: "clock.fill", tint: .orange)
+                }
             }
             Toggle(isOn: $smartOn) { MenuLabel("Smart nudge", "If you haven't started an hour after your usual time", icon: "figure.run", tint: .green) }
                 .alert("Notifications are off", isPresented: $showDenied) {
